@@ -340,7 +340,10 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   real signatures; a real key is the owner's (T6–T7). 11b built 2026-11-28 (D98): OIDC
   sign-in (Google Workspace, Entra, generic), password sign-in off but for break-glass
   and named accounts; tested against a fake provider with real signatures and Dex in CI;
-  real providers are the owner's (LIVE-TESTS O1–O5).
+  real providers are the owner's (LIVE-TESTS O1–O5). Dex signed in through the app in CI
+  (run 46154001145, first run, passed). Edge 0.4.1.dev5 (two-factor), dev6 (keys) and
+  dev7 (OIDC) each passed the 77 VM checks (24.04 py3.12 and 26.04 py3.14 bundles,
+  Podman upgrade 0.4.0 -> edge); VMs and images deleted, limits restored.
 - **Folder browser helpers kept current, 2026-11-28 (D97):** remade from the current
   Alpine build weekly (or on demand), default image a stable release, and a weekly CI
   check of that image. Checked live in `mcui-server` (removed after): made, remade
