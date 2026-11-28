@@ -40,6 +40,8 @@ DESCRIPTIONS: dict[str, str] = {
     "cert_expiry": "Certificates expiring (days left)",
     "collection": "Metric collection failing (Ceph mgr, node_exporter, LXD)",
     "notify_failing": "Notification channels failing to send",
+    "break_glass": "The break-glass account signed in (an hour)",
+    "wrong_codes": "Wrong two-factor codes after the right password (3 in an hour)",
 }
 THRESHOLD_OF = {"cert_expiry": "cert_days"}  # rule -> its threshold, when not its own name
 
@@ -145,6 +147,10 @@ async def change_alert_settings(
         store.set_setting(DISABLED_KEY, None)
         detail["disabled"] = "reset"
     elif body.disabled is not None:
+        if "break_glass" in body.disabled:
+            raise HTTPException(
+                status_code=422, detail="break_glass can't be switched off: its use is never quiet"
+            )
         unknown = sorted(set(body.disabled) - set(RULES))
         if unknown:
             raise HTTPException(422, f"unknown rules: {', '.join(unknown)}")

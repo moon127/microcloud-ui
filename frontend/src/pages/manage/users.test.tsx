@@ -57,8 +57,11 @@ describe("UsersPage (D81)", () => {
     fireEvent.change(dialog().getByLabelText("Role"), { target: { value: "viewer" } });
     expect(dialog().getByText(/grants no longer apply/)).toBeInTheDocument();
     fireEvent.change(dialog().getByLabelText(/New password/), { target: { value: "s3cret" } });
+    // setting someone's password asks for your own (D99)
+    fireEvent.change(dialog().getByLabelText(/Your own password/), { target: { value: "mine" } });
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));
-    expect(update).toHaveBeenCalledWith("pat", { role: "viewer", password: "s3cret" });
+    expect(update).toHaveBeenCalledWith("pat", { role: "viewer", password: "s3cret", confirm_password: "mine" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // nothing changed: nothing sent
     fireEvent.click(within(row("vic")).getByRole("button", { name: "Edit" }));
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));
@@ -67,6 +70,32 @@ describe("UsersPage (D81)", () => {
     fireEvent.click(within(row("vic")).getByRole("button", { name: "Delete" }));
     fireEvent.click(dialog().getByRole("button", { name: "Delete" }));
     expect(del).toHaveBeenCalledWith("vic");
+  });
+
+  it("shows the break-glass account and two-factor, and resets it with your own password and code", async () => {
+    const marked: api.User[] = [
+      { username: "alice", role: "admin", grants: {}, break_glass: true, two_factor: true },
+      { username: "vic", role: "viewer", grants: {}, two_factor: true },
+      { username: "bob", role: "admin", grants: {} },
+    ];
+    vi.spyOn(api, "fetchUsers").mockResolvedValue(marked);
+    const reset = vi.spyOn(api, "resetTwoFactor").mockRejectedValueOnce(new api.ApiError(400, "wrong code")).mockResolvedValue();
+    renderAt(<UsersPage />, { s: session({ user: { username: "bob", role: "admin", two_factor: true } }) });
+    const alice = (await screen.findByText(/^alice/, { selector: "td" })).closest("tr")!;
+    expect(alice).toHaveTextContent("alice (break-glass)");
+    expect(within(alice).queryByRole("button", { name: "Delete" })).toBeNull(); // can't be removed
+    expect(row("bob")).toHaveTextContent("off");
+    expect(within(row("bob")).queryByRole("button", { name: "Reset two-factor" })).toBeNull();
+    fireEvent.click(within(row("vic")).getByRole("button", { name: "Reset two-factor" }));
+    fireEvent.change(dialog().getByLabelText(/Your own password/), { target: { value: "mine" } });
+    fireEvent.change(dialog().getByLabelText(/Your two-factor code/), { target: { value: "123456" } });
+    fireEvent.click(dialog().getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(reset).toHaveBeenCalledWith("vic", { confirm_password: "mine", confirm_code: "123456" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument(); // refused: stays open to fix
+    fireEvent.click(dialog().getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(within(alice).getByRole("button", { name: "Edit" }));
+    expect(dialog().getByText(/it stays a cluster admin/)).toBeInTheDocument();
   });
 
   it("grants projects, warning that operator and admin need a restricted one", async () => {

@@ -747,10 +747,14 @@ yet.* In two parts, each reviewed, documented and shot: **11a** the break-glass 
 and two-factor sign-in for local accounts (it protects today's users and doesn't depend
 on OIDC), then **11b** OIDC.
 
+*11a step 1 ✅ 2026-11-28 (D99): the break-glass account, authenticator apps, recovery
+codes, the requirement setting, resets, the break-glass alert. Step 2: security keys and
+passkeys (WebAuthn).*
+
 *11a: the break-glass account (D99):*
 - The first cluster admin, the one made on the host with `mcui user add` when the app is
-  set up, is the **break-glass account** (marked so; `mcui user add --break-glass` or
-  `mcui user break-glass <name>` to mark another). There's always exactly one, and it's
+  set up, is the **break-glass account** (marked so; `mcui user break-glass <name>` to
+  mark another). There's always exactly one, and it's
   always local.
 - It can't be deleted, demoted or switched to OIDC from the app, and it signs in with its
   password even when password sign-in is off for everyone else.
@@ -779,8 +783,9 @@ on OIDC), then **11b** OIDC.
   Dependabot, `pip-audit` and the weekly image scan watch it (its wheels carry their own
   OpenSSL). Needs https (or localhost) and a fixed name for the app (`public_url`'s host).
   Follows TOTP in a later step.
-- **Recovery codes:** ten single-use codes made when two-factor is set up, shown once,
-  stored hashed (argon2, as passwords are). For a lost phone or key.
+- **Recovery codes:** ten single-use codes made when two-factor is set up, shown once.
+  For a lost phone or key. (Built as 60-bit codes stored as salted SHA-256: too many to
+  try even with the database, and checking ten argon2 hashes per attempt would be slow.)
 - Not offered: codes by SMS (weak), and codes by email (the app can send email now, but
   it's a weaker factor; maybe as a fallback later).
 - **Who must:** a setting to require two-factor for cluster admins, or for every local

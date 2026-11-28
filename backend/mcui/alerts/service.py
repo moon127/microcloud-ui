@@ -21,6 +21,9 @@ DISABLED_KEY = "alerts.disabled"
 PRUNE_EVERY = 3600.0
 
 
+ALWAYS_ON = frozenset({"break_glass"})
+
+
 class AlertService:
     def __init__(self, services: Services, clock: Callable[[], float] = time.time) -> None:
         self.services, self.clock = services, clock
@@ -40,7 +43,9 @@ class AlertService:
 
     def disabled(self) -> set[str]:
         saved = self.services.store.get_setting(DISABLED_KEY)
-        return set(saved if saved is not None else self.services.settings.alerts.disabled)
+        chosen = set(saved if saved is not None else self.services.settings.alerts.disabled)
+        # the break-glass account's use is never quiet: its rule can't be switched off (D99)
+        return chosen - ALWAYS_ON
 
     async def run_once(self) -> list[dict[str, Any]]:
         """One round: evaluate every rule, record what changed. Returns the alerts fired."""

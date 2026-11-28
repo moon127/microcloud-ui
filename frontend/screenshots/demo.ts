@@ -272,6 +272,8 @@ const RULE_INFO: [string, string, string | null, number][] = [
   ["network_addresses", "IPv4 addresses in use on bridge and OVN networks (%)", "network_addresses", 60],
   ["cert_expiry", "Certificates expiring (days left)", "cert_days", 0],
   ["collection", "Metric collection failing (Ceph mgr, node_exporter, LXD)", null, 0],
+  ["break_glass", "The break-glass account signed in (an hour)", null, 0],
+  ["wrong_codes", "Wrong two-factor codes after the right password (3 in an hour)", null, 0],
 ];
 /** Where alerts go (D94): the kinds as the backend lists them, and a few channels. */
 const NOTIFY_KINDS = {
@@ -507,8 +509,8 @@ export const REGISTRIES: ImageRegistry[] = [
 
 // users: cluster roles, and project users with grants (D81)
 export const USERS: User[] = [
-  { username: "admin", role: "admin", grants: {} },
-  { username: "auditor", role: "viewer", grants: {} },
+  { username: "admin", role: "admin", grants: {}, break_glass: true, two_factor: true },
+  { username: "auditor", role: "viewer", grants: {}, two_factor: true },
   { username: "dana", role: "project", grants: { web: "admin" } },
   { username: "ops-oncall", role: "project", grants: { web: "operator", lab: "operator" } },
   { username: "student", role: "project", grants: { lab: "viewer" } },
@@ -1005,9 +1007,15 @@ const mine = (project: string) => signedIn.role !== "project" || project in (sig
 export function answer(method: string, url: URL): unknown {
   const p = url.pathname;
   const s = url.searchParams;
+  // two-factor (D99): a new authenticator key, and the password step of signing in
+  if (method === "POST" && p === "/api/auth/2fa/setup")
+    return { secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", uri: "otpauth://totp/microcloud-ui%3Aadmin?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=microcloud-ui&digits=6&period=30" };
+  if (method === "POST" && p === "/api/auth/login") return { second_factor: true, ticket: "demo-ticket-0000000000" };
   if (method !== "GET") return {};
   const fixed: Record<string, unknown> = {
     "/api/auth/me": { user: signedIn, csrf: "demo" },
+    "/api/auth/2fa": { enabled: false, recovery_left: 0, required: true },
+    "/api/settings/sign-in": { require_2fa: "admins", break_glass: "admin", without_2fa: ["dana", "ops-oncall", "student"] },
     "/api/health": { status: "ok", version: "0.1.5", lxd_configured: true },
     "/api/server": SERVER,
     "/api/metrics/live":

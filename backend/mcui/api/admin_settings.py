@@ -7,7 +7,7 @@ the file. Switching the browser off removes its helpers, image and project.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -115,3 +115,44 @@ async def rebuild_browser(session: AdminDep, services: ServicesDep) -> dict[str,
     if failed:
         raise HTTPException(502, "not all rebuilt: " + "; ".join(failed)[:500])
     return await _view(services)
+
+
+# --- sign-in (D99) ----------------------------------------------------------------------
+
+
+class SignInChange(BaseModel):
+    require_2fa: Literal["off", "admins", "all"]
+
+
+def _sign_in_view(services: Services) -> dict[str, Any]:
+    from mcui.api.auth import REQUIRE_KEY
+
+    store = services.store
+    users = store.list_users()
+    return {
+        "require_2fa": store.get_setting(REQUIRE_KEY) or "off",
+        "break_glass": store.break_glass(),
+        "without_2fa": sorted(u.username for u in users if not u.two_factor),
+    }
+
+
+@router.get("/sign-in")
+async def sign_in_settings(_: AdminDep, services: ServicesDep) -> dict[str, Any]:
+    return _sign_in_view(services)
+
+
+@router.put("/sign-in")
+async def change_sign_in(
+    body: SignInChange, session: AdminDep, services: ServicesDep
+) -> dict[str, Any]:
+    """Who must sign in with two-factor: nobody, cluster admins, or every local account.
+    Someone required to who hasn't set it up is asked to at their next sign-in."""
+    from mcui.api.auth import REQUIRE_KEY
+
+    services.store.set_setting(REQUIRE_KEY, None if body.require_2fa == "off" else body.require_2fa)
+    # sessions open now follow it too: the admin's own carries on until it signs in again
+    services.store.apply_requirement(body.require_2fa, keep=session.token)
+    services.store.audit(
+        session.user.username, "settings.sign-in", None, detail={"require_2fa": body.require_2fa}
+    )
+    return _sign_in_view(services)

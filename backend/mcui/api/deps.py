@@ -46,11 +46,25 @@ async def get_store(services: ServicesDep) -> Store:
 StoreDep = Annotated[Store, Depends(get_store)]
 
 
+# what a session waiting for two-factor to be set up may reach (D99)
+PARTIAL_OK = frozenset(
+    {
+        "/api/auth/me",
+        "/api/auth/logout",
+        "/api/auth/2fa",
+        "/api/auth/2fa/setup",
+        "/api/auth/2fa/confirm",
+    }
+)
+
+
 async def current_session(request: Request, store: StoreDep) -> Session:
     token = request.cookies.get(COOKIE)
-    session = store.get_session(token) if token else None
+    session = store.get_session(token, partial=True) if token else None
     if session is None:
         raise HTTPException(status_code=401, detail="not logged in")
+    if session.needs_2fa and request.url.path not in PARTIAL_OK:
+        raise HTTPException(status_code=403, detail="set up two-factor sign-in first")
     if request.method not in SAFE_METHODS and not store.csrf_ok(
         session, request.headers.get(CSRF_HEADER)
     ):

@@ -222,14 +222,45 @@ def test_user_commands(no_lxd_config, tmp_path, capsys, monkeypatch):
     assert store.authenticate("alice", "pw2") is not None
     store.close()
 
+    # the first admin is the break-glass account: it can't be deleted until another is
+    assert "created admin alice (the break-glass account)" in out
+    assert cli.main([*c, "delete", "alice"]) == 1
+    assert "break-glass account" in capsys.readouterr().err
+    monkeypatch.setattr("sys.stdin", io.StringIO("s3cret\n"))
+    assert cli.main([*c, "add", "bob", "--role", "admin", "--password-stdin"]) == 0
+    assert cli.main([*c, "break-glass", "bob"]) == 0
     assert cli.main([*c, "delete", "alice"]) == 0
     assert cli.main([*c, "delete", "alice"]) == 1
     assert "no such user" in capsys.readouterr().err
 
     store = Store.open(tmp_path / "data")
-    actions = [e["action"] for e in store.audit_entries()]
+    bob = store.get_user("bob")
+    store.begin_totp(bob)
+    store.db.execute(
+        "UPDATE two_factor SET totp_secret = pending_secret WHERE user_id = ?", (bob.id,)
+    )
+    assert store.get_user("bob").two_factor
     store.close()
-    assert actions == ["user.delete", "user.update", "user.create"]
+    assert cli.main([*c, "list"]) == 0
+    assert "bob\tadmin\t(break-glass, 2fa)" in capsys.readouterr().out
+    assert cli.main([*c, "reset-2fa", "bob"]) == 0
+    assert cli.main([*c, "reset-2fa", "bob"]) == 0
+    assert "had no two-factor" in capsys.readouterr().out
+    assert cli.main([*c, "reset-2fa", "nobody"]) == 1
+
+    store = Store.open(tmp_path / "data")
+    actions = [e["action"] for e in store.audit_entries()]
+    assert not store.get_user("bob").two_factor
+    store.close()
+    assert actions == [
+        "user.reset_2fa",
+        "user.reset_2fa",
+        "user.delete",
+        "user.break_glass",
+        "user.create",
+        "user.update",
+        "user.create",
+    ]
 
 
 @respx.mock

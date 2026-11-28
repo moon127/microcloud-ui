@@ -51,6 +51,8 @@ only cluster roles see them afterwards.
 | Network addresses | IPv4 addresses in use in a bridge or OVN network's subnet ≥ 80% (95%): instances' leases and static addresses, and forwards or load balancers that use the subnet | LXD |
 | Certificates | the LXD cluster certificate, the app's client, metrics and HTTPS certificates expire within 30 days (7) | the files |
 | Collection | collecting Ceph, host or LXD metrics keeps failing | the app |
+| The break-glass account | it signed in (critical, for an hour; each sign-in its own alert). Can't be switched off ([`USERS.md`](USERS.md#the-break-glass-account-041-d99)) | the audit log |
+| Wrong two-factor codes | 3 or more wrong codes for an account after its right password, in an hour: someone may know the password | the audit log |
 
 The Ceph mgr gives only a check's name, not Ceph's detail (`ceph health detail` on a
 member has that). For `MON_DISK_LOW` and `MON_DISK_CRIT` the alert names the monitors

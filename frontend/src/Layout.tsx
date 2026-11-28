@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router";
+import { Link, NavLink, Outlet } from "react-router";
 import { AlertBell, AlertNotices } from "./AlertBell";
 import { useAlertCenter } from "./alertCenter";
 import { fetchProjects } from "./api";
@@ -59,7 +59,10 @@ export default function Layout() {
         <AlertBell center={alerts} />
         <ThemeSelect />
         <span>
-          {user.username} ({user.role}){" "}
+          <Link to="/account" title="Your password and two-factor sign-in">
+            {user.username}
+          </Link>{" "}
+          ({user.role}){" "}
           <button type="button" onClick={onLogout}>
             Sign out
           </button>

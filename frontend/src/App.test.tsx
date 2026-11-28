@@ -20,7 +20,7 @@ describe("App", () => {
     vi.spyOn(api, "fetchMe").mockResolvedValue(me);
     render(<App />);
     expect(screen.getByRole("status")).toHaveTextContent("Checking session");
-    expect(await screen.findByText("alice (viewer)")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "alice" })).toBeInTheDocument();
   });
 
   it("shows the login form when not logged in, then the dashboard", async () => {
@@ -30,7 +30,7 @@ describe("App", () => {
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "alice" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("alice (viewer)")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "alice" })).toBeInTheDocument();
   });
 
   it("signs out back to the login form even if logout fails", async () => {
@@ -76,5 +76,18 @@ describe("routes", () => {
   it("shows not found for unknown paths", () => {
     renderAt(<AppRoutes />, { url: "/nope" });
     expect(screen.getByText("Page not found.")).toBeInTheDocument();
+  });
+
+  it("sends someone who must have two-factor to set it up first (D99)", async () => {
+    vi.spyOn(api, "fetchMe").mockResolvedValue({ ...me, needs_2fa: true });
+    vi.spyOn(api, "setupTwoFactor").mockResolvedValue({ secret: "JBSWY3DPEHPK3PXP", uri: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP" });
+    vi.spyOn(api, "confirmTwoFactor").mockResolvedValue({ recovery_codes: ["aaaa-bbbb-cccc"] });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Set up two-factor sign-in" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Set up an authenticator app" }));
+    fireEvent.change(await screen.findByLabelText("Enter the six-digit code it shows"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    fireEvent.click(await screen.findByRole("button", { name: "I've kept them" }));
+    expect(await screen.findByRole("link", { name: "alice" })).toBeInTheDocument();
   });
 });

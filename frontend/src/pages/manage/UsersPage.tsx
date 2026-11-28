@@ -5,8 +5,10 @@ import {
   fetchProjects,
   fetchUsers,
   removeGrant,
+  resetTwoFactor,
   setGrant,
   updateUser,
+  type StepUp,
   type ProjectRole,
   type Role,
   type User,
@@ -39,6 +41,7 @@ type Dialog =
   | { kind: "edit"; username: string }
   | { kind: "grants"; username: string }
   | { kind: "delete"; username: string }
+  | { kind: "reset"; username: string }
   | null;
 
 /** Users and their project grants (cluster admins; D81). */
@@ -73,13 +76,22 @@ export default function UsersPage() {
                 <th>User</th>
                 <th>Role</th>
                 <th>Projects</th>
+                <th>Two-factor</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {users.data.map((u) => (
                 <tr key={u.username}>
-                  <td>{u.username}</td>
+                  <td>
+                    {u.username}
+                    {u.break_glass && (
+                      <span className="muted" title="The local cluster admin for when other sign-ins don't work: can't be removed or demoted here">
+                        {" "}
+                        (break-glass)
+                      </span>
+                    )}
+                  </td>
                   <td>{ROLE_LABELS[u.role]}</td>
                   <td>
                     {u.role !== "project"
@@ -88,6 +100,7 @@ export default function UsersPage() {
                           .map(([p, r]) => `${p}: ${r}${u.host_devices?.includes(p) ? " + host devices" : ""}`)
                           .join(", ") || "none yet"}
                   </td>
+                  <td>{u.two_factor ? "on" : <span className="muted">off</span>}</td>
                   <td className="actions">
                     <button type="button" onClick={() => setDialog({ kind: "edit", username: u.username })}>
                       Edit
@@ -97,7 +110,12 @@ export default function UsersPage() {
                         Projects
                       </button>
                     )}
-                    {u.username !== access.user.username && (
+                    {u.two_factor && (
+                      <button type="button" onClick={() => setDialog({ kind: "reset", username: u.username })}>
+                        Reset two-factor
+                      </button>
+                    )}
+                    {u.username !== access.user.username && !u.break_glass && (
                       <button type="button" className="danger" onClick={() => setDialog({ kind: "delete", username: u.username })}>
                         Delete
                       </button>
@@ -113,6 +131,7 @@ export default function UsersPage() {
       {dialog?.kind === "edit" && find(dialog.username) && <EditUser user={find(dialog.username)!} onClose={close} />}
       {dialog?.kind === "grants" && find(dialog.username) && <Grants user={find(dialog.username)!} onClose={close} />}
       {dialog?.kind === "delete" && <DeleteUser username={dialog.username} onClose={close} />}
+      {dialog?.kind === "reset" && <ResetTwoFactor username={dialog.username} onClose={close} />}
     </>
   );
 }
@@ -165,21 +184,77 @@ function CreateUser({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Your own password, and code if you have two-factor, asked again (D99). */
+function StepUpFields({ step, onChange }: { step: StepUp; onChange: (s: StepUp) => void }) {
+  return (
+    <>
+      <label className="field">
+        Your own password, to confirm it&apos;s you
+        <input
+          type="password"
+          autoComplete="current-password"
+          value={step.confirm_password ?? ""}
+          onChange={(e) => onChange({ ...step, confirm_password: e.target.value })}
+        />
+      </label>
+      {/* always offered: two-factor may have been turned on since this page loaded */}
+      <label className="field">
+        Your two-factor code (if you have it on)
+        <input
+          className="narrow"
+          autoComplete="one-time-code"
+          value={step.confirm_code ?? ""}
+          onChange={(e) => onChange({ ...step, confirm_code: e.target.value || undefined })}
+        />
+      </label>
+    </>
+  );
+}
+
+function ResetTwoFactor({ username, onClose }: { username: string; onClose: () => void }) {
+  const { run } = useActions();
+  const [step, setStep] = useState<StepUp>({});
+  return (
+    <Confirm
+      title={`Reset ${username}'s two-factor?`}
+      confirmLabel="Reset"
+      danger
+      onCancel={onClose}
+      onConfirm={() => {
+        void run(`Reset two-factor for ${username}`, () => resetTwoFactor(username, step)).then((ok) => ok && onClose());
+      }}
+    >
+      <p>
+        For a lost phone or key. They&apos;re signed out, and sign in with their password alone until they set it up again
+        (at once, if two-factor is required for them).
+      </p>
+      <StepUpFields step={step} onChange={setStep} />
+    </Confirm>
+  );
+}
+
 function EditUser({ user, onClose }: { user: User; onClose: () => void }) {
   const { run } = useActions();
   const [role, setRole] = useState<Role>(user.role);
   const [password, setPassword] = useState("");
+  const [step, setStep] = useState<StepUp>({});
   return (
     <Confirm
       title={`Edit ${user.username}`}
       confirmLabel="Save"
       onCancel={onClose}
       onConfirm={() => {
-        onClose();
-        const change = { ...(role !== user.role ? { role } : {}), ...(password ? { password } : {}) };
-        if (Object.keys(change).length) void run(`Update user ${user.username}`, () => updateUser(user.username, change).then(done));
+        const change = { ...(role !== user.role ? { role } : {}), ...(password ? { password, ...step } : {}) };
+        if (!Object.keys(change).length) return onClose();
+        // the dialog stays open until it's saved, so a wrong confirmation can be fixed
+        void run(`Update user ${user.username}`, () => updateUser(user.username, change).then(done)).then(
+          (ok) => ok && onClose(),
+        );
       }}
     >
+      {user.break_glass && (
+        <p className="muted">The break-glass account: it stays a cluster admin.</p>
+      )}
       <RoleSelect value={role} onChange={setRole} />
       {user.role === "project" && role !== "project" && (
         <p className="muted">With a global role their project grants no longer apply.</p>
@@ -188,6 +263,7 @@ function EditUser({ user, onClose }: { user: User; onClose: () => void }) {
         New password (leave empty to keep it; changing it signs them out)
         <input type="password" value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />
       </label>
+      {password && <StepUpFields step={step} onChange={setStep} />}
     </Confirm>
   );
 }

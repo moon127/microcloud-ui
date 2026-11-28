@@ -17,6 +17,8 @@ const OUT = resolve(args.find((a) => !a.startsWith("--")) ?? "../docs/screenshot
 export const PAGES: {
   file: string;
   path: string;
+  /** not signed in: the sign-in page */
+  anonymous?: boolean;
   wait?: string;
   full?: boolean;
   /** taken as this demo user (default: the admin) */
@@ -170,6 +172,30 @@ export const PAGES: {
       await d.getByLabel(/^To/).fill("ops@example.org");
     },
   },
+  // two-factor sign-in (D99): setting it up, and the second step of signing in
+  {
+    file: "two-factor-setup.png",
+    path: "/account",
+    wait: "Your account must use it",
+    prepare: async (p) => {
+      await p.getByRole("button", { name: "Turn on two-factor" }).click();
+      await p.getByRole("button", { name: "Set up an authenticator app" }).click();
+      await p.getByRole("img", { name: "QR code for an authenticator app" }).waitFor();
+      await p.getByLabel("Enter the six-digit code it shows").fill("492 039");
+    },
+  },
+  {
+    file: "sign-in-code.png",
+    path: "/",
+    anonymous: true,
+    wait: "Username",
+    prepare: async (p) => {
+      await p.getByLabel("Username").fill("admin");
+      await p.getByLabel("Password").fill("demo-password");
+      await p.getByRole("button", { name: "Sign in" }).click();
+      await p.getByLabel("The code from your authenticator app").fill("492039");
+    },
+  },
   // alerts (D91): the page, the bell and the critical banner
   { file: "alerts.png", path: "/alerts", wait: "An OSD is nearly full" },
   // users and project access (D81)
@@ -186,11 +212,14 @@ async function main() {
   if (!base) throw new Error("vite preview did not start");
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
   const missing = new Set<string>();
+  let anonymous = false;
   try {
     const ctx = await browser.newContext({ viewport: { width: 1680, height: 1000 }, colorScheme: LIGHT ? "light" : "dark", timezoneId: "UTC", locale: "en-GB" });
     await ctx.addInitScript(`{ const t = ${NOW * 1000}; Date.now = () => t; }`);
     await ctx.route("**/api/**", (route: Route) => {
       const req = route.request();
+      if (anonymous && new URL(req.url()).pathname === "/api/auth/me")
+        return route.fulfill({ status: 401, json: { detail: "not logged in" } });
       const body = answer(req.method(), new URL(req.url()));
       if (body === undefined) {
         missing.add(new URL(req.url()).pathname);
@@ -201,6 +230,7 @@ async function main() {
     await mkdir(OUT, { recursive: true });
     for (const page of PAGES.filter((p) => !ONLY || ONLY.includes(p.file.replace(/\.png$/, "")))) {
       signIn(page.user ?? "admin");
+      anonymous = page.anonymous ?? false;
       const tab = await ctx.newPage();
       await tab.goto(base.replace(/\/$/, "") + page.path, { waitUntil: "networkidle" });
       if (page.wait) await tab.getByText(page.wait).first().waitFor();

@@ -27,7 +27,7 @@ describe("Layout and range", () => {
       { url: "/storage" },
     );
     expect(screen.getByText("child")).toBeInTheDocument();
-    expect(screen.getByText("alice (admin)")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "alice" })).toHaveAttribute("href", "/account");
     expect(screen.getByRole("link", { name: "Storage" })).toHaveClass("active");
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveClass("active");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
-import { ApiError, fetchMe, logout, setCsrf, type User } from "./api";
+import { ApiError, fetchMe, logout, setCsrf, type Me, type User } from "./api";
 import ActionsProvider from "./ActionsProvider";
 import Layout from "./Layout";
 import Login from "./Login";
@@ -35,12 +35,16 @@ import AuditPage from "./pages/AuditPage";
 import OAuthCallbackPage from "./pages/OAuthCallbackPage";
 import { ProjectProvider } from "./ProjectProvider";
 import { SessionContext } from "./session";
+import TwoFactorSetup from "./TwoFactor";
+import AccountPage from "./pages/AccountPage";
 import "./index.css";
 
 type State =
   | { kind: "loading" }
   | { kind: "anonymous" }
   | { kind: "user"; user: User }
+  // signed in, but two-factor is required and must be set up first (D99)
+  | { kind: "setup"; user: User }
   | { kind: "error"; message: string };
 
 export function AppRoutes() {
@@ -77,11 +81,15 @@ export function AppRoutes() {
         <Route path="alerts" element={<AlertsPage />} />
         <Route path="audit" element={<AuditPage />} />
         <Route path="oauth/callback" element={<OAuthCallbackPage />} />
+        <Route path="account" element={<AccountPage />} />
         <Route path="*" element={<p>Page not found.</p>} />
       </Route>
     </Routes>
   );
 }
+
+const signedIn = (me: Me): State =>
+  me.needs_2fa ? { kind: "setup", user: me.user } : { kind: "user", user: me.user };
 
 export default function App() {
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -89,7 +97,7 @@ export default function App() {
   useEffect(() => {
     let active = true;
     fetchMe()
-      .then((me) => active && setState({ kind: "user", user: me.user }))
+      .then((me) => active && setState(signedIn(me)))
       .catch((e: unknown) => {
         if (!active) return;
         if (e instanceof ApiError && e.status === 401) setState({ kind: "anonymous" });
@@ -135,7 +143,26 @@ export default function App() {
     case "anonymous":
       return (
         <main>
-          <Login onLogin={(me) => setState({ kind: "user", user: me.user })} />
+          <Login onLogin={(me) => setState(signedIn(me))} />
+        </main>
+      );
+    case "setup":
+      return (
+        <main>
+          <h1>Set up two-factor sign-in</h1>
+          <p>
+            Your account must sign in with a code from an authenticator app as well as your password. Set it up to carry
+            on, as {state.user.username}.
+          </p>
+          <TwoFactorSetup
+            onDone={() => setState({ kind: "user", user: { ...state.user, two_factor: true } })}
+            onExpired={expired}
+          />
+          <p>
+            <button type="button" onClick={signOut}>
+              Sign out
+            </button>
+          </p>
         </main>
       );
     case "user":

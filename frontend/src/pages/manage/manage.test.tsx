@@ -12,6 +12,7 @@ import ProjectsPage from "./ProjectsPage";
 beforeEach(() => {
   // the project page's notification channels (D94), tested in notifications.test.tsx
   vi.spyOn(api, "fetchNotifyKinds").mockReturnValue(new Promise(() => {}));
+  vi.spyOn(api, "fetchSignInSettings").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchChannels").mockReturnValue(new Promise(() => {}));
 });
 afterEach(() => {

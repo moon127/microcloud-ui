@@ -871,6 +871,61 @@ async def notify_failing(ctx: Context) -> list[Alert]:
     return out
 
 
+BREAK_GLASS_SECONDS = 3600  # an alert for an hour after the break-glass account signs in
+
+
+async def break_glass(ctx: Context) -> list[Alert]:
+    """The break-glass account signed in within the last hour (D99): it's for when other
+    sign-ins don't work, so its use is never quiet. Cleared after the hour, or acknowledged."""
+    store = ctx.services.store
+    name = store.break_glass()
+    if name is None:
+        return []
+    hit = store.last_login(name, ctx.now - BREAK_GLASS_SECONDS)
+    if hit is None:
+        return []
+    when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(hit["ts"]))
+    address = (hit["detail"] or {}).get("address")
+    where = f" from {address}" if address else ""
+    return [
+        Alert(
+            "break_glass",
+            # each sign-in its own alert, so a second one within the hour isn't quiet; and
+            # critical, so channels set to critical only get it too (D99 review)
+            f"{name}:{hit['id']}",
+            "critical",
+            f"The break-glass account {name} signed in",
+            f"At {when}{where}. It's for when other sign-ins don't work: check it was meant "
+            "(the audit log has what it did)",
+            "/audit",
+            None,
+        )
+    ]
+
+
+WRONG_CODES = 3  # in an hour, after the right password: it has probably leaked
+
+
+async def wrong_codes(ctx: Context) -> list[Alert]:
+    """Wrong two-factor codes after the right password (D99 review): the second factor
+    held, but someone may have the password."""
+    found = ctx.services.store.wrong_codes(ctx.now - BREAK_GLASS_SECONDS)
+    return [
+        Alert(
+            "wrong_codes",
+            name,
+            "warning",
+            f"Wrong two-factor codes for {name} after the right password",
+            f"{n} in the last hour. Someone may know the password: change it (Users, or "
+            "Your account), and check the audit log for where the sign-ins came from",
+            "/audit",
+            None,
+        )
+        for name, n in sorted(found.items())
+        if n >= WRONG_CODES
+    ]
+
+
 Rule = Callable[[Context], Awaitable[list[Alert]]]
 
 # name -> (rule, seconds it must hold before firing)
@@ -892,6 +947,8 @@ RULES: dict[str, tuple[Rule, float]] = {
     "cert_expiry": (cert_expiry, 0),
     "collection": (collection, 0),
     "notify_failing": (notify_failing, 0),
+    "break_glass": (break_glass, 0),
+    "wrong_codes": (wrong_codes, 0),
 }
 
 

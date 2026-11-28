@@ -9,5 +9,6 @@ libraries, each under its own licence:
 | React Router | 8.5.2 | MIT | |
 | uPlot | 1.6.32 | MIT | charts |
 | yaml | 2.9.1 | ISC | YAML editor |
+| qrcode-generator | 2.0.4 | MIT | QR codes for setting up two-factor sign-in (D99) |
 | xterm.js (`@xterm/xterm`, `@xterm/addon-fit`) | 6.0.0 / 0.11.0 | MIT | terminal and text console |
 | spice-html5 (`@spice-project/spice-html5`) | 0.2.1 | **LGPL-3.0-or-later** | VM graphical console. Used **unmodified** and loaded as a separate chunk (`VgaView-*.js`) only when a graphical console is opened (D24). Source: https://gitlab.freedesktop.org/spice/spice-html5 ; licence text: `node_modules/@spice-project/spice-html5/COPYING.LESSER`. You may replace this module with a modified version by rebuilding the frontend. |

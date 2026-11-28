@@ -49,14 +49,24 @@ async def test_login_me_logout(app, services):
             "role": "admin",
             "grants": {},
             "host_devices": [],
+            "break_glass": True,
+            "two_factor": False,
         }
         cookie = r.headers["set-cookie"]
         assert "HttpOnly" in cookie and "SameSite=strict" in cookie and "Secure" not in cookie
         csrf = r.json()["csrf"]
         me = await c.get("/api/auth/me")
         assert me.json() == {
-            "user": {"username": "admin", "role": "admin", "grants": {}, "host_devices": []},
+            "user": {
+                "username": "admin",
+                "role": "admin",
+                "grants": {},
+                "host_devices": [],
+                "break_glass": True,
+                "two_factor": False,
+            },
             "csrf": csrf,
+            "needs_2fa": False,
         }
         assert (await c.post("/api/auth/logout")).status_code == 403  # no CSRF header
         r = await c.post("/api/auth/logout", headers={CSRF_HEADER: csrf})
@@ -110,11 +120,18 @@ async def test_user_management(app, services):
             "role": "viewer",
             "grants": {},
             "host_devices": [],
+            "break_glass": False,
+            "two_factor": False,
         }
         dup = await c.post("/api/users", json={"username": "carol", "password": "pw"}, headers=h)
         assert dup.status_code == 409
-        r = await c.patch("/api/users/carol", json={"role": "admin", "password": "new"}, headers=h)
-        assert r.json() == {"username": "carol", "role": "admin", "grants": {}, "host_devices": []}
+        # setting someone's password asks for the admin's own again (D99)
+        change = {"role": "admin", "password": "new"}
+        r = await c.patch("/api/users/carol", json=change, headers=h)
+        assert r.status_code == 403 and "your password" in r.text
+        change["confirm_password"] = "adminpw"  # noqa: S105
+        r = await c.patch("/api/users/carol", json=change, headers=h)
+        assert r.json()["role"] == "admin"
         assert services.store.authenticate("carol", "new") is not None
         r = await c.patch("/api/users/carol", json={"role": "admin"}, headers=h)
         assert r.status_code == 200  # no-op change
@@ -141,7 +158,7 @@ async def test_project_grants(app, services):
         r = await c.post(
             "/api/users", json={"username": "pat", "password": "pw", "role": "project"}, headers=h
         )
-        assert r.json() == {"username": "pat", "role": "project", "grants": {}, "host_devices": []}
+        assert r.json()["role"] == "project" and r.json()["grants"] == {}
         put = lambda u, p, role: c.put(f"/api/users/{u}/grants/{p}", json={"role": role}, headers=h)  # noqa: E731
         r = await put("pat", "web", "operator")
         assert r.status_code == 200 and r.json()["grants"] == {"web": "operator"}
@@ -190,6 +207,8 @@ async def test_project_user_signs_in(app, services):
             "role": "project",
             "grants": {"web": "operator"},
             "host_devices": [],
+            "break_glass": False,
+            "two_factor": False,
         }
 
 

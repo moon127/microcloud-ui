@@ -15,6 +15,9 @@ export interface User {
   grants?: Record<string, ProjectRole>;
   /** projects whose admin grant also allows host paths and USB devices (D86) */
   host_devices?: string[];
+  /** the one local cluster admin that can't be removed or demoted in the app (D99) */
+  break_glass?: boolean;
+  two_factor?: boolean;
 }
 
 // --- alerts (Phase 8a, D91) -----------------------------------------------------------
@@ -208,7 +211,7 @@ export const fetchUsers = () => api<User[]>("/api/users");
 const userPath = (u: string) => `/api/users/${encodeURIComponent(u)}`;
 export const createUser = (username: string, password: string, role: Role) =>
   send<User>("POST", "/api/users", { username, password, role });
-export const updateUser = (username: string, change: { role?: Role; password?: string }) =>
+export const updateUser = (username: string, change: { role?: Role; password?: string } & StepUp) =>
   send<User>("PATCH", userPath(username), change);
 export const deleteUser = (username: string) => send<void>("DELETE", userPath(username));
 export const setGrant = (username: string, project: string, role: ProjectRole, hostDevices = false) =>
@@ -237,6 +240,13 @@ export const fetchAudit = (limit = 100, before?: number) =>
 export interface Me {
   user: User;
   csrf: string;
+  /** signed in, but two-factor is required and not set up: only that is allowed (D99) */
+  needs_2fa?: boolean;
+}
+/** The password was right; a code from the authenticator app is needed too (D99). */
+export interface SecondStep {
+  second_factor: true;
+  ticket: string;
 }
 
 export interface ServerInfo {
@@ -351,14 +361,57 @@ export async function fetchMe(): Promise<Me> {
   return me;
 }
 
-export async function login(username: string, password: string): Promise<Me> {
-  const me = await api<Me>("/api/auth/login", {
+export async function login(username: string, password: string): Promise<Me | SecondStep> {
+  const r = await api<Me | SecondStep>("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({ username, password }),
+  });
+  if ("csrf" in r) setCsrf(r.csrf);
+  return r;
+}
+
+export async function loginSecond(ticket: string, code: string): Promise<Me> {
+  const me = await api<Me>("/api/auth/login/second", {
+    method: "POST",
+    body: JSON.stringify({ ticket, code }),
   });
   setCsrf(me.csrf);
   return me;
 }
+
+// --- one's own two-factor and password (D99) ---------------------------------------------
+
+export interface TwoFactorStatus {
+  enabled: boolean;
+  recovery_left: number;
+  required: boolean;
+}
+export const fetchTwoFactor = () => api<TwoFactorStatus>("/api/auth/2fa");
+export const setupTwoFactor = () => send<{ secret: string; uri: string }>("POST", "/api/auth/2fa/setup");
+/** ``current``: replacing an app, a code from the old one (or a recovery code). */
+export const confirmTwoFactor = (code: string, current?: string) =>
+  send<{ recovery_codes: string[] }>("POST", "/api/auth/2fa/confirm", current ? { code, current } : { code });
+export const newRecoveryCodes = (code: string) =>
+  send<{ recovery_codes: string[] }>("POST", "/api/auth/2fa/recovery-codes", { code });
+export const removeTwoFactor = (code: string) => send<void>("POST", "/api/auth/2fa/remove", { code });
+export const changeMyPassword = (current: string, password: string) =>
+  send<void>("POST", "/api/auth/password", { current, password });
+/** A cluster admin's own password, and code if they have two-factor, asked again (D99). */
+export interface StepUp {
+  confirm_password?: string;
+  confirm_code?: string;
+}
+export const resetTwoFactor = (username: string, step: StepUp) =>
+  send<void>("POST", `/api/users/${encodeURIComponent(username)}/2fa/reset`, step);
+export type Require2fa = "off" | "admins" | "all";
+export interface SignInSettings {
+  require_2fa: Require2fa;
+  break_glass: string | null;
+  without_2fa: string[];
+}
+export const fetchSignInSettings = () => api<SignInSettings>("/api/settings/sign-in");
+export const updateSignInSettings = (require_2fa: Require2fa) =>
+  send<SignInSettings>("PUT", "/api/settings/sign-in", { require_2fa });
 
 export async function logout(): Promise<void> {
   await api<void>("/api/auth/logout", { method: "POST" });

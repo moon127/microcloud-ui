@@ -204,6 +204,72 @@ can't, for example, choose which member an instance runs on.
 - **Grants go with their project**: renaming a project moves its grants, deleting it
   removes them, so a later project with the old name starts with none.
 
+## Two-factor sign-in (0.4.1, D99)
+
+Local accounts can sign in with a code from an authenticator app as well as their
+password: Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Aegis, or
+Yubico Authenticator with a YubiKey (they all use the same standard, TOTP).
+
+![Setting up two-factor on Your account](screenshots/two-factor-setup.png)
+
+**Setting it up:** click your name at the top right (**Your account**) → **Turn on
+two-factor** → **Set up an authenticator app**. Scan the QR code with the app (or type the
+key it shows), enter the six-digit code the app shows, and **Turn on**. You then get ten
+**recovery codes**: each signs you in once if you lose the phone or key. Keep them in a
+password manager or on paper; they aren't shown again. Turning two-factor on signs you
+out of your other sessions (they were signed in by password alone).
+
+**Signing in** then takes two steps: the password, then the code, within five minutes.
+**Use a recovery code** takes one of those instead. Wrong codes count towards the same
+limits as wrong passwords; on top of that, ten wrong codes for an account within 15
+minutes, from wherever, stop its codes being tried for a while, and three in an hour
+raise an alert ("Wrong two-factor codes for … after the right password": someone may
+know the password).
+
+![Signing in: the second step](screenshots/sign-in-code.png)
+
+**Your account** also has: **Use a new authenticator app** (a new phone: it takes a code
+from the old app, or a recovery code, as well; the old app stops working once the new one
+is confirmed), **New recovery codes** (the old ones stop working), **Turn off** (with a
+current code; not when it's required), and changing your own password (with the current
+one; it signs you out everywhere). **Copy them** needs the page on https (or localhost);
+otherwise write the codes down.
+
+**Requiring it:** **Settings → Sign-in → Must sign in with two-factor**: nobody (each user
+chooses), cluster admins, or every local account. Someone who must and hasn't set it up is
+asked to before they can do anything else: at their next sign-in, and at once in sessions
+already open (the admin changing the setting carries on until they sign in again).
+Settings lists who hasn't set it up yet.
+
+**Lost phone:** a cluster admin opens **Users** → **Reset two-factor** on that user. They're
+signed out and sign in with their password alone until they set it up again (at once, if
+it's required). Resetting someone's two-factor or setting their password asks for the
+admin's own password, and code if they have two-factor, first. On the host, `mcui user
+reset-2fa NAME` does the same, for when no admin can sign in.
+
+## The break-glass account (0.4.1, D99)
+
+The first cluster admin, the one made on the host with `mcui user add NAME --role admin`
+when the app is set up, is the **break-glass account**: the local admin for when other
+ways of signing in don't work (with single sign-on, when the identity provider is down).
+There's exactly one.
+
+- It can't be deleted or demoted in the app (Users shows it as "break-glass"), and its
+  password and two-factor are changed only by itself, or on the host: another admin can't
+  take it over in the app.
+- Every sign-in with it raises a critical alert, "The break-glass account … signed in",
+  for an hour (each sign-in its own), sent to the cluster's notification channels like
+  any other alert. That rule can't be switched off: its use is never quiet (unless alerts
+  are off altogether, `[alerts] enabled = false`).
+- Give it two-factor too, and keep its password and recovery codes somewhere safe and
+  separate (a sealed envelope, a team password vault).
+- To make another cluster admin the break-glass account: `mcui user break-glass NAME` on
+  the host. The old one can then be deleted or demoted.
+- Locked out of it: on the host, `mcui user passwd NAME` and `mcui user reset-2fa NAME`.
+  Whoever can run those is root on the machine anyway.
+
+Upgrading from 0.4.0 or earlier, the oldest cluster admin becomes the break-glass account.
+
 ## What a project user sees
 
 `ops-oncall`, an operator in `web` and `lab`, on the invented demo cluster:
@@ -250,7 +316,11 @@ mcui user revoke pat web
 mcui user list                        # role and grants
 mcui user passwd pat
 mcui user delete pat
+mcui user reset-2fa pat               # two-factor off for pat (they set it up again; D99)
+mcui user break-glass alice           # alice, a cluster admin, is now the break-glass account
 ```
+
+`mcui user list` marks the break-glass account and who has two-factor.
 
 `mcui user grant` asks LXD whether the project is restricted, so it needs the `[lxd]`
 section of the config.
@@ -261,12 +331,19 @@ section of the config.
 |---|---|
 | `GET /api/users` | users, their role and grants |
 | `POST /api/users` | `{"username", "password", "role"}` |
-| `PATCH /api/users/{user}` | `{"role"}` and/or `{"password"}` |
+| `PATCH /api/users/{user}` | `{"role"}` and/or `{"password"}`; a password with `"confirm_password"` (yours) and `"confirm_code"` (if you have two-factor) |
+| `POST /api/users/{user}/2fa/reset` | `{"confirm_password", "confirm_code"}`: removes their two-factor and signs them out |
 | `PUT /api/users/{user}/grants/{project}` | `{"role": "viewer" \| "operator" \| "admin"}` |
 | `DELETE /api/users/{user}/grants/{project}` | removes the grant |
 | `DELETE /api/users/{user}` | deletes the user |
 
-Every change is in the audit log (`user.create`, `user.grant`, `user.revoke` and so on).
+Every change is in the audit log (`user.create`, `user.grant`, `user.revoke`,
+`user.reset_2fa`, `user.2fa_on` and so on), and each sign-in records the address and
+whether a code or a recovery code was used.
+
+Signing in through the API with two-factor: `POST /api/auth/login` answers
+`{"second_factor": true, "ticket": …}` instead of a session; `POST /api/auth/login/second`
+with `{"ticket", "code"}` signs in.
 
 ## How it's enforced
 

@@ -8,7 +8,7 @@ import logging
 from dataclasses import dataclass, field
 
 from mcui.alerts.service import AlertService
-from mcui.auth.limit import LoginLimiter
+from mcui.auth.limit import CodeLimiter, LoginLimiter
 from mcui.auth.store import Store
 from mcui.config import Settings
 from mcui.hostfs import HostFsConfig, effective
@@ -47,6 +47,7 @@ class Services:
     alerts: AlertService | None = None
     notifier: Notifier | None = None
     logins: LoginLimiter = field(default_factory=LoginLimiter)
+    codes: CodeLimiter = field(default_factory=CodeLimiter)  # wrong two-factor codes (D99)
     hashing: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
     _housekeeping: asyncio.Task[None] | None = None
     _alerting: asyncio.Task[None] | None = None

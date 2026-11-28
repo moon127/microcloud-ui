@@ -205,6 +205,17 @@ is checked against recorded request formats. These need your accounts:
 | N9 | Email with **Microsoft 365** OAuth2 (an app registration, ALERTS.md steps) → Send test | "Sent"; a wrong secret shows "sign-in: HTTP 401: invalid_client" in the Log |
 | N10 | Email with **Google** OAuth2: an OAuth client with the redirect URI the form shows → Save → Sign in → Send test | Google's consent page, back to the channel list without "(not signed in)"; the email arrives; another user can't finish the same sign-in |
 
+**Two-factor sign-in (D99).** Checked with the RFC 6238 test vectors and the app's own
+tests; these need a real phone or key:
+
+| # | Steps | Expect |
+|---|---|---|
+| T1 | Your account → Turn on two-factor, scan with Google or Microsoft Authenticator (and Yubico Authenticator with a YubiKey, if you have one) → code → Turn on | Recovery codes shown; signing out and in asks for the code, and the app's code works |
+| T2 | Sign in with a recovery code | Works once; the same code is refused the second time |
+| T3 | Settings → Sign-in → cluster admins; sign in as another admin without two-factor | Asked to set it up before anything else |
+| T4 | Users → Reset two-factor on a test user (with your password and code) | They're signed out and sign in with their password alone |
+| T5 | Sign in as the break-glass account | An alert "The break-glass account … signed in", sent to your channels; gone after an hour |
+
 ## Already verified live by the session (for reference)
 
 Sandbox `mcui-test` (D41): instance create (local and remote images), start/stop/

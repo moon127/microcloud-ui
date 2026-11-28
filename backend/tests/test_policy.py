@@ -17,7 +17,11 @@ from tests.test_api import CSRF_HEADER, client, login, lxd_pair
 from tests.test_api_ops import async_resp
 
 # no session at all
-PUBLIC = {("POST", "/api/auth/login"), ("GET", "/api/health")}
+PUBLIC = {
+    ("POST", "/api/auth/login"),
+    ("POST", "/api/auth/login/second"),  # a ticket from the right password (D99)
+    ("GET", "/api/health"),
+}
 # only "signed in": about the user themselves, or what every page and the create wizard
 # need and holds no project data (server features, pool names and free space, image
 # servers and their catalogues)
@@ -28,6 +32,13 @@ SESSION_ONLY = {
     ("GET", "/api/storage-pools"),
     ("GET", "/api/images/remote/{remote}"),
     ("GET", "/api/image-registries"),
+    # a user's own two-factor and password (D99)
+    ("GET", "/api/auth/2fa"),
+    ("POST", "/api/auth/2fa/setup"),
+    ("POST", "/api/auth/2fa/confirm"),
+    ("POST", "/api/auth/2fa/recovery-codes"),
+    ("POST", "/api/auth/2fa/remove"),
+    ("POST", "/api/auth/password"),
     # finishing an email sign-in: checked against who started it and their rights (D96)
     ("POST", "/api/notify/oauth/finish"),
 }

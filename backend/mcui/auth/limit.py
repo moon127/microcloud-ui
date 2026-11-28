@@ -102,3 +102,36 @@ class LoginLimiter:
                 return
             if len(self._recent(key)) < self.limits[key.split(":", 1)[0]]:
                 self._seen.pop(key, None)
+
+
+class CodeLimiter:
+    """Wrong two-factor codes per user, from anywhere (D99 review): someone who has the
+    password could otherwise try codes from many addresses, each under the per-address
+    limits. ``limit`` failures in ``window`` and that user's codes are refused until the
+    oldest leaves it; a right code clears the count. In memory, as ``LoginLimiter``."""
+
+    def __init__(
+        self, limit: int = 10, window: float = 900.0, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self.limit, self.window, self.clock = limit, window, clock
+        self._failed: dict[str, deque[float]] = {}
+
+    def _recent(self, username: str) -> deque[float]:
+        q = self._failed.get(username.lower(), deque())
+        now = self.clock()
+        while q and now - q[0] >= self.window:
+            q.popleft()
+        return q
+
+    def wait(self, username: str) -> float:
+        """Seconds until a code may be tried again; 0: go ahead."""
+        q = self._recent(username)
+        return q[0] + self.window - self.clock() if len(q) >= self.limit else 0.0
+
+    def failed(self, username: str) -> None:
+        self._failed.setdefault(username.lower(), deque()).append(self.clock())
+        if len(self._failed) > MAX_KEYS:  # pragma: no cover - a flood of usernames
+            self._failed = {k: q for k, q in self._failed.items() if len(q) >= self.limit}
+
+    def succeeded(self, username: str) -> None:
+        self._failed.pop(username.lower(), None)

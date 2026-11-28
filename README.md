@@ -28,6 +28,10 @@ container image) is too. Checked live on a three-member MicroCloud 3.4 cluster; 
   [`docs/ALERTS.md`](docs/ALERTS.md)). Sent out to Slack, Mattermost, Discord, Teams,
   Telegram, ntfy, email (SMTP, with OAuth2 for Microsoft 365 and Google) or any webhook, for the cluster or per project, with reminders of
   critical alerts nobody has acknowledged (Phase 8b).
+- **Two-factor sign-in:** authenticator apps (Google or Microsoft Authenticator, 1Password,
+  YubiKey through Yubico Authenticator) and recovery codes for local accounts, required for
+  cluster admins or everyone if you choose, reset by a cluster admin; a break-glass admin
+  whose every sign-in raises an alert ([`docs/USERS.md`](docs/USERS.md#two-factor-sign-in-041-d99)).
 - **Host paths and USB devices:** attach a member's folders (an NFS mount, a SAN), disks and
   USB devices to an instance on it, with what that does to moves and evacuations. Pick a
   member's mounts from a list or, opt-in, browse its folders (through small helper

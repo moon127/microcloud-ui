@@ -45,7 +45,7 @@ describe("navigation by role", () => {
   it("project users see only project pages", () => {
     // Alerts for everyone: a project user's shows their projects' (D91)
     expect(nav(pat)).toEqual(["Overview", "Instances", "Profiles", "Images", "Projects", "Networks", "Operations", "Alerts", "Audit"]);
-    expect(screen.getByText("pat (project)")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "pat" })).toHaveAttribute("href", "/account");
   });
 });
 

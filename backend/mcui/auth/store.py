@@ -16,6 +16,7 @@ from typing import Any, Literal, cast, get_args
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
+from mcui.auth import twofactor
 from mcui.files import private_db
 
 # global roles; "project" has none: access only through its project grants (D81)
@@ -30,7 +31,8 @@ CREATE TABLE IF NOT EXISTS users (
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('admin', 'viewer', 'project')),
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    break_glass INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS grants (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -44,7 +46,27 @@ CREATE TABLE IF NOT EXISTS sessions (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     csrf TEXT NOT NULL,
     created_at REAL NOT NULL,
-    expires_at REAL NOT NULL
+    expires_at REAL NOT NULL,
+    needs_2fa INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS two_factor (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    totp_secret TEXT,
+    totp_last_step INTEGER,
+    pending_secret TEXT,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recovery_codes (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    used_at REAL
+);
+CREATE TABLE IF NOT EXISTS login_tickets (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at REAL NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY,
@@ -62,7 +84,7 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT NOT NULL
 );
 """
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # 0 -> 1 (D81): the users.role CHECK gains 'project'. SQLite can't alter a CHECK, so the
 # table is rebuilt; sessions reference it, so foreign keys are off meanwhile.
@@ -85,6 +107,21 @@ PRAGMA foreign_keys = ON;
 """
 # 1 -> 2 (D86): an admin grant can carry the host-devices right
 MIGRATE_2 = "ALTER TABLE grants ADD COLUMN host_devices INTEGER NOT NULL DEFAULT 0"
+# 2 -> 3 (D99): the break-glass account, and sessions that may only set up two-factor; the
+# oldest cluster admin, the one made on the host at setup, becomes the break-glass account
+MIGRATE_3 = {
+    ("users", "break_glass"): "ALTER TABLE users ADD COLUMN break_glass INTEGER NOT NULL DEFAULT 0",
+    (
+        "sessions",
+        "needs_2fa",
+    ): "ALTER TABLE sessions ADD COLUMN needs_2fa INTEGER NOT NULL DEFAULT 0",
+}
+FIRST_ADMIN = (
+    "UPDATE users SET break_glass = 1 WHERE id = (SELECT MIN(id) FROM users WHERE role = 'admin') "
+    "AND NOT EXISTS (SELECT 1 FROM users WHERE break_glass = 1)"
+)
+TICKET_SECONDS = 300  # to give the second factor after the password
+TICKET_ATTEMPTS = 5
 
 
 class AuthError(Exception):
@@ -100,6 +137,9 @@ class User:
     grants: dict[str, ProjectRole] = field(default_factory=dict)
     # projects whose admin grant also allows host paths and USB devices (D86)
     host_devices: frozenset[str] = frozenset()
+    # the one local cluster admin that can't be removed or demoted in the app (D99)
+    break_glass: bool = False
+    two_factor: bool = False
 
     @property
     def is_admin(self) -> bool:
@@ -112,6 +152,8 @@ class Session:
     csrf: str
     user: User
     expires_at: float
+    # signed in, but two-factor is required and not set up: only that is allowed (D99)
+    needs_2fa: bool = False
 
 
 def _hash_token(token: str) -> str:
@@ -147,7 +189,14 @@ class Store:
             self.db.executescript(MIGRATE_1)
         if version == 1:  # before 1 there was no grants table: SCHEMA makes it whole
             self.db.execute(MIGRATE_2)
+        if version < 3 and not fresh:
+            for (table, column), sql in MIGRATE_3.items():
+                have = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
+                if column not in have:
+                    self.db.execute(sql)
         self.db.executescript(SCHEMA)
+        if version < 3 and not fresh:
+            self.db.execute(FIRST_ADMIN)
         self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     @classmethod
@@ -181,14 +230,33 @@ class Store:
         _check_role(role)
         if not username or not password:
             raise AuthError("username and password are required")
+        # the first cluster admin (made on the host at setup) is the break-glass account
+        glass = role == "admin" and self.break_glass() is None
         try:
             cur = self.db.execute(
-                "INSERT INTO users (username, password_hash, role, created_at) VALUES (?,?,?,?)",
-                (username, self.hasher.hash(password), role, self.clock()),
+                "INSERT INTO users (username, password_hash, role, created_at, break_glass) "
+                "VALUES (?,?,?,?,?)",
+                (username, self.hasher.hash(password), role, self.clock(), int(glass)),
             )
         except sqlite3.IntegrityError as e:
             raise AuthError(f"user {username!r} already exists") from e
-        return User(cast(int, cur.lastrowid), username, cast(Role, role))
+        return User(cast(int, cur.lastrowid), username, cast(Role, role), break_glass=glass)
+
+    def break_glass(self) -> str | None:
+        row = self.db.execute("SELECT username FROM users WHERE break_glass = 1").fetchone()
+        return str(row[0]) if row else None
+
+    def set_break_glass(self, username: str) -> None:
+        """Make ``username``, a cluster admin, the break-glass account (there's one)."""
+        user = self.get_user(username)
+        if user is None:
+            raise AuthError(f"no such user {username!r}")
+        if not user.is_admin:
+            raise AuthError("the break-glass account must be a cluster admin")
+        self.db.execute("BEGIN")
+        self.db.execute("UPDATE users SET break_glass = 0")
+        self.db.execute("UPDATE users SET break_glass = 1 WHERE id = ?", (user.id,))
+        self.db.execute("COMMIT")
 
     def _user(self, row: sqlite3.Row) -> User:
         rows = self.db.execute(
@@ -197,34 +265,45 @@ class Store:
         ).fetchall()
         grants = {g["project"]: g["role"] for g in rows}
         host = frozenset(g["project"] for g in rows if g["host_devices"])
-        return User(row["id"], row["username"], row["role"], grants, host)
+        two = self.db.execute(
+            "SELECT 1 FROM two_factor WHERE user_id = ? AND totp_secret IS NOT NULL", (row["id"],)
+        ).fetchone()
+        glass = bool(row["break_glass"])
+        return User(row["id"], row["username"], row["role"], grants, host, glass, two is not None)
 
     def get_user(self, username: str) -> User | None:
         row = self.db.execute(
-            "SELECT id, username, role FROM users WHERE username = ?", (username,)
+            "SELECT id, username, role, break_glass FROM users WHERE username = ?", (username,)
         ).fetchone()
         return self._user(row) if row else None
 
     def list_users(self) -> list[User]:
-        rows = self.db.execute("SELECT id, username, role FROM users ORDER BY username")
+        rows = self.db.execute(
+            "SELECT id, username, role, break_glass FROM users ORDER BY username"
+        )
         return [self._user(r) for r in rows.fetchall()]
 
-    def set_password(self, username: str, password: str) -> None:
+    def set_password(self, username: str, password: str, *, hashed: str | None = None) -> None:
+        """A new password (``hashed`` if the caller hashed it off the event loop); every
+        session and half-finished sign-in of the user ends."""
         if not password:
             raise AuthError("password is required")
         cur = self.db.execute(
             "UPDATE users SET password_hash = ? WHERE username = ?",
-            (self.hasher.hash(password), username),
+            (hashed or self.hasher.hash(password), username),
         )
         if cur.rowcount == 0:
             raise AuthError(f"no such user {username!r}")
-        self.db.execute(
-            "DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = ?)",
-            (username,),
-        )
+        for table in ("sessions", "login_tickets"):
+            self.db.execute(
+                f"DELETE FROM {table} WHERE user_id = (SELECT id FROM users WHERE username = ?)",  # noqa: S608 - fixed names
+                (username,),
+            )
 
     def set_role(self, username: str, role: str) -> None:
         _check_role(role)
+        if role != "admin" and self.break_glass() == username:
+            raise AuthError(f"{username} is the break-glass account: it stays a cluster admin")
         cur = self.db.execute("UPDATE users SET role = ? WHERE username = ?", (role, username))
         if cur.rowcount == 0:
             raise AuthError(f"no such user {username!r}")
@@ -277,6 +356,11 @@ class Store:
         return self.db.execute("DELETE FROM grants WHERE project = ?", (project,)).rowcount
 
     def delete_user(self, username: str) -> None:
+        if self.break_glass() == username:
+            raise AuthError(
+                f"{username} is the break-glass account: make another admin the break-glass "
+                "account first (mcui user break-glass NAME, on the host)"
+            )
         cur = self.db.execute("DELETE FROM users WHERE username = ?", (username,))
         if cur.rowcount == 0:
             raise AuthError(f"no such user {username!r}")
@@ -294,7 +378,7 @@ class Store:
         """The user's row and stored hash, or none and a dummy hash (same work either way).
         The login route verifies in a worker thread, off the event loop (D88)."""
         row = self.db.execute(
-            "SELECT id, username, role, password_hash FROM users WHERE username = ?",
+            "SELECT id, username, role, break_glass, password_hash FROM users WHERE username = ?",
             (username,),
         ).fetchone()
         return row, (row["password_hash"] if row else self._dummy_hash)
@@ -321,28 +405,63 @@ class Store:
 
     # --- sessions ----------------------------------------------------------
 
-    def create_session(self, user: User, ttl_seconds: float) -> Session:
+    def create_session(self, user: User, ttl_seconds: float, *, needs_2fa: bool = False) -> Session:
         token = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)
         now = self.clock()
         self.db.execute(
-            "INSERT INTO sessions (token_hash, user_id, csrf, created_at, expires_at) "
-            "VALUES (?,?,?,?,?)",
-            (_hash_token(token), user.id, csrf, now, now + ttl_seconds),
+            "INSERT INTO sessions (token_hash, user_id, csrf, created_at, expires_at, needs_2fa) "
+            "VALUES (?,?,?,?,?,?)",
+            (_hash_token(token), user.id, csrf, now, now + ttl_seconds, int(needs_2fa)),
         )
-        return Session(token, csrf, user, now + ttl_seconds)
+        return Session(token, csrf, user, now + ttl_seconds, needs_2fa)
 
-    def get_session(self, token: str) -> Session | None:
+    def apply_requirement(self, mode: str, keep: str | None = None) -> None:
+        """Sessions follow the two-factor requirement (D99 review): those of users now
+        required without two-factor can only set it up; those no longer required are whole
+        again. ``keep`` (the admin changing it) carries on as it is until it signs in again."""
+        required = {
+            "all": "1",
+            "admins": "u.role = 'admin'",
+        }.get(mode, "0")
+        without = (
+            "NOT EXISTS (SELECT 1 FROM two_factor t "
+            "WHERE t.user_id = u.id AND t.totp_secret IS NOT NULL)"
+        )
+        self.db.execute(
+            f"UPDATE sessions SET needs_2fa = CASE WHEN user_id IN (SELECT u.id FROM users u "  # noqa: S608 - fixed SQL
+            f"WHERE ({required}) AND {without}) THEN 1 ELSE 0 END WHERE token_hash != ?",
+            (_hash_token(keep) if keep else "",),
+        )
+
+    def end_sessions(self, user: User, keep: str | None = None) -> int:
+        """Sign ``user`` out everywhere (but the session ``keep``)."""
+        self.db.execute("DELETE FROM login_tickets WHERE user_id = ?", (user.id,))
+        if keep is None:
+            cur = self.db.execute("DELETE FROM sessions WHERE user_id = ?", (user.id,))
+        else:
+            cur = self.db.execute(
+                "DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
+                (user.id, _hash_token(keep)),
+            )
+        return cur.rowcount
+
+    def get_session(self, token: str, *, partial: bool = False) -> Session | None:
+        """The session, if it's valid. One still waiting for two-factor to be set up counts
+        only where ``partial`` says so (the routes that set it up, D99): streams and
+        everything else see none."""
         now = self.clock()
         self.db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
         row = self.db.execute(
-            "SELECT s.csrf, s.expires_at, u.id, u.username, u.role FROM sessions s "
-            "JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+            "SELECT s.csrf, s.expires_at, s.needs_2fa, u.id, u.username, u.role, u.break_glass "
+            "FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
             (_hash_token(token),),
         ).fetchone()
-        if row is None:
+        if row is None or (row["needs_2fa"] and not partial):
             return None
-        return Session(token, row["csrf"], self._user(row), row["expires_at"])
+        return Session(
+            token, row["csrf"], self._user(row), row["expires_at"], bool(row["needs_2fa"])
+        )
 
     def delete_session(self, token: str) -> None:
         self.db.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash_token(token),))
@@ -350,6 +469,153 @@ class Store:
     @staticmethod
     def csrf_ok(session: Session, presented: str | None) -> bool:
         return presented is not None and hmac.compare_digest(session.csrf, presented)
+
+    # --- two-factor (D99) ------------------------------------------------------
+
+    def begin_totp(self, user: User) -> str:
+        """A new authenticator key, kept as pending until a first code confirms it. One
+        already pending is given again: a reload of the page mustn't orphan a QR code
+        that was scanned (D99 review)."""
+        row = self.db.execute(
+            "SELECT pending_secret FROM two_factor WHERE user_id = ?", (user.id,)
+        ).fetchone()
+        if row is not None and row["pending_secret"]:
+            return str(row["pending_secret"])
+        secret = twofactor.new_secret()
+        self.db.execute(
+            "INSERT INTO two_factor (user_id, pending_secret, created_at) VALUES (?,?,?) "
+            "ON CONFLICT (user_id) DO UPDATE SET pending_secret = excluded.pending_secret",
+            (user.id, secret, self.clock()),
+        )
+        return secret
+
+    def confirm_totp(self, user: User, code: str) -> list[str] | None:
+        """The pending key, confirmed by ``code``: it becomes the user's (replacing any
+        earlier one), with new recovery codes (returned, shown once). ``None``: wrong code."""
+        row = self.db.execute(
+            "SELECT pending_secret FROM two_factor WHERE user_id = ?", (user.id,)
+        ).fetchone()
+        if row is None or not row["pending_secret"]:
+            raise AuthError("start setting up an authenticator first")
+        step = twofactor.check(row["pending_secret"], code, self.clock(), None)
+        if step is None:
+            return None
+        self.db.execute(
+            "UPDATE two_factor SET totp_secret = pending_secret, pending_secret = NULL, "
+            "totp_last_step = ?, created_at = ? WHERE user_id = ?",
+            (step, self.clock(), user.id),
+        )
+        self.db.execute("UPDATE sessions SET needs_2fa = 0 WHERE user_id = ?", (user.id,))
+        return self.new_recovery_codes(user)
+
+    def new_recovery_codes(self, user: User) -> list[str]:
+        """Ten new recovery codes; the old ones stop working."""
+        codes = twofactor.new_recovery_codes()
+        self.db.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user.id,))
+        for c in codes:
+            salt = secrets.token_hex(8)
+            self.db.execute(
+                "INSERT INTO recovery_codes (user_id, code_hash, salt) VALUES (?,?,?)",
+                (user.id, twofactor.hash_recovery(c, salt), salt),
+            )
+        return codes
+
+    def recovery_left(self, user: User) -> int:
+        row = self.db.execute(
+            "SELECT COUNT(*) FROM recovery_codes WHERE user_id = ? AND used_at IS NULL",
+            (user.id,),
+        ).fetchone()
+        return int(row[0])
+
+    def check_second_factor(self, user: User, code: str) -> str | None:
+        """An authenticator code or an unused recovery code (used up): which it was."""
+        row = self.db.execute(
+            "SELECT totp_secret, totp_last_step FROM two_factor WHERE user_id = ?", (user.id,)
+        ).fetchone()
+        if row is None or not row["totp_secret"]:
+            return None
+        if twofactor.looks_like_recovery(code):
+            for r in self.db.execute(
+                "SELECT rowid, code_hash, salt FROM recovery_codes "
+                "WHERE user_id = ? AND used_at IS NULL",
+                (user.id,),
+            ).fetchall():
+                if hmac.compare_digest(twofactor.hash_recovery(code, r["salt"]), r["code_hash"]):
+                    self.db.execute(
+                        "UPDATE recovery_codes SET used_at = ? WHERE rowid = ?",
+                        (self.clock(), r["rowid"]),
+                    )
+                    return "recovery"
+            return None
+        step = twofactor.check(row["totp_secret"], code, self.clock(), row["totp_last_step"])
+        if step is None:
+            return None
+        self.db.execute(
+            "UPDATE two_factor SET totp_last_step = ? WHERE user_id = ?", (step, user.id)
+        )
+        return "totp"
+
+    def remove_two_factor(self, user: User) -> bool:
+        """Two-factor off for ``user`` (they or a cluster admin chose to; or reset)."""
+        cur = self.db.execute("DELETE FROM two_factor WHERE user_id = ?", (user.id,))
+        self.db.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user.id,))
+        self.db.execute("DELETE FROM login_tickets WHERE user_id = ?", (user.id,))
+        return cur.rowcount > 0
+
+    # --- the second step of signing in -----------------------------------------
+
+    def new_ticket(self, user: User) -> str:
+        """The password was right: a ticket for the second factor, for a few minutes."""
+        token = secrets.token_urlsafe(32)
+        now = self.clock()
+        self.db.execute("DELETE FROM login_tickets WHERE expires_at <= ?", (now,))
+        self.db.execute(
+            "INSERT INTO login_tickets (token_hash, user_id, expires_at) VALUES (?,?,?)",
+            (_hash_token(token), user.id, now + TICKET_SECONDS),
+        )
+        return token
+
+    def ticket_user(self, token: str) -> User | None:
+        """The ticket's user, counting the attempt; ``None`` if it's gone, expired or
+        used up. A right code then calls ``end_ticket``."""
+        now = self.clock()
+        row = self.db.execute(
+            "SELECT t.user_id, t.attempts, u.id, u.username, u.role, u.break_glass "
+            "FROM login_tickets t JOIN users u ON u.id = t.user_id "
+            "WHERE t.token_hash = ? AND t.expires_at > ?",
+            (_hash_token(token), now),
+        ).fetchone()
+        if row is None or row["attempts"] >= TICKET_ATTEMPTS:
+            return None
+        self.db.execute(
+            "UPDATE login_tickets SET attempts = attempts + 1 WHERE token_hash = ?",
+            (_hash_token(token),),
+        )
+        return self._user(row)
+
+    def end_ticket(self, token: str) -> None:
+        self.db.execute("DELETE FROM login_tickets WHERE token_hash = ?", (_hash_token(token),))
+
+    def wrong_codes(self, since: float) -> dict[str, int]:
+        """Wrong two-factor codes after the right password since ``since``, by user."""
+        rows = self.db.execute(
+            "SELECT username, COUNT(*) FROM audit WHERE action = 'auth.login' AND ok = 0 "
+            'AND ts >= ? AND detail LIKE \'%"second_factor": "wrong"%\' GROUP BY username',
+            (since,),
+        ).fetchall()
+        return {str(r[0]): int(r[1]) for r in rows if r[0]}
+
+    def last_login(self, username: str, since: float) -> dict[str, Any] | None:
+        """``username``'s latest successful sign-in since ``since``, from the audit log."""
+        row = self.db.execute(
+            "SELECT id, ts, detail FROM audit WHERE action = 'auth.login' AND ok = 1 "
+            "AND username = ? AND ts >= ? ORDER BY id DESC LIMIT 1",
+            (username, since),
+        ).fetchone()
+        if row is None:
+            return None
+        detail = json.loads(row["detail"]) if row["detail"] else None
+        return {"id": row["id"], "ts": row["ts"], "detail": detail}
 
     # --- audit -------------------------------------------------------------
 

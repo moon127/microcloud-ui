@@ -7,6 +7,7 @@ import SettingsPage from "./SettingsPage";
 beforeEach(() => {
   vi.spyOn(api, "fetchAlertSettings").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchNotifyKinds").mockReturnValue(new Promise(() => {}));
+  vi.spyOn(api, "fetchSignInSettings").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchChannels").mockReturnValue(new Promise(() => {}));
 });
 afterEach(() => vi.restoreAllMocks());
@@ -145,5 +146,17 @@ describe("SettingsPage (D87)", () => {
     renderAt(<SettingsPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Switch off and remove the helpers" }));
     expect(dialog().getByText(/mcui-server/)).toBeInTheDocument();
+  });
+
+  it("sets who must sign in with two-factor, naming the break-glass account (D99)", async () => {
+    vi.spyOn(api, "fetchHostDeviceSettings").mockResolvedValue(settings());
+    vi.spyOn(api, "fetchSignInSettings").mockResolvedValue({ require_2fa: "off", break_glass: "admin", without_2fa: ["admin", "vic"] });
+    const upd = vi.spyOn(api, "updateSignInSettings").mockResolvedValue({ require_2fa: "admins", break_glass: "admin", without_2fa: [] });
+    renderAt(<SettingsPage />);
+    const select = await screen.findByLabelText(/Must sign in with two-factor/);
+    expect(screen.getByText(/Without it now: admin, vic/)).toBeInTheDocument();
+    expect(screen.getByText(/Break-glass account:/)).toHaveTextContent("Break-glass account: admin");
+    fireEvent.change(select, { target: { value: "admins" } });
+    await waitFor(() => expect(upd).toHaveBeenCalledWith("admins"));
   });
 });

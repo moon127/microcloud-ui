@@ -79,7 +79,7 @@ describe("session helpers", () => {
       .mockResolvedValueOnce(json({ user: { username: "a", role: "admin" }, csrf: "c2" }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     const me = await login("a", "pw");
-    expect(me.user.username).toBe("a");
+    expect("user" in me && me.user.username).toBe("a");
     expect(JSON.parse((f.mock.calls[0][1] as RequestInit).body as string)).toEqual({ username: "a", password: "pw" });
     await logout();
     expect(((f.mock.calls[1][1] as RequestInit).headers as Headers).get("X-CSRF-Token")).toBe("c1");

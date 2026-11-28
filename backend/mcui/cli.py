@@ -82,6 +82,14 @@ def build_parser() -> argparse.ArgumentParser:
     rv = usub.add_parser("revoke", help="remove a project user's grant on a project")
     rv.add_argument("username")
     rv.add_argument("project")
+    bg = usub.add_parser(
+        "break-glass", help="make a cluster admin the break-glass account (there's one; D99)"
+    )
+    bg.add_argument("username")
+    r2 = usub.add_parser(
+        "reset-2fa", help="remove a user's two-factor sign-in (they set it up again; D99)"
+    )
+    r2.add_argument("username")
     return parser
 
 
@@ -249,13 +257,37 @@ def _user(args: argparse.Namespace) -> int:
                     f"{p}:{r}" + ("+host-devices" if p in u.host_devices else "")
                     for p, r in u.grants.items()
                 )
-                print(f"{u.username}\t{u.role}" + (f"\t{grants}" if grants else ""))
+                marks = [
+                    m for m, on in (("break-glass", u.break_glass), ("2fa", u.two_factor)) if on
+                ]
+                print(
+                    f"{u.username}\t{u.role}"
+                    + (f"\t{grants}" if grants else "")
+                    + (f"\t({', '.join(marks)})" if marks else "")
+                )
         elif cmd == "add":
-            store.add_user(args.username, _read_password(args), args.role)
+            user = store.add_user(args.username, _read_password(args), args.role)
             store.audit(
                 None, "user.create", args.username, detail={"role": args.role, "via": "cli"}
             )
-            print(f"created {args.role} {args.username}")
+            glass = " (the break-glass account)" if user.break_glass else ""
+            print(f"created {args.role} {args.username}{glass}")
+        elif cmd == "break-glass":
+            store.set_break_glass(args.username)
+            store.audit(None, "user.break_glass", args.username, detail={"via": "cli"})
+            print(f"{args.username} is the break-glass account")
+        elif cmd == "reset-2fa":
+            target = store.get_user(args.username)
+            if target is None:
+                raise AuthError(f"no such user {args.username!r}")
+            gone = store.remove_two_factor(target)
+            store.end_sessions(target)
+            store.audit(None, "user.reset_2fa", args.username, detail={"via": "cli"})
+            print(
+                f"two-factor removed for {args.username}; signed out"
+                if gone
+                else f"{args.username} had no two-factor; signed out"
+            )
         elif cmd == "revoke":
             store.remove_grant(args.username, args.project)
             store.audit(

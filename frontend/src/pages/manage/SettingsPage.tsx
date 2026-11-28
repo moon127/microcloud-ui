@@ -2,6 +2,9 @@ import { useState } from "react";
 import {
   fetchAlertSettings,
   fetchHostDeviceSettings,
+  fetchSignInSettings,
+  updateSignInSettings,
+  type Require2fa,
   updateAlertSettings,
   rebuildBrowserHelpers,
   updateHostDeviceSettings,
@@ -49,6 +52,7 @@ export default function SettingsPage() {
       {!s.data && !s.error && <p role="status">Loading…</p>}
       {al.error && <p role="alert">{al.error}</p>}
       {al.data && <Alerts key={JSON.stringify(al.data)} s={al.data} />}
+      <SignIn />
       <Notifications />
       {s.data && <HostDevices key={JSON.stringify(s.data)} s={s.data} />}
     </>
@@ -334,6 +338,54 @@ function HostDevices({ s }: { s: HostDeviceSettings }) {
             Instances keep the host paths already attached.
           </p>
         </Confirm>
+      )}
+    </section>
+  );
+}
+
+const REQUIRE: Record<Require2fa, string> = {
+  off: "Nobody: each user chooses",
+  admins: "Cluster admins",
+  all: "Every local account",
+};
+
+/** Who must sign in with two-factor, and the break-glass account (D99). */
+function SignIn() {
+  const { run, version } = useActions();
+  const s = useApi(`sign-in:${version}`, fetchSignInSettings);
+  return (
+    <section aria-label="Sign-in">
+      <h2 id="sign-in">Sign-in</h2>
+      {s.error && <p role="alert">{s.error}</p>}
+      {s.data && (
+        <>
+          <label className="field">
+            Must sign in with two-factor (an authenticator app)
+            <select
+              value={s.data.require_2fa}
+              onChange={(e) =>
+                void run("Save sign-in settings", () =>
+                  updateSignInSettings(e.target.value as Require2fa).then(() => undefined),
+                )
+              }
+            >
+              {(Object.keys(REQUIRE) as Require2fa[]).map((k) => (
+                <option key={k} value={k}>
+                  {REQUIRE[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted">
+            Someone who must and hasn&apos;t set it up is asked to at their next sign-in, before anything else.
+            {s.data.without_2fa.length > 0 && ` Without it now: ${s.data.without_2fa.join(", ")}.`}
+          </p>
+          <p className="muted">
+            Break-glass account: <strong>{s.data.break_glass ?? "none"}</strong>. The local cluster admin for when other
+            sign-ins don&apos;t work: it can&apos;t be removed or demoted here, and each sign-in with it raises an alert. To
+            make another admin the break-glass account, run <code>mcui user break-glass NAME</code> on the host.
+          </p>
+        </>
       )}
     </section>
   );
