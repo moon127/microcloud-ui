@@ -127,6 +127,27 @@ describe("the bell, toasts and banner (D91)", () => {
     await waitFor(() => expect(screen.getByText(/2 critical alerts: OSD full/)).toBeInTheDocument());
   });
 
+  it("follows an acknowledgement at once, without waiting for the poll", async () => {
+    const list = vi.spyOn(api, "fetchAlerts").mockResolvedValue([alert()]);
+    vi.spyOn(api, "ackAlert").mockResolvedValue(alert({ ack_by: "alice", ack_at: T }));
+    renderAt(
+      <Routes>
+        <Route element={<Layout />}>
+          <Route path="*" element={<AlertsPage />} />
+        </Route>
+      </Routes>,
+      { url: "/alerts" },
+    );
+    expect(await screen.findByRole("link", { name: "Alerts: 0 critical, 1 warning" })).toBeInTheDocument();
+    list.mockResolvedValue([alert({ ack_by: "alice", ack_at: T })]);
+    const row = (await screen.findByText("A Ceph monitor's disk is low on space")).closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Acknowledge" }));
+    // well within the 15 s poll: it's the acknowledgement that reloaded it
+    await waitFor(() => expect(screen.getByRole("link", { name: "Alerts: 0 critical, 0 warning" })).toBeInTheDocument(), {
+      timeout: 2000,
+    });
+  });
+
   it("remembers what it showed across a reload, and copes without storage", async () => {
     sessionStorage.setItem("mcui.alerts.seen", JSON.stringify(["1:warning"]));
     vi.spyOn(api, "fetchAlerts").mockResolvedValue([alert(), OOM]);

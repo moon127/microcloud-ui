@@ -94,6 +94,9 @@ file**. Switching alerts off in the config file (`enabled = false`) clears every
 alert at the next start. The same settings in `[alerts]` of the config file:
 [`CONFIGURATION.md`](CONFIGURATION.md#alerts-what-is-checked-and-when).
 
+The bell updates as soon as you acknowledge an alert. Switching a rule off clears its open
+alerts at the next check (within about 30 seconds), so they stay on the bell until then.
+
 Every change and every acknowledgement is in the audit log.
 
 ## Sending alerts out

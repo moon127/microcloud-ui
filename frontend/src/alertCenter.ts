@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useActions } from "./actions";
 import { fetchAlerts, type AlertRow } from "./api";
 import { useApi } from "./useApi";
 
@@ -36,8 +37,10 @@ export interface AlertCenter {
 /** Active alerts, polled, and the toasts for ones that fired (or turned critical) since
  * this browser tab first looked (D91). */
 export function useAlertCenter(): AlertCenter {
-  // the poll keeps it fresh; an acknowledgement on the Alerts page refetches there
-  const { data } = useApi("alerts:active", () => fetchAlerts("active"), POLL_MS);
+  // the poll keeps it fresh, and any change made here (an acknowledgement on the Alerts
+  // page, say) reloads it at once, so the bell's count follows without a refresh
+  const { version } = useActions();
+  const { data } = useApi(`alerts:active:${version}`, () => fetchAlerts("active"), POLL_MS);
   const [toasts, setToasts] = useState<AlertRow[]>([]);
   const seen = useRef<Set<string> | null>(readSeen());
   const timers = useRef<number[]>([]);
