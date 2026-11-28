@@ -27,7 +27,7 @@ import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
 import { useHashScroll } from "../../hashScroll";
-import { setInstanceName } from "../../instanceName";
+import { setInstanceName } from "../../serverInfo";
 import Notifications from "./Notifications";
 
 /** How long ago a timestamp (seconds) was, roughly. */

@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { ApiError, fetchMe, logout, setCsrf, type Me, type User } from "./api";
 import ActionsProvider from "./ActionsProvider";
+import { featuresOn } from "./experimental";
 import Layout from "./Layout";
+import LoadBoundary from "./LoadBoundary";
 import Login from "./Login";
+import { useExperimental } from "./serverInfo";
 import CephPage from "./pages/CephPage";
 import CreateInstancePage from "./pages/create/CreateInstancePage";
 import InstancePage from "./pages/instance/InstancePage";
@@ -48,6 +51,7 @@ type State =
   | { kind: "error"; message: string };
 
 export function AppRoutes() {
+  const trying = featuresOn(useExperimental()); // switched on in the config (D101)
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -82,6 +86,21 @@ export function AppRoutes() {
         <Route path="audit" element={<AuditPage />} />
         <Route path="oauth/callback" element={<OAuthCallbackPage />} />
         <Route path="account" element={<AccountPage />} />
+        {trying.flatMap((f) =>
+          f.routes.map(({ path, page: Page }) => (
+            <Route
+              key={`${f.name}:${path}`}
+              path={path}
+              element={
+                <LoadBoundary key={path}>
+                  <Suspense fallback={<p role="status">Loading…</p>}>
+                    <Page />
+                  </Suspense>
+                </LoadBoundary>
+              }
+            />
+          )),
+        )}
         <Route path="*" element={<p>Page not found.</p>} />
       </Route>
     </Routes>

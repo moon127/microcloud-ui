@@ -24,6 +24,24 @@ export default tseslint.config(
         'warn',
         { allowConstantExport: true },
       ],
+      // an experimental feature is reached only through src/experimental/index.ts, so it
+      // can be taken out whole (D101)
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/experimental/*', '!**/experimental/index'],
+              message: 'Reach experimental features only through src/experimental/index.ts (D101).',
+            },
+          ],
+        },
+      ],
     },
+  },
+  {
+    // a feature's own folder, and the list, may import from it
+    files: ['src/experimental/**/*.{ts,tsx}'],
+    rules: { 'no-restricted-imports': 'off' },
   },
 )

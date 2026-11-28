@@ -97,6 +97,18 @@ critical]` in percent: `ceph_raw` (75, 85), `ceph_pool` (80, 90), `local_pool` (
 `collection`. A cluster admin can change both on **Settings → Alerts**; values saved there
 win.
 
+### `[experimental]`: features still being tried (D101)
+
+```toml
+[experimental]
+features = []   # names of experimental features to switch on; none by default
+```
+
+An experimental feature may change or be removed, its data with it. Switched off (the
+default), its pages and API don't exist. Unknown names stop the app at start; a feature
+since removed or made part of the app is skipped with a warning. What there
+is, and how features are added, adopted or removed: [`EXPERIMENTAL.md`](EXPERIMENTAL.md).
+
 ### Set only on Settings: the instance's name (D100)
 
 **Settings → General → Name of this instance** (cluster admins): one line, up to 60

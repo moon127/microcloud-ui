@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { fetchSignInProviders, login, loginKeyOptions, loginSecond, type Me, type SecondStep } from "./api";
-import { heading, useInstanceName } from "./instanceName";
+import { heading, useInstanceName } from "./serverInfo";
 import { getKey, keyError, keysSupported, keysUnsupportedReason } from "./webauthn";
 
 // why an OIDC sign-in came back without a session (D98): plain words, not the provider's

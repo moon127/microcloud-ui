@@ -24,6 +24,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
    | Releases and edge builds (GHCR image + GitHub Release) | `docs/RELEASING.md` |
    | Checks only the owner can run | `docs/LIVE-TESTS.md` |
    | Code review by two agents (every change) | `docs/REVIEW.md` |
+| Experimental features (flags, layout, removal) | `docs/EXPERIMENTAL.md` |
 
 ## Rules that must hold
 

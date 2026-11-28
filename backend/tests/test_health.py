@@ -28,6 +28,7 @@ async def test_health_ok(services):
         "version": __version__,
         "lxd_configured": False,
         "name": "microcloud-ui",
+        "experimental": [],
     }
 
 

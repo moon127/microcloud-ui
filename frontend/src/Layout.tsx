@@ -7,7 +7,8 @@ import { applyTheme, THEMES, useThemeChoice, type Theme } from "./theme";
 import { useSession } from "./session";
 import { useApi } from "./useApi";
 import { useAccess } from "./access";
-import { DEFAULT_NAME, useInstanceName } from "./instanceName";
+import { featuresOn } from "./experimental";
+import { DEFAULT_NAME, useExperimental, useInstanceName } from "./serverInfo";
 
 // who sees each page: everyone, a global role ("cluster"), or a cluster admin (D81)
 const NAV: { to: string; label: string; end?: boolean; who?: "cluster" | "admin" }[] = [
@@ -33,6 +34,7 @@ export default function Layout() {
   const projects = useApi("projects", fetchProjects, 300_000);
   const alerts = useAlertCenter();
   const name = useInstanceName();
+  const trying = featuresOn(useExperimental()).flatMap((f) => (f.nav ? [f.nav] : []));
   return (
     <>
       <header className="topbar">
@@ -51,6 +53,14 @@ export default function Layout() {
               {n.label}
             </NavLink>
           ))}
+          {/* experimental features switched on (D101) */}
+          {trying
+            .filter((n) => !n.who || (n.who === "cluster" ? access.cluster : access.clusterAdmin))
+            .map((n) => (
+              <NavLink key={n.to} to={n.to} title="Experimental: may change or go away">
+                {n.label} <span className="experimental-badge">experimental</span>
+              </NavLink>
+            ))}
         </nav>
         <label className="project">
           Project{" "}

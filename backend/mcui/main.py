@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from mcui import __version__, instance
+from mcui import __version__, experimental, instance
 from mcui.api import (
     acls,
     admin_settings,
@@ -126,6 +126,8 @@ def create_app(
             "lxd_configured": services.lxd is not None,
             # shown on the sign-in page and in the tab's title (D100)
             "name": instance.name(services.store),
+            # their pages are shown only when on (D101)
+            "experimental": trying,
         }
 
     app.include_router(auth.router)
@@ -155,6 +157,9 @@ def create_app(
     app.include_router(ceph.router)
     app.include_router(ovn.router)
     app.include_router(hosts.router)
+    # switched-on experimental features only (D101); removed ones' tables dropped
+    experimental.drop_withdrawn(services.store.db)
+    trying = experimental.mount(app, services)
 
     if static_dir is not None and (static_dir / "index.html").is_file():
         root = static_dir.resolve()

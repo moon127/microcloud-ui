@@ -58,6 +58,20 @@ jobs:
           DEX_ISSUER: https://localhost:5556/dex
           DEX_CA: /tmp/dex/dex.crt
         run: cd backend && ../.venv/bin/pytest -q tests/test_oidc_dex.py
+  without-experimental:  # every experimental feature taken out: still builds and passes (D101)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: python3 scripts/experimental.py remove --all
+      - run: make install lint test build
   audit:  # known vulnerabilities in what ships; a release can't go out with one (D76)
     runs-on: ubuntu-latest
     steps:

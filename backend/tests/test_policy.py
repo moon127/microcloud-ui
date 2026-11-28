@@ -5,6 +5,7 @@ import pytest
 import respx
 from fastapi.routing import APIRoute, APIWebSocketRoute
 
+from mcui import experimental
 from mcui.auth.policy import Scope, allowed
 from mcui.auth.store import User
 from mcui.config import Settings
@@ -76,7 +77,11 @@ def _flat(rs):
 
 
 def routes(tmp_path):
-    settings = Settings(server={"data_dir": str(tmp_path), "secure_cookies": False})
+    # every experimental feature on: their routes need a policy like the rest (D101 review)
+    settings = Settings(
+        server={"data_dir": str(tmp_path), "secure_cookies": False},
+        experimental={"features": list(experimental.FEATURES)},
+    )
     app = create_app(
         services=build_services(settings, store=fast_store(), clients=lxd_pair()), static_dir=None
     )

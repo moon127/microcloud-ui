@@ -4,7 +4,7 @@ import { Route, Routes } from "react-router";
 import * as api from "./api";
 import Layout from "./Layout";
 import Login from "./Login";
-import { resetInstanceName, setInstanceName } from "./instanceName";
+import { resetInstanceName, setInstanceName } from "./serverInfo";
 import SettingsPage from "./pages/manage/SettingsPage";
 import { renderAt } from "./test/render";
 

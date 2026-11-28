@@ -4,6 +4,8 @@ export interface Health {
   lxd_configured?: boolean;
   /** this copy's name (D100) */
   name?: string;
+  /** the experimental features switched on (D101) */
+  experimental?: string[];
 }
 
 /** Global role; "project": none, access only through ``grants`` (D81). */

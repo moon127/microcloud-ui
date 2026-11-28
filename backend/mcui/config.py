@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import stat
 import tomllib
@@ -282,6 +283,31 @@ class AlertSettings(_Section):
         return v
 
 
+class ExperimentalSettings(_Section):
+    """Experimental features switched on (D101); off unless named here."""
+
+    features: list[str] = Field(default_factory=list)
+
+    @field_validator("features")
+    @classmethod
+    def _known_features(cls, v: list[str]) -> list[str]:
+        from mcui.experimental import FEATURES, retired
+
+        # one since removed or adopted: left out, with a warning, so an upgrade doesn't
+        # stop a server that had it on (D101 review)
+        gone = [n for n in v if n not in FEATURES and retired(n)]
+        if gone:
+            logging.getLogger(__name__).warning(
+                "[experimental] features: %s no longer experimental (removed or now part of "
+                "the app); take it out of the config",
+                ", ".join(gone),
+            )
+        unknown = sorted(set(v) - set(FEATURES) - set(gone))
+        if unknown:
+            raise ValueError(f"unknown experimental features: {', '.join(unknown)}")
+        return list(dict.fromkeys(n for n in v if n in FEATURES))
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MCUI_", env_nested_delimiter="__", extra="forbid")
 
@@ -292,6 +318,7 @@ class Settings(BaseSettings):
     node_exporter: NodeExporterSettings = Field(default_factory=lambda: NodeExporterSettings())
     host_devices: HostDevicesSettings = Field(default_factory=lambda: HostDevicesSettings())
     alerts: AlertSettings = Field(default_factory=lambda: AlertSettings())
+    experimental: ExperimentalSettings = Field(default_factory=lambda: ExperimentalSettings())
 
     @classmethod
     def settings_customise_sources(
