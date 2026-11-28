@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from mcui import __version__
+from mcui import __version__, instance
 from mcui.api import (
     acls,
     admin_settings,
@@ -120,7 +120,13 @@ def create_app(
 
     @app.get("/api/health")
     async def health() -> dict[str, object]:
-        return {"status": "ok", "version": __version__, "lxd_configured": services.lxd is not None}
+        return {
+            "status": "ok",
+            "version": __version__,
+            "lxd_configured": services.lxd is not None,
+            # shown on the sign-in page and in the tab's title (D100)
+            "name": instance.name(services.store),
+        }
 
     app.include_router(auth.router)
     app.include_router(cluster.router)

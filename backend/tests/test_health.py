@@ -23,7 +23,12 @@ async def test_health_ok(services):
     async with client(create_app(services=services, static_dir=None)) as c:
         r = await c.get("/api/health")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "version": __version__, "lxd_configured": False}
+    assert r.json() == {
+        "status": "ok",
+        "version": __version__,
+        "lxd_configured": False,
+        "name": "microcloud-ui",
+    }
 
 
 @pytest.fixture

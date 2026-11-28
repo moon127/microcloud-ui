@@ -1029,6 +1029,7 @@ export function answer(method: string, url: URL): unknown {
             ],
           }
         : { enabled: false, recovery_left: 0, required: true, totp: false, keys: [] },
+    "/api/settings/general": { name: "microcloud-ui", default: "microcloud-ui" },
     "/api/settings/sign-in": {
       require_2fa: "admins",
       break_glass: "admin",
@@ -1042,10 +1043,10 @@ export function answer(method: string, url: URL): unknown {
       { id: 2, name: "Example Ltd (Microsoft)", kind: "entra" },
     ],
     "/api/settings/sign-in/providers": {
-      redirect_uri: "https://mcui.example.org/api/auth/oidc/callback",
+      redirect_uri: "https://mcui.example.org/api/auth/oidc/callback/",
       providers: [
-        { id: 1, name: "Example Ltd (Google)", kind: "google", enabled: true, client_id: "1234-demo.apps.googleusercontent.com", issuer: "", tenant: "", domains: ["example.org"], emails: [], anyone: false, secret_set: true, users: 3 },
-        { id: 2, name: "Example Ltd (Microsoft)", kind: "entra", enabled: true, client_id: "00000000-0000-0000-0000-000000000000", issuer: "", tenant: "example.org", domains: [], emails: [], anyone: false, secret_set: true, users: 2 },
+        { id: 1, name: "Example Ltd (Google)", kind: "google", enabled: true, client_id: "1234-demo.apps.googleusercontent.com", issuer: "", tenant: "", domains: ["example.org"], emails: [], anyone: false, secret_set: true, users: 3, slug: "k3v9q2mw7x" },
+        { id: 2, name: "Example Ltd (Microsoft)", kind: "entra", enabled: true, client_id: "00000000-0000-0000-0000-000000000000", issuer: "", tenant: "example.org", domains: [], emails: [], anyone: false, secret_set: true, users: 2, slug: "p8d4t1zr6x" },
       ],
     },
     "/api/health": { status: "ok", version: "0.1.5", lxd_configured: true },

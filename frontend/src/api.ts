@@ -2,6 +2,8 @@ export interface Health {
   status: string;
   version: string;
   lxd_configured?: boolean;
+  /** this copy's name (D100) */
+  name?: string;
 }
 
 /** Global role; "project": none, access only through ``grants`` (D81). */
@@ -445,6 +447,13 @@ export interface SignInSettings {
   password_signin?: "on" | "off";
   password_users?: string[];
 }
+export interface GeneralSettings {
+  name: string;
+  default: string;
+}
+export const fetchGeneralSettings = () => api<GeneralSettings>("/api/settings/general");
+export const updateGeneralSettings = (name: string) => send<GeneralSettings>("PUT", "/api/settings/general", { name });
+
 export const fetchSignInSettings = () => api<SignInSettings>("/api/settings/sign-in");
 export const updateSignInSettings = (
   change: Require2fa | { require_2fa?: Require2fa; password_signin?: "on" | "off"; password_users?: string[] },

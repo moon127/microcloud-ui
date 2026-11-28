@@ -259,7 +259,7 @@ async def test_send_each_kind():
     ev = [{"event": "fired", "alert": alert()}]
     slack = respx.post(SLACK).mock(return_value=httpx.Response(200, text="ok"))
     await kinds.send(http, "slack", {}, {"url": SLACK}, ev, None)
-    assert json.loads(slack.calls.last.request.content)["text"] == "⚠️ WARNING: t"
+    assert json.loads(slack.calls.last.request.content)["text"] == "[microcloud-ui] ⚠️ WARNING: t"
     hook = respx.post("https://hook.example.org/a").mock(return_value=httpx.Response(204))
     await kinds.send(
         http, "webhook", {}, {"url": "https://hook.example.org/a", "signing_secret": "k"}, ev, None
@@ -284,7 +284,8 @@ async def test_send_each_kind():
     req = nt.calls.last.request
     msg = json.loads(req.content)
     assert req.headers["authorization"] == "Bearer tk"
-    assert msg["topic"] == "alerts" and msg["priority"] == 3 and msg["title"] == "WARNING: t"
+    assert msg["topic"] == "alerts" and msg["priority"] == 3
+    assert msg["title"] == "[microcloud-ui] WARNING: t"
     assert msg["click"] == "https://m.example.org/x" and msg["tags"] == ["warning"]
     assert msg["message"] == "d"  # the title isn't repeated (seen live on ntfy.sh)
     two = [*ev, {"event": "escalated", "alert": alert(2, "critical")}]
@@ -292,7 +293,7 @@ async def test_send_each_kind():
     req = nt.calls.last.request
     msg = json.loads(req.content)
     assert req.headers["authorization"].startswith("Basic ")
-    assert msg["priority"] == 5 and msg["title"] == "2 alert changes, 1 critical"
+    assert msg["priority"] == 5 and msg["title"] == "[microcloud-ui] 2 alert changes, 1 critical"
     assert msg["click"] == "https://m/alerts"
     await kinds.send(http, "ntfy", cfg, {}, two, None)
     assert "click" not in json.loads(nt.calls.last.request.content)

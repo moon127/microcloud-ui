@@ -34,6 +34,7 @@ from email.utils import formataddr, formatdate, make_msgid
 from typing import Any
 from urllib.parse import urlsplit
 
+from mcui import instance as instance_mod
 from mcui.notify import kinds, oauth
 
 SECURITY = ("starttls", "tls", "none")
@@ -100,11 +101,19 @@ def target(config: dict[str, str]) -> str:
 # --- writing ----------------------------------------------------------------------------
 
 
-def subject(events: list[dict[str, Any]]) -> str:
-    return kinds._cut(_CONTROL.sub(" ", kinds.summary(events)), 200)
+def subject(events: list[dict[str, Any]], instance: str = instance_mod.DEFAULT) -> str:
+    return kinds._cut(
+        _CONTROL.sub(" ", f"{instance_mod.tag(instance)} {kinds.summary(events)}"), 200
+    )
 
 
-def text(events: list[dict[str, Any]], app_url: str | None) -> str:
+def _signed(instance: str) -> str:
+    return "Sent by microcloud-ui" + ("" if instance == instance_mod.DEFAULT else f" ({instance})")
+
+
+def text(
+    events: list[dict[str, Any]], app_url: str | None, instance: str = instance_mod.DEFAULT
+) -> str:
     parts = []
     for e in events[: kinds.MAX_EVENTS]:
         lines = [f"{kinds.label(e)}: {e['alert']['title']}", kinds._cut(kinds.body(e), 4000)]
@@ -113,11 +122,13 @@ def text(events: list[dict[str, Any]], app_url: str | None) -> str:
         parts.append("\n".join(lines))
     if more := kinds._more(events):
         parts.append(more)
-    parts.append("-- \nSent by microcloud-ui." + (f" Alerts: {app_url}/alerts" if app_url else ""))
+    parts.append(f"-- \n{_signed(instance)}." + (f" Alerts: {app_url}/alerts" if app_url else ""))
     return "\n\n".join(parts)
 
 
-def page(events: list[dict[str, Any]], app_url: str | None) -> str:
+def page(
+    events: list[dict[str, Any]], app_url: str | None, instance: str = instance_mod.DEFAULT
+) -> str:
     """The HTML part: every bit of alert text escaped, links only to the app."""
     rows = []
     for e in events[: kinds.MAX_EVENTS]:
@@ -131,29 +142,34 @@ def page(events: list[dict[str, Any]], app_url: str | None) -> str:
         )
     if more := kinds._more(events):
         rows.append(f"<p>{html.escape(more)}</p>")
-    foot = "Sent by microcloud-ui."
+    foot = html.escape(_signed(instance)) + "."
     if app_url:
         foot += f' <a href="{html.escape(app_url, quote=True)}/alerts">Open alerts</a>'
     return (
         '<!doctype html><html><body style="font-family:sans-serif">'
-        f"<p><strong>{html.escape(kinds.summary(events))}</strong></p>"
+        f"<p><strong>{html.escape(instance_mod.heading(instance))}<br>"
+        f"{html.escape(kinds.summary(events))}</strong></p>"
         f'{"".join(rows)}<p style="color:#666;font-size:small">{foot}</p></body></html>'
     )
 
 
 def message(
-    config: dict[str, str], events: list[dict[str, Any]], app_url: str | None, domain: str
+    config: dict[str, str],
+    events: list[dict[str, Any]],
+    app_url: str | None,
+    domain: str,
+    instance: str = instance_mod.DEFAULT,
 ) -> EmailMessage:
     msg = EmailMessage()
-    msg["Subject"] = subject(events)
-    msg["From"] = formataddr(("microcloud-ui", config["sender"]))
+    msg["Subject"] = subject(events, instance)
+    msg["From"] = formataddr((instance_mod.heading(instance), config["sender"]))
     msg["To"] = ", ".join(recipients(config["to"]))
     msg["Date"] = formatdate(time.time(), localtime=False)
     msg["Message-ID"] = make_msgid(domain=domain)
     # an automatic message: no out-of-office replies to it (RFC 3834)
     msg["Auto-Submitted"] = "auto-generated"
-    msg.set_content(text(events, app_url))
-    msg.add_alternative(page(events, app_url), subtype="html")
+    msg.set_content(text(events, app_url, instance))
+    msg.add_alternative(page(events, app_url, instance), subtype="html")
     return msg
 
 
@@ -350,11 +366,12 @@ async def send(
     app_url: str | None,
     pin: str | None = None,
     token: str | None = None,
+    instance: str = instance_mod.DEFAULT,
 ) -> None:
     """Send one email; ``pin`` (a project's channel) is the address to connect to;
     ``token``, an OAuth2 access token to sign in with."""
     helo = await _helo_name(app_url, project=pin is not None)
-    msg = message(config, events, app_url, helo.strip("[]").removeprefix("IPv6:"))
+    msg = message(config, events, app_url, helo.strip("[]").removeprefix("IPv6:"), instance)
     session = _Session()
     loop = asyncio.get_running_loop()
     try:

@@ -1,5 +1,6 @@
 """Settings a cluster admin changes in the app instead of the config file (D87).
 
+General: the name of this copy of the app (D100).
 Host devices: the folders hidden from project admins, and the folder browser switch.
 Saved values win over ``[host_devices]`` in the config file; resetting one goes back to
 the file. Switching the browser off removes its helpers, image and project.
@@ -12,6 +13,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from mcui import instance
 from mcui.api.deps import AdminDep, ServicesDep
 from mcui.hostfs import BROWSE_KEY, DEFAULT_HIDDEN, HIDDEN_KEY, normalize
 from mcui.lxd.client import LXDError
@@ -141,6 +143,28 @@ def _sign_in_view(services: Services) -> dict[str, Any]:
         "password_signin": store.get_setting(SIGNIN_MODE_KEY) or "on",
         "password_users": store.get_setting(LOCAL_USERS_KEY) or [],
     }
+
+
+class General(BaseModel):
+    # empty goes back to the default; checked by ``instance.clean``
+    name: str = Field(max_length=200)
+
+
+@router.get("/general")
+async def get_general(services: ServicesDep, _: AdminDep) -> dict[str, Any]:
+    return {"name": instance.name(services.store), "default": instance.DEFAULT}
+
+
+@router.put("/general")
+async def put_general(body: General, services: ServicesDep, session: AdminDep) -> dict[str, Any]:
+    """The name of this copy of the app (D100)."""
+    try:
+        value = instance.clean(body.name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    services.store.set_setting(instance.KEY, value)
+    services.store.audit(session.user.username, "settings.general", None, detail={"name": value})
+    return await get_general(services, session)
 
 
 @router.get("/sign-in")

@@ -4,8 +4,10 @@ import {
   fetchHostDeviceSettings,
   deleteOidcProvider,
   fetchOidcProviders,
+  fetchGeneralSettings,
   fetchSignInSettings,
   saveOidcProvider,
+  updateGeneralSettings,
   updateSignInSettings,
   type OidcProvider,
   type ProviderKind,
@@ -18,12 +20,14 @@ import {
   type AlertSettingsView,
   type HostDeviceSettings,
   type SettingSource,
+  type GeneralSettings,
 } from "../../api";
 import { useAccess } from "../../access";
 import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
 import { useHashScroll } from "../../hashScroll";
+import { setInstanceName } from "../../instanceName";
 import Notifications from "./Notifications";
 
 /** How long ago a timestamp (seconds) was, roughly. */
@@ -57,6 +61,7 @@ export default function SettingsPage() {
       {s.error && <p role="alert">{s.error}</p>}
       {!s.data && !s.error && <p role="status">Loading…</p>}
       {al.error && <p role="alert">{al.error}</p>}
+      <General />
       {al.data && <Alerts key={JSON.stringify(al.data)} s={al.data} />}
       <SignIn />
       <Notifications />
@@ -356,6 +361,53 @@ const REQUIRE: Record<Require2fa, string> = {
 };
 
 /** Who must sign in with two-factor, and the break-glass account (D99). */
+/** The name of this copy of the app (D100): sent with every message, shown in the tab. */
+function General() {
+  const { run, version } = useActions();
+  const s = useApi(`general:${version}`, fetchGeneralSettings);
+  return (
+    <section aria-label="General">
+      <h2 id="general">General</h2>
+      {s.error && <p role="alert">{s.error}</p>}
+      {s.data && <NameForm key={`${s.data.name}:${version}`} s={s.data} run={run} />}
+    </section>
+  );
+}
+
+function NameForm({ s, run }: { s: GeneralSettings; run: ReturnType<typeof useActions>["run"] }) {
+  const [name, setName] = useState(s.name === s.default ? "" : s.name);
+  const saved = s.name === s.default ? "" : s.name;
+  // as the server keeps it: spaces folded, the default meaning none
+  const folded = name.split(/\s+/).join(" ").trim();
+  const unchanged = (folded === s.default ? "" : folded) === saved;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run("Save the name", () =>
+          updateGeneralSettings(name).then((r) => {
+            setInstanceName(r.name);
+          }),
+        );
+      }}
+    >
+      <label className="field">
+        Name of this instance
+        <input value={name} maxLength={60} placeholder={s.default} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <p className="muted">
+        Starts every alert sent out (chat, Telegram, ntfy, email; a field in webhooks) and shows in the header, the
+        browser tab and on the sign-in page, which anyone who can reach the app sees. It tells you which cloud a
+        message is about: useful with one copy per MicroCloud, or a channel shared with other bots. Empty:{" "}
+        {s.default}.
+      </p>
+      <button type="submit" className="primary" disabled={unchanged}>
+        Save
+      </button>
+    </form>
+  );
+}
+
 function SignIn() {
   const { run, version } = useActions();
   const s = useApi(`sign-in:${version}`, fetchSignInSettings);

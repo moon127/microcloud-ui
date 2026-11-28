@@ -8,6 +8,7 @@ beforeEach(() => {
   vi.spyOn(api, "fetchAlertSettings").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchNotifyKinds").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchSignInSettings").mockReturnValue(new Promise(() => {}));
+  vi.spyOn(api, "fetchGeneralSettings").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchChannels").mockReturnValue(new Promise(() => {}));
 });
 afterEach(() => vi.restoreAllMocks());

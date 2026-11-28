@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { fetchSignInProviders, login, loginKeyOptions, loginSecond, type Me, type SecondStep } from "./api";
+import { heading, useInstanceName } from "./instanceName";
 import { getKey, keyError, keysSupported, keysUnsupportedReason } from "./webauthn";
 
 // why an OIDC sign-in came back without a session (D98): plain words, not the provider's
@@ -51,6 +52,7 @@ function takeReason(): string | null {
 
 export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   const [why] = useState(takeReason);
+  const name = useInstanceName();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [ticket, setTicket] = useState<string | null>(null);
@@ -113,7 +115,7 @@ export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   if (ticket) {
     return (
       <form className="login" onSubmit={submit} aria-label="Sign in: second step">
-        <h1>microcloud-ui</h1>
+        <h1>{heading(name)}</h1>
         {hasKey && (
           <button type="button" className="primary" disabled={busy || !keysSupported()} onClick={() => void signInWithKey()}>
             Use your security key
@@ -154,7 +156,7 @@ export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
 
   return (
     <form className="login" onSubmit={submit} aria-label="Sign in">
-      <h1>microcloud-ui</h1>
+      <h1>{heading(name)}</h1>
       {why && OIDC_REASONS[why] && <p role="alert">{OIDC_REASONS[why]}</p>}
       <Providers />
       <label>

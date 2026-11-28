@@ -52,6 +52,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 td meter { width: 3rem; }
 th.num { text-align: right; }
 .topbar { padding: 0.75rem 2rem; border-bottom: 1px solid var(--line); align-items: center; }
+.topbar > strong { overflow-wrap: anywhere; } /* a long instance name (D100) */
 .topbar nav { display: flex; gap: 1rem; flex: 1; margin-left: 1.5rem; flex-wrap: wrap; }
 .topbar nav a { color: var(--muted); text-decoration: none; padding: 0.2rem 0; border-bottom: 2px solid transparent; }
 .topbar nav a.active { color: var(--fg); border-bottom-color: var(--accent); }

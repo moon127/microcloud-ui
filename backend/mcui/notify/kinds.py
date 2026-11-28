@@ -19,6 +19,8 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
+from mcui import instance as instance_mod
+
 MAX_EVENTS = 10  # listed in one message; the rest are counted
 TOPIC = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CHAT_ID = re.compile(r"-?\d{1,20}|@[A-Za-z0-9_]{5,32}")
@@ -238,7 +240,9 @@ def _cut(text: str, n: int) -> str:
     return text if len(text) <= n else text[: max(n - 1, 0)] + "…"
 
 
-def slack(events: list[dict[str, Any]], app_url: str | None) -> dict[str, Any]:
+def slack(
+    events: list[dict[str, Any]], app_url: str | None, instance: str = instance_mod.DEFAULT
+) -> dict[str, Any]:
     attachments = []
     for e in events[:MAX_EVENTS]:
         att = {
@@ -249,7 +253,8 @@ def slack(events: list[dict[str, Any]], app_url: str | None) -> dict[str, Any]:
         if url := link(e, app_url):
             att["title_link"] = url
         attachments.append(att)
-    out: dict[str, Any] = {"text": _slack(summary(events)), "attachments": attachments}
+    head = _slack(f"{instance_mod.tag(instance)} {summary(events)}")
+    out: dict[str, Any] = {"text": head, "attachments": attachments}
     if more := _more(events):
         out["attachments"].append({"text": more})
     return out
@@ -258,9 +263,12 @@ def slack(events: list[dict[str, Any]], app_url: str | None) -> dict[str, Any]:
 DISCORD_TOTAL = 5500  # Discord refuses more than 6000 characters across a message's embeds
 
 
-def discord(events: list[dict[str, Any]], app_url: str | None) -> dict[str, Any]:
+def discord(
+    events: list[dict[str, Any]], app_url: str | None, instance: str = instance_mod.DEFAULT
+) -> dict[str, Any]:
     shown = events[:MAX_EVENTS]
-    content = _discord(summary(events)) + (f"\n{_more(events)}" if _more(events) else "")
+    content = _discord(f"{instance_mod.tag(instance)} {summary(events)}")
+    content += f"\n{_more(events)}" if _more(events) else ""
     titles = [_discord(_cut(f"{label(e)}: {e['alert']['title']}", 200)) for e in shown]
     room = (DISCORD_TOTAL - sum(len(t) for t in titles)) // max(len(shown), 1)
     embeds = []
@@ -282,10 +290,13 @@ def _run(text: str, **style: Any) -> dict[str, Any]:
     return {"type": "RichTextBlock", "inlines": [{"type": "TextRun", "text": text, **style}]}
 
 
-def teams(events: list[dict[str, Any]], app_url: str | None) -> dict[str, Any]:
+def teams(
+    events: list[dict[str, Any]], app_url: str | None, instance: str = instance_mod.DEFAULT
+) -> dict[str, Any]:
     """An Adaptive Card, as a Teams Workflows webhook takes it. Alert text goes in
     TextRuns, which Teams doesn't read as markdown (no links from alert text)."""
-    items: list[dict[str, Any]] = [_run(summary(events), weight="Bolder")]
+    head = f"{instance_mod.tag(instance)} {summary(events)}"
+    items: list[dict[str, Any]] = [_run(head, weight="Bolder")]
     colour = {"warning": "Warning", "critical": "Attention", "resolved": "Good"}
     for e in events[:MAX_EVENTS]:
         title = _cut(f"{label(e)}: {e['alert']['title']}", 300)
@@ -311,9 +322,12 @@ def teams(events: list[dict[str, Any]], app_url: str | None) -> dict[str, Any]:
     }
 
 
-def webhook(events: list[dict[str, Any]], app_url: str | None) -> dict[str, Any]:
+def webhook(
+    events: list[dict[str, Any]], app_url: str | None, instance: str = instance_mod.DEFAULT
+) -> dict[str, Any]:
     return {
         "source": "microcloud-ui",
+        "instance": instance,
         "sent_at": time.time(),
         "summary": summary(events),
         "events": [
@@ -325,12 +339,16 @@ def webhook(events: list[dict[str, Any]], app_url: str | None) -> dict[str, Any]
 TELEGRAM_LIMIT = 4000  # Telegram's is 4096, after entities are parsed
 
 
-def telegram_text(events: list[dict[str, Any]], app_url: str | None) -> str:
+def telegram_text(
+    events: list[dict[str, Any]], app_url: str | None, instance: str = instance_mod.DEFAULT
+) -> str:
     """Telegram HTML. Shortened by cutting each alert's text before it's escaped, so a cut
     never splits a tag or an entity (Telegram refuses the message then, D94 review)."""
     room = 3000
     while True:
-        lines = [f"<b>{html.escape(summary(events))}</b>"] if len(events) > 1 else []
+        lines = [f"<b>{html.escape(instance_mod.heading(instance))}</b>"]
+        if len(events) > 1:
+            lines.append(f"<b>{html.escape(summary(events))}</b>")
         shown = events[:MAX_EVENTS]
         each = room // max(len(shown), 1)
         for e in shown:
@@ -394,18 +412,19 @@ async def send(
     events: list[dict[str, Any]],
     app_url: str | None,
     pins: dict[str, str] | None = None,
+    instance: str = instance_mod.DEFAULT,
 ) -> None:
     """Send one message; raises ``NotifyError`` (or ``httpx.HTTPError``) on failure.
     ``pins`` (a project's channel): the checked address of each host; HTTP kinds get them
     through their client's transport."""
     if kind == "slack":
-        await _post(http, secrets["url"], json=slack(events, app_url))
+        await _post(http, secrets["url"], json=slack(events, app_url, instance))
     elif kind == "discord":
-        await _post(http, secrets["url"], json=discord(events, app_url))
+        await _post(http, secrets["url"], json=discord(events, app_url, instance))
     elif kind == "teams":
-        await _post(http, secrets["url"], json=teams(events, app_url))
+        await _post(http, secrets["url"], json=teams(events, app_url, instance))
     elif kind == "webhook":
-        data = json.dumps(webhook(events, app_url)).encode()
+        data = json.dumps(webhook(events, app_url, instance)).encode()
         headers = {"content-type": "application/json"}
         if key := secrets.get("signing_secret"):
             sig = hmac.new(key.encode(), data, hashlib.sha256).hexdigest()
@@ -417,13 +436,13 @@ async def send(
             f"{TELEGRAM_API}/bot{quote(secrets['token'], safe=':')}/sendMessage",
             json={
                 "chat_id": config["chat_id"],
-                "text": telegram_text(events, app_url),
+                "text": telegram_text(events, app_url, instance),
                 "parse_mode": "HTML",
                 "link_preview_options": {"is_disabled": True},
             },
         )
     elif kind == "ntfy":
-        await _ntfy(http, config, secrets, events, app_url)
+        await _ntfy(http, config, secrets, events, app_url, instance)
     elif kind == "smtp":
         from mcui.notify import mail, oauth
 
@@ -436,7 +455,7 @@ async def send(
         if oauth.oauth(config):
             token = await oauth.access_token(http, config, secrets, time.time())
         try:
-            await mail.send(config, secrets, events, app_url, pin, token)
+            await mail.send(config, secrets, events, app_url, pin, token, instance)
         except NotifyError:
             if token is not None:
                 oauth.forget(config, secrets)  # a new one next time
@@ -455,15 +474,18 @@ async def _ntfy(
     secrets: dict[str, str],
     events: list[dict[str, Any]],
     app_url: str | None,
+    instance: str = instance_mod.DEFAULT,
 ) -> None:
     sev = worst(events)
     one = events[0] if len(events) == 1 else None
     # headers are latin-1: the title goes in the JSON body, which ntfy reads as UTF-8
     msg: dict[str, Any] = {
         "topic": config["topic"],
-        "title": _cut(f"{label(one)}: {one['alert']['title']}", 200)
-        if one
-        else summary(events)[2:].strip(),
+        "title": _cut(
+            f"{instance_mod.tag(instance)} "
+            + (f"{label(one)}: {one['alert']['title']}" if one else summary(events)[2:].strip()),
+            200,
+        ),
         # one alert: its title is the notification's, so the body is its detail
         "message": _cut(body(one), 3800) if one else plain(events),
         "priority": int(_PRIORITY[sev]),

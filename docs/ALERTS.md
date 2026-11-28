@@ -125,6 +125,15 @@ Everything one check finds goes out as one message per channel, so a member goin
 doesn't send ten. Links in messages lead back to the app if `[server] public_url` is set
 ([`CONFIGURATION.md`](CONFIGURATION.md)); without it messages carry no links.
 
+**Which cloud it's about:** every message starts with the name of this copy of the app,
+set on **Settings → General → Name of this instance** (D100): `[London DC] 🔴 CRITICAL: …`
+in chat and email subjects, `[London DC] CRITICAL: …` as the ntfy title, a bold first line "London DC · microcloud-ui" in
+Telegram, the From name in email, and an `instance` field in webhook JSON. Unnamed, it's
+`[microcloud-ui]`, so messages in a channel shared with other bots still say where they're
+from. Give each copy its own name when you run one per MicroCloud. The name also shows
+in the header, on the sign-in page and in the browser tab, and new authenticator-app
+entries carry it ("microcloud-ui (London DC)"; ones set up before keep their old label).
+
 **Send test** sends a sample message straight away and shows whether it worked (once
 every 10 seconds per channel). **Log**
 lists the recent messages, with each failure's reason. A message that can't be sent is

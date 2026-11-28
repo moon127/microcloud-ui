@@ -97,6 +97,14 @@ critical]` in percent: `ceph_raw` (75, 85), `ceph_pool` (80, 90), `local_pool` (
 `collection`. A cluster admin can change both on **Settings → Alerts**; values saved there
 win.
 
+### Set only on Settings: the instance's name (D100)
+
+**Settings → General → Name of this instance** (cluster admins): one line, up to 60
+characters, e.g. `London DC`. It starts every alert sent out, and shows in the header,
+on the sign-in page (so anyone who can reach the sign-in page sees it), in the browser
+tab and in new authenticator-app entries. Empty goes back to `microcloud-ui`. It's kept in
+the app's database, not the config file; see [`ALERTS.md`](ALERTS.md).
+
 ### `[host_devices]`: what project admins can find and attach (D87)
 
 A cluster admin can set both of these in the app too, on **Settings**. A value saved there

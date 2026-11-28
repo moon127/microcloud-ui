@@ -250,7 +250,7 @@ def test_check_settings():
 def test_message():
     two = [*EV, {"event": "resolved", "alert": alert(2, resolved_at=Clock.t)}]
     msg = mail.message(cfg(587), two, "https://mcui.example.org", "mcui.example.org")
-    assert msg["Subject"] == "⚠️ 2 alert changes"
+    assert msg["Subject"] == "[microcloud-ui] ⚠️ 2 alert changes"
     assert msg["To"] == "ops@example.org, oncall@example.org"
     assert msg["Auto-Submitted"] == "auto-generated"
     assert msg["Message-ID"].endswith("@mcui.example.org>")
@@ -282,7 +282,7 @@ async def test_starttls_and_login(smtp_server):
         "ops@example.org",
         "oncall@example.org",
     ]
-    assert parsed(m)["Subject"] == "⚠️ WARNING: Disk <full>"
+    assert parsed(m)["Subject"] == "[microcloud-ui] ⚠️ WARNING: Disk <full>"
     with pytest.raises(NotifyError, match=r"SMTP 535: 5.7.8 bad credentials \*\*\*$"):
         await mail.send(cfg(port, username="alerts"), {"password": "wrong"}, EV, None)
 

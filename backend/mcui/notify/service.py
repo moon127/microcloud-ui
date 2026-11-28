@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from mcui import instance as instance_mod
 from mcui.notify import kinds, oauth
 from mcui.notify.net import PinnedTransport, check_public
 from mcui.notify.store import NotifyStore
@@ -133,8 +134,9 @@ class Notifier:
 
     async def _deliver(self, ch: dict[str, Any], events: list[dict[str, Any]]) -> None:
         args = (ch["kind"], ch["config"], ch["secrets"], events, self.app_url)
+        instance = instance_mod.name(self.services.store)
         if ch["project"] is None:
-            await kinds.send(self.http, *args)
+            await kinds.send(self.http, *args, instance=instance)
             return
         pins = await check_public(kinds.targets(ch["kind"], ch["config"], ch["secrets"]))
         inner = self.transport or httpx.AsyncHTTPTransport()
@@ -144,7 +146,7 @@ class Notifier:
             follow_redirects=False,
             trust_env=False,
         ) as http:
-            await kinds.send(http, *args, pins=pins)
+            await kinds.send(http, *args, pins=pins, instance=instance)
 
     def kick(self) -> None:
         """Send what's due in the background, so a slow server never holds up the alert

@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from mcui import instance
 from mcui.api.deps import COOKIE, AdminDep, LXDDep, ScopeDep, ServicesDep, SessionDep, StoreDep
 from mcui.api.instances import ProjectName
 from mcui.auth import keys, twofactor
@@ -332,9 +333,13 @@ async def me(session: SessionDep) -> dict[str, Any]:
 
 
 def _issuer(services: Services) -> str:
-    """The name authenticator apps show: the app, and where it runs."""
-    # the host name alone: apps split the label at the first colon (a port's, an IPv6
-    # address's), so there's none in it (D99 review)
+    """The name authenticator apps show: the app, and which copy of it (its name, D100,
+    or else where it runs)."""
+    # apps split the label at the first colon (a port's, an IPv6 address's), so there's
+    # none in it (D99 review)
+    named = instance.name(services.store)
+    if named != instance.DEFAULT:
+        return f"microcloud-ui ({named.replace(':', ' ')})"
     host = urlsplit(services.settings.server.public_url or "").hostname
     return f"microcloud-ui ({host})" if host and ":" not in host else "microcloud-ui"
 
