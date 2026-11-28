@@ -1,6 +1,6 @@
 # Kubernetes clusters with k3s (experimental, proposed)
 
-*A proposal (D102), not built yet. Experimental feature `k3s` (D101): switched off unless
+*Agreed with the owner (D102, 2026-11-28); being built, K1 and K2 first. Experimental feature `k3s` (D101): switched off unless
 `[experimental] features = ["k3s"]`.*
 
 ## What it's for
@@ -261,19 +261,17 @@ pushes to edge with the feature switched off.
   management. Like other cluster-wide actions, the owner runs that step (LIVE-TESTS), or
   agrees to it.
 
-## Questions for the owner
+## Decided (owner, 2026-11-28)
 
-1. **VMs only** for nodes to start (recommended), with container nodes maybe later in
-   unrestricted projects?
-2. **One cluster per project, in a project given over to it:** OK? Projects are created by
-   a cluster admin (the owner, for the real cluster).
-3. Is it OK for the cluster's **API to be on an uplink address**? That makes it reachable
-   from wherever the uplink is, protected by its certificates. The alternative is
-   reaching it only through the app, by LXD exec, with no `kubectl` from outside.
-4. **Who may download the kubeconfig:** project admins (proposed), or cluster admins only?
-5. For testing: **raise `mcui-test`'s limits** to 2–6 CPU and 4–12 GiB for the k3s runs,
-   and use a few `legacy-infra` uplink addresses?
-6. **Start with K1 and K2** (clusters and upgrades), then the apps UI?
+1. **VMs only** for nodes.
+2. **One cluster per project,** and only when someone makes one: a project admin can create
+   one; a project never gets one by itself.
+3. The cluster's **API on an uplink address,** so `kubectl` works from outside.
+4. **Kubeconfig:** project admins and cluster admins.
+5. **Testing:** `mcui-test`'s limits may be raised for k3s runs (restored afterwards), a
+   few `legacy-infra` uplink addresses used for its load balancers, and the CSI driver's
+   DevLXD identity and group created by us (deleted afterwards).
+6. **K1 and K2 first** (clusters, upgrades), then the apps UI.
 
 ## Sources
 
