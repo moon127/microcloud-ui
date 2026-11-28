@@ -1,7 +1,7 @@
 import pytest
 from argon2 import PasswordHasher
 
-from mcui.auth.store import AuthError, Store
+from mcui.auth.store import SCHEMA_VERSION, AuthError, Store
 from tests.conftest import fast_store
 
 
@@ -158,7 +158,7 @@ def test_migrates_a_database_from_before_project_users(tmp_path):
     )
     old.close()
     store = Store(path, hasher=PasswordHasher(time_cost=1, memory_cost=8, parallelism=1))
-    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert store.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     assert store.get_user("alice").role == "admin"
     assert store.get_user("alice").break_glass  # the oldest admin (D99)
     assert store.db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 1
@@ -191,7 +191,7 @@ def test_migrates_grants_to_the_host_devices_right(tmp_path):
     )
     old.close()
     store = Store(path)
-    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert store.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     pat = store.get_user("pat")
     assert pat.grants == {"web": "admin"} and pat.host_devices == frozenset()
     store.set_grant("pat", "web", "admin", host_devices=True)

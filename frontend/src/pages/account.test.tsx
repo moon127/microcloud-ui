@@ -11,7 +11,7 @@ describe("AccountPage (D99)", () => {
   it("turns two-factor on, with a QR code and recovery codes", async () => {
     vi.spyOn(api, "fetchTwoFactor")
       .mockResolvedValueOnce({ enabled: false, recovery_left: 0, required: false })
-      .mockResolvedValue({ enabled: true, recovery_left: 10, required: false });
+      .mockResolvedValue({ enabled: true, recovery_left: 10, required: false, totp: true });
     vi.spyOn(api, "setupTwoFactor")
       .mockRejectedValueOnce(new api.ApiError(500, "boom"))
       .mockResolvedValue({ secret: "JBSWY3DPEHPK3PXP", uri: "otpauth://totp/microcloud-ui%3Aalice?secret=JBSWY3DPEHPK3PXP" });
@@ -63,7 +63,7 @@ describe("AccountPage (D99)", () => {
   });
 
   it("can't turn off two-factor when it's required; changes the password", async () => {
-    vi.spyOn(api, "fetchTwoFactor").mockResolvedValue({ enabled: true, recovery_left: 10, required: true });
+    vi.spyOn(api, "fetchTwoFactor").mockResolvedValue({ enabled: true, recovery_left: 10, required: true, totp: true });
     const change = vi.spyOn(api, "changeMyPassword").mockResolvedValue();
     const s = session();
     renderAt(<AccountPage />, { s });
@@ -90,7 +90,7 @@ describe("AccountPage (D99)", () => {
   });
 
   it("replacing an app asks for a code from the current one; copying says whether it worked", async () => {
-    vi.spyOn(api, "fetchTwoFactor").mockResolvedValue({ enabled: true, recovery_left: 10, required: false });
+    vi.spyOn(api, "fetchTwoFactor").mockResolvedValue({ enabled: true, recovery_left: 10, required: false, totp: true });
     vi.spyOn(api, "setupTwoFactor").mockResolvedValue({ secret: "JBSWY3DPEHPK3PXP", uri: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP" });
     const confirm = vi.spyOn(api, "confirmTwoFactor").mockResolvedValue({ recovery_codes: ["aaaa-bbbb-cccc"] });
     renderAt(<AccountPage />);

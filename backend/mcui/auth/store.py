@@ -68,6 +68,24 @@ CREATE TABLE IF NOT EXISTS login_tickets (
     expires_at REAL NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS webauthn_keys (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential_id TEXT NOT NULL UNIQUE,
+    public_key BLOB NOT NULL,
+    sign_count INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    last_used_at REAL,
+    rp_id TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS webauthn_challenges (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL,
+    challenge BLOB NOT NULL,
+    expires_at REAL NOT NULL,
+    PRIMARY KEY (user_id, purpose)
+);
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY,
     ts REAL NOT NULL,
@@ -84,7 +102,7 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT NOT NULL
 );
 """
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4  # 4: security keys (D99 step 2), new tables only
 
 # 0 -> 1 (D81): the users.role CHECK gains 'project'. SQLite can't alter a CHECK, so the
 # table is rebuilt; sessions reference it, so foreign keys are off meanwhile.
@@ -120,6 +138,12 @@ FIRST_ADMIN = (
     "UPDATE users SET break_glass = 1 WHERE id = (SELECT MIN(id) FROM users WHERE role = 'admin') "
     "AND NOT EXISTS (SELECT 1 FROM users WHERE break_glass = 1)"
 )
+# a user has two-factor: an authenticator app, or a security key (D99)
+HAS_2FA = (
+    "(EXISTS (SELECT 1 FROM two_factor t WHERE t.user_id = :uid AND t.totp_secret IS NOT NULL) "
+    "OR EXISTS (SELECT 1 FROM webauthn_keys k WHERE k.user_id = :uid))"
+)
+CHALLENGE_SECONDS = 300
 TICKET_SECONDS = 300  # to give the second factor after the password
 TICKET_ATTEMPTS = 5
 
@@ -182,6 +206,13 @@ class Store:
 
     def _migrate(self) -> None:
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            # an older app on a newer database could miss newer sign-in rules (a key-only
+            # user would sign in by password alone): refused (D99 review)
+            raise RuntimeError(
+                f"the database (schema {version}) is from a newer microcloud-ui than this "
+                f"one ({SCHEMA_VERSION}): upgrade, or restore a backup from before"
+            )
         fresh = not self.db.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'"
         ).fetchone()
@@ -265,11 +296,9 @@ class Store:
         ).fetchall()
         grants = {g["project"]: g["role"] for g in rows}
         host = frozenset(g["project"] for g in rows if g["host_devices"])
-        two = self.db.execute(
-            "SELECT 1 FROM two_factor WHERE user_id = ? AND totp_secret IS NOT NULL", (row["id"],)
-        ).fetchone()
+        two = self.db.execute(f"SELECT {HAS_2FA}", {"uid": row["id"]}).fetchone()[0]
         glass = bool(row["break_glass"])
-        return User(row["id"], row["username"], row["role"], grants, host, glass, two is not None)
+        return User(row["id"], row["username"], row["role"], grants, host, glass, bool(two))
 
     def get_user(self, username: str) -> User | None:
         row = self.db.execute(
@@ -424,10 +453,7 @@ class Store:
             "all": "1",
             "admins": "u.role = 'admin'",
         }.get(mode, "0")
-        without = (
-            "NOT EXISTS (SELECT 1 FROM two_factor t "
-            "WHERE t.user_id = u.id AND t.totp_secret IS NOT NULL)"
-        )
+        without = "NOT " + HAS_2FA.replace(":uid", "u.id")
         self.db.execute(
             f"UPDATE sessions SET needs_2fa = CASE WHEN user_id IN (SELECT u.id FROM users u "  # noqa: S608 - fixed SQL
             f"WHERE ({required}) AND {without}) THEN 1 ELSE 0 END WHERE token_hash != ?",
@@ -532,8 +558,6 @@ class Store:
         row = self.db.execute(
             "SELECT totp_secret, totp_last_step FROM two_factor WHERE user_id = ?", (user.id,)
         ).fetchone()
-        if row is None or not row["totp_secret"]:
-            return None
         if twofactor.looks_like_recovery(code):
             for r in self.db.execute(
                 "SELECT rowid, code_hash, salt FROM recovery_codes "
@@ -547,6 +571,8 @@ class Store:
                     )
                     return "recovery"
             return None
+        if row is None or not row["totp_secret"]:
+            return None
         step = twofactor.check(row["totp_secret"], code, self.clock(), row["totp_last_step"])
         if step is None:
             return None
@@ -557,10 +583,97 @@ class Store:
 
     def remove_two_factor(self, user: User) -> bool:
         """Two-factor off for ``user`` (they or a cluster admin chose to; or reset)."""
-        cur = self.db.execute("DELETE FROM two_factor WHERE user_id = ?", (user.id,))
-        self.db.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user.id,))
-        self.db.execute("DELETE FROM login_tickets WHERE user_id = ?", (user.id,))
+        had = self.get_user(user.username)
+        self.db.execute("DELETE FROM two_factor WHERE user_id = ?", (user.id,))
+        for table in ("webauthn_keys", "webauthn_challenges", "recovery_codes", "login_tickets"):
+            self.db.execute(f"DELETE FROM {table} WHERE user_id = ?", (user.id,))  # noqa: S608 - fixed names
+        return bool(had and had.two_factor)
+
+    # --- security keys and passkeys (WebAuthn, D99 step 2) ------------------------
+
+    def keys(self, user: User, rp_id: str | None = None) -> list[dict[str, Any]]:
+        """The user's keys; with ``rp_id``, only those made under that name (D99 review)."""
+        rows = self.db.execute(
+            "SELECT id, credential_id, public_key, sign_count, name, created_at, last_used_at, "
+            "rp_id FROM webauthn_keys WHERE user_id = ? ORDER BY id",
+            (user.id,),
+        ).fetchall()
+        return [dict(r) for r in rows if rp_id is None or r["rp_id"] == rp_id]
+
+    def add_key(
+        self,
+        user: User,
+        credential_id: str,
+        public_key: bytes,
+        sign_count: int,
+        name: str,
+        rp_id: str = "",
+    ) -> list[str] | None:
+        """A confirmed key. Recovery codes (returned, shown once) when it's the user's first
+        second factor; ``None`` when they had one already."""
+        first = not (self.get_user(user.username) or user).two_factor
+        try:
+            self.db.execute(
+                "INSERT INTO webauthn_keys (user_id, credential_id, public_key, sign_count, "
+                "name, created_at, rp_id) VALUES (?,?,?,?,?,?,?)",
+                (user.id, credential_id, public_key, sign_count, name, self.clock(), rp_id),
+            )
+        except sqlite3.IntegrityError as e:
+            raise AuthError("that key is set up already") from e
+        self.db.execute("UPDATE sessions SET needs_2fa = 0 WHERE user_id = ?", (user.id,))
+        return self.new_recovery_codes(user) if first else None
+
+    def used_key(self, key_id: int, sign_count: int) -> None:
+        self.db.execute(
+            # never backwards, should two sign-ins with the key race (D99 review)
+            "UPDATE webauthn_keys SET sign_count = MAX(sign_count, ?), last_used_at = ? "
+            "WHERE id = ?",
+            (sign_count, self.clock(), key_id),
+        )
+
+    def remove_key(self, user: User, key_id: int) -> bool:
+        cur = self.db.execute(
+            "DELETE FROM webauthn_keys WHERE id = ? AND user_id = ?", (key_id, user.id)
+        )
+        if not (self.get_user(user.username) or user).two_factor:
+            self.db.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user.id,))
         return cur.rowcount > 0
+
+    def remove_totp(self, user: User) -> None:
+        """The authenticator app alone (keys stay)."""
+        self.db.execute("DELETE FROM two_factor WHERE user_id = ?", (user.id,))
+        if not (self.get_user(user.username) or user).two_factor:
+            self.db.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user.id,))
+
+    def has_totp(self, user: User) -> bool:
+        row = self.db.execute(
+            "SELECT 1 FROM two_factor WHERE user_id = ? AND totp_secret IS NOT NULL", (user.id,)
+        ).fetchone()
+        return row is not None
+
+    def set_challenge(self, user: User, purpose: str, challenge: bytes) -> None:
+        self.db.execute("DELETE FROM webauthn_challenges WHERE expires_at <= ?", (self.clock(),))
+        self.db.execute(
+            "INSERT INTO webauthn_challenges (user_id, purpose, challenge, expires_at) "
+            "VALUES (?,?,?,?) ON CONFLICT (user_id, purpose) DO UPDATE SET "
+            "challenge = excluded.challenge, expires_at = excluded.expires_at",
+            (user.id, purpose, challenge, self.clock() + CHALLENGE_SECONDS),
+        )
+
+    def take_challenge(self, user: User, purpose: str) -> bytes | None:
+        """The challenge, once: a response can't be replayed against it."""
+        row = self.db.execute(
+            "SELECT challenge, expires_at FROM webauthn_challenges "
+            "WHERE user_id = ? AND purpose = ?",
+            (user.id, purpose),
+        ).fetchone()
+        self.db.execute(
+            "DELETE FROM webauthn_challenges WHERE user_id = ? AND purpose = ?",
+            (user.id, purpose),
+        )
+        if row is None or row["expires_at"] <= self.clock():
+            return None
+        return bytes(row["challenge"])
 
     # --- the second step of signing in -----------------------------------------
 
@@ -575,7 +688,7 @@ class Store:
         )
         return token
 
-    def ticket_user(self, token: str) -> User | None:
+    def ticket_user(self, token: str, *, count: bool = True) -> User | None:
         """The ticket's user, counting the attempt; ``None`` if it's gone, expired or
         used up. A right code then calls ``end_ticket``."""
         now = self.clock()
@@ -587,6 +700,8 @@ class Store:
         ).fetchone()
         if row is None or row["attempts"] >= TICKET_ATTEMPTS:
             return None
+        if not count:  # asking for a key's challenge isn't a try
+            return self._user(row)
         self.db.execute(
             "UPDATE login_tickets SET attempts = attempts + 1 WHERE token_hash = ?",
             (_hash_token(token),),

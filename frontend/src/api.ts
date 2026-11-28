@@ -247,7 +247,11 @@ export interface Me {
 export interface SecondStep {
   second_factor: true;
   ticket: string;
+  /** how the code can be given: an app's code, a security key, a recovery code */
+  methods?: ("totp" | "key" | "recovery")[];
 }
+/** One of your own second factors: a code, or a security key's answer (D99). */
+export type Proof = { code: string } | { key: Record<string, unknown> };
 
 export interface ServerInfo {
   version: string;
@@ -370,10 +374,10 @@ export async function login(username: string, password: string): Promise<Me | Se
   return r;
 }
 
-export async function loginSecond(ticket: string, code: string): Promise<Me> {
+export async function loginSecond(ticket: string, proof: string | Proof): Promise<Me> {
   const me = await api<Me>("/api/auth/login/second", {
     method: "POST",
-    body: JSON.stringify({ ticket, code }),
+    body: JSON.stringify({ ticket, ...(typeof proof === "string" ? { code: proof } : proof) }),
   });
   setCsrf(me.csrf);
   return me;
@@ -385,21 +389,48 @@ export interface TwoFactorStatus {
   enabled: boolean;
   recovery_left: number;
   required: boolean;
+  /** an authenticator app is set up */
+  totp?: boolean;
+  keys?: SecurityKey[];
+}
+export interface SecurityKey {
+  id: number;
+  name: string;
+  created_at: number;
+  last_used_at: number | null;
 }
 export const fetchTwoFactor = () => api<TwoFactorStatus>("/api/auth/2fa");
 export const setupTwoFactor = () => send<{ secret: string; uri: string }>("POST", "/api/auth/2fa/setup");
 /** ``current``: replacing an app, a code from the old one (or a recovery code). */
-export const confirmTwoFactor = (code: string, current?: string) =>
-  send<{ recovery_codes: string[] }>("POST", "/api/auth/2fa/confirm", current ? { code, current } : { code });
-export const newRecoveryCodes = (code: string) =>
-  send<{ recovery_codes: string[] }>("POST", "/api/auth/2fa/recovery-codes", { code });
-export const removeTwoFactor = (code: string) => send<void>("POST", "/api/auth/2fa/remove", { code });
+export const confirmTwoFactor = (code: string, current?: string | Proof) =>
+  send<{ recovery_codes: string[] }>(
+    "POST",
+    "/api/auth/2fa/confirm",
+    !current ? { code } : typeof current === "string" ? { code, current } : "key" in current ? { code, current_key: current.key } : { code, current: current.code },
+  );
+const proofBody = (p: string | Proof) => (typeof p === "string" ? { code: p } : p);
+export const newRecoveryCodes = (proof: string | Proof) =>
+  send<{ recovery_codes: string[] }>("POST", "/api/auth/2fa/recovery-codes", proofBody(proof));
+export const removeTwoFactor = (proof: string | Proof) => send<void>("POST", "/api/auth/2fa/remove", proofBody(proof));
+// security keys and passkeys (D99 step 2)
+type Options = Record<string, unknown>;
+export const loginKeyOptions = (ticket: string) => send<Options>("POST", "/api/auth/login/key", { ticket });
+/** With two-factor on already: the password and a current second factor (D99). */
+export const keyOptions = (password?: string, proof?: Proof) =>
+  send<Options>("POST", "/api/auth/2fa/keys/options", { password, ...(proof ?? {}) });
+export const addKey = (credential: Options, name: string) =>
+  send<{ recovery_codes: string[] | null }>("POST", "/api/auth/2fa/keys", { credential, name });
+export const keyAssertOptions = () => send<Options>("POST", "/api/auth/2fa/keys/assert");
+export const removeKey = (id: number, password: string, proof: Proof) =>
+  send<void>("POST", `/api/auth/2fa/keys/${id}/remove`, { password, ...proof });
+export const removeApp = (proof: string | Proof) => send<void>("POST", "/api/auth/2fa/totp/remove", proofBody(proof));
 export const changeMyPassword = (current: string, password: string) =>
   send<void>("POST", "/api/auth/password", { current, password });
 /** A cluster admin's own password, and code if they have two-factor, asked again (D99). */
 export interface StepUp {
   confirm_password?: string;
   confirm_code?: string;
+  confirm_key?: Record<string, unknown>;
 }
 export const resetTwoFactor = (username: string, step: StepUp) =>
   send<void>("POST", `/api/users/${encodeURIComponent(username)}/2fa/reset`, step);

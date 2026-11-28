@@ -54,6 +54,8 @@ PARTIAL_OK = frozenset(
         "/api/auth/2fa",
         "/api/auth/2fa/setup",
         "/api/auth/2fa/confirm",
+        "/api/auth/2fa/keys/options",
+        "/api/auth/2fa/keys",
     }
 )
 

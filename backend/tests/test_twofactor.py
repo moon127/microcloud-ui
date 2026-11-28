@@ -7,7 +7,7 @@ import pytest
 from mcui.alerts.rules import Context, break_glass
 from mcui.api.deps import CSRF_HEADER
 from mcui.auth import twofactor
-from mcui.auth.store import TICKET_ATTEMPTS, AuthError
+from mcui.auth.store import SCHEMA_VERSION, TICKET_ATTEMPTS, AuthError
 from tests.conftest import fast_store
 from tests.test_api import app, client, login, services  # noqa: F401
 
@@ -115,7 +115,7 @@ def test_migration_marks_the_oldest_admin(tmp_path):
     old.close()
     store = fast_store(path)
     assert store.break_glass() == "ops"
-    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert store.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     store.close()
     assert fast_store(path).break_glass() == "ops"  # opening again changes nothing
 
@@ -205,7 +205,7 @@ async def test_sign_in_with_a_second_factor(app, clocked):  # noqa: F811
     secret, codes = two_factor_for(store, "admin")
     async with client(app) as c:
         r = await c.post("/api/auth/login", json={"username": "admin", "password": "adminpw"})
-        assert r.json().keys() == {"second_factor", "ticket"} and "set-cookie" not in r.headers
+        assert r.json()["methods"] == ["totp", "recovery"] and "set-cookie" not in r.headers
         ticket = r.json()["ticket"]
         assert (await c.get("/api/auth/me")).status_code == 401  # not signed in yet
         r = await c.post("/api/auth/login/second", json={"ticket": ticket, "code": "000000"})
@@ -265,6 +265,8 @@ async def test_required_two_factor_must_be_set_up_first(app, clocked):  # noqa: 
             "enabled": False,
             "recovery_left": 0,
             "required": True,
+            "totp": False,
+            "keys": [],
         }
         r = await c.post("/api/auth/2fa/setup", headers=h)
         secret = r.json()["secret"]

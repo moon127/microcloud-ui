@@ -1010,11 +1010,25 @@ export function answer(method: string, url: URL): unknown {
   // two-factor (D99): a new authenticator key, and the password step of signing in
   if (method === "POST" && p === "/api/auth/2fa/setup")
     return { secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", uri: "otpauth://totp/microcloud-ui%3Aadmin?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=microcloud-ui&digits=6&period=30" };
-  if (method === "POST" && p === "/api/auth/login") return { second_factor: true, ticket: "demo-ticket-0000000000" };
+  if (method === "POST" && p === "/api/auth/login")
+    return { second_factor: true, ticket: "demo-ticket-0000000000", methods: ["totp", "key", "recovery"] };
   if (method !== "GET") return {};
   const fixed: Record<string, unknown> = {
     "/api/auth/me": { user: signedIn, csrf: "demo" },
-    "/api/auth/2fa": { enabled: false, recovery_left: 0, required: true },
+    // the admin is shown setting it up; the auditor has an app and two keys (D99)
+    "/api/auth/2fa":
+      signedIn.username === "auditor"
+        ? {
+            enabled: true,
+            recovery_left: 8,
+            required: false,
+            totp: true,
+            keys: [
+              { id: 1, name: "YubiKey 5 NFC", created_at: NOW - 40 * 86400, last_used_at: NOW - 3600 },
+              { id: 2, name: "Work laptop (Windows Hello)", created_at: NOW - 12 * 86400, last_used_at: null },
+            ],
+          }
+        : { enabled: false, recovery_left: 0, required: true, totp: false, keys: [] },
     "/api/settings/sign-in": { require_2fa: "admins", break_glass: "admin", without_2fa: ["dana", "ops-oncall", "student"] },
     "/api/health": { status: "ok", version: "0.1.5", lxd_configured: true },
     "/api/server": SERVER,

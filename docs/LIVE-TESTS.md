@@ -214,6 +214,8 @@ tests; these need a real phone or key:
 | T2 | Sign in with a recovery code | Works once; the same code is refused the second time |
 | T3 | Settings → Sign-in → cluster admins; sign in as another admin without two-factor | Asked to set it up before anything else |
 | T4 | Users → Reset two-factor on a test user (with your password and code) | They're signed out and sign in with their password alone |
+| T6 | At a name over https with a trusted certificate (or `http://localhost:8000`, not 127.0.0.1): Your account → Add a security key or passkey with a YubiKey (and a phone passkey or Windows Hello / Touch ID if you have one) → sign out and in with Use your security key | The key is listed with its last use; signing in takes a touch |
+| T7 | Remove the key (password); with two-factor required and it your only factor | Refused until another key or an app is added |
 | T5 | Sign in as the break-glass account | An alert "The break-glass account … signed in", sent to your channels; gone after an hour |
 
 ## Already verified live by the session (for reference)

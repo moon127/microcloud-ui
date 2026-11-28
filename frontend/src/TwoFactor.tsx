@@ -1,6 +1,7 @@
 import { useState } from "react";
 import qrcode from "qrcode-generator";
-import { ApiError, confirmTwoFactor, setupTwoFactor } from "./api";
+import { ApiError, confirmTwoFactor, keyAssertOptions, setupTwoFactor } from "./api";
+import { getKey, keyError, keysSupported } from "./webauthn";
 
 /** The otpauth:// URI as a QR code, drawn as SVG squares (no HTML from the library). */
 export function QrCode({ text, size = 200 }: { text: string; size?: number }) {
@@ -55,10 +56,17 @@ export function RecoveryCodes({ codes }: { codes: string[] }) {
 export default function TwoFactorSetup({
   onDone,
   replacing = false,
+  needsProof = replacing,
+  withKey = false,
   onExpired,
 }: {
   onDone: () => void;
+  /** an app is set up already: the new one takes its place */
   replacing?: boolean;
+  /** two-factor is on already: a current code (or key) is asked for too */
+  needsProof?: boolean;
+  /** the user has keys: one may stand in for that code */
+  withKey?: boolean;
   /** the session ended meanwhile: back to signing in */
   onExpired?: () => void;
 }) {
@@ -84,7 +92,7 @@ export default function TwoFactorSetup({
     setBusy(true);
     setError(null);
     try {
-      setCodes((await confirmTwoFactor(code, replacing ? current : undefined)).recovery_codes);
+      setCodes((await confirmTwoFactor(code, needsProof ? current : undefined)).recovery_codes);
     } catch (e) {
       failed(e);
     } finally {
@@ -141,16 +149,28 @@ export default function TwoFactorSetup({
               onChange={(e) => setCode(e.target.value)}
             />
           </label>
-          {replacing && (
+          {needsProof && (
             <label className="field">
-              And a code from your current app (or a recovery code), to show it&apos;s you
+              And {replacing ? "a code from your current app" : "your security key"} (or a recovery code), to show it&apos;s you
               <input autoComplete="off" className="narrow" value={current} onChange={(e) => setCurrent(e.target.value)} />
             </label>
+          )}
+          {needsProof && withKey && (
+            <KeyProofButton
+              label="Use my security key to confirm"
+              onProof={(key) => {
+                setBusy(true);
+                setError(null);
+                confirmTwoFactor(code, { key })
+                  .then((r) => setCodes(r.recovery_codes), failed)
+                  .finally(() => setBusy(false));
+              }}
+            />
           )}
           <button
             type="button"
             className="primary"
-            disabled={busy || code.replace(/\s/g, "").length !== 6 || (replacing && !current.trim())}
+            disabled={busy || code.replace(/\s/g, "").length !== 6 || (needsProof && !current.trim())}
             onClick={() => void confirm()}
           >
             Turn on
@@ -159,5 +179,33 @@ export default function TwoFactorSetup({
       </ol>
       {error && <p role="alert">{error}</p>}
     </section>
+  );
+}
+
+/** "Use my security key" in place of typing a code: asks the server for a challenge,
+ * the browser for the key, and hands over its answer. */
+export function KeyProofButton({ onProof, label = "Use my security key" }: { onProof: (key: Record<string, unknown>) => void; label?: string }) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!keysSupported()) return null;
+  return (
+    <>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          // once at a time: a second challenge would replace the first (D99 review)
+          setError(null);
+          setBusy(true);
+          keyAssertOptions()
+            .then(getKey)
+            .then(onProof, (e: unknown) => setError(keyError(e)))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {label}
+      </button>
+      {error && <span role="alert"> {error}</span>}
+    </>
   );
 }

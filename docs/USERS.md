@@ -208,7 +208,8 @@ can't, for example, choose which member an instance runs on.
 
 Local accounts can sign in with a code from an authenticator app as well as their
 password: Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Aegis, or
-Yubico Authenticator with a YubiKey (they all use the same standard, TOTP).
+Yubico Authenticator with a YubiKey (they all use the same standard, TOTP). Or with a
+security key or passkey (WebAuthn), below.
 
 ![Setting up two-factor on Your account](screenshots/two-factor-setup.png)
 
@@ -234,6 +235,31 @@ is confirmed), **New recovery codes** (the old ones stop working), **Turn off** 
 current code; not when it's required), and changing your own password (with the current
 one; it signs you out everywhere). **Copy them** needs the page on https (or localhost);
 otherwise write the codes down.
+
+**Security keys and passkeys** (0.4.1): a YubiKey or other FIDO2 key, Windows Hello,
+Touch ID, or a passkey on your phone, instead of (or as well as) an authenticator app.
+On **Your account → Security keys and passkeys → Add a security key or passkey**, give it
+a name and touch the key (or unlock) when the browser asks. If it's your first second
+factor you get recovery codes then; if you have two-factor already, adding a key asks for
+your password and a current code (or a key you already have), so neither someone at your
+unlocked browser nor someone who knows your password can add theirs. Signing in, **Use
+your security key** after the password. Removing a key asks for the same; removing your
+only second factor turns two-factor off (the page says so), and while it's required for
+you the last one doesn't come off until you add an app or another key. Wherever a
+current code is asked for (new recovery codes, turning it off, an admin's confirmation)
+**Use my security key** works too. With both an app and keys, **Remove the app (keep the
+keys)** drops just the app; **Turn off** removes the app, every key and the recovery
+codes.
+
+![Security keys on Your account](screenshots/security-keys.png)
+
+Keys need the app at a **name**, not an IP address, on **https with a certificate the
+browser trusts** (a self-signed one you've clicked past won't do), or at
+`http://localhost`. They're tied to that name: `[server] public_url`'s host, or the
+address the browser used if that isn't set. Set `public_url` before adding keys: a key
+added under one name isn't offered or accepted under another. A key keeps a count each time it's used,
+and one whose count goes backwards (a copy of the key) is refused. The app doesn't ask
+which make of key it is.
 
 **Requiring it:** **Settings → Sign-in → Must sign in with two-factor**: nobody (each user
 chooses), cluster admins, or every local account. Someone who must and hasn't set it up is

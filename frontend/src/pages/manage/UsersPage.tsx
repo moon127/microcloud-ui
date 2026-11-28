@@ -16,6 +16,7 @@ import {
 import { useAccess } from "../../access";
 import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
+import { KeyProofButton } from "../../TwoFactor";
 import { useApi } from "../../useApi";
 
 const ROLE_LABELS: Record<Role, string> = {
@@ -197,6 +198,7 @@ function StepUpFields({ step, onChange }: { step: StepUp; onChange: (s: StepUp) 
           onChange={(e) => onChange({ ...step, confirm_password: e.target.value })}
         />
       </label>
+
       {/* always offered: two-factor may have been turned on since this page loaded */}
       <label className="field">
         Your two-factor code (if you have it on)
@@ -207,6 +209,10 @@ function StepUpFields({ step, onChange }: { step: StepUp; onChange: (s: StepUp) 
           onChange={(e) => onChange({ ...step, confirm_code: e.target.value || undefined })}
         />
       </label>
+      <KeyProofButton
+        label={step.confirm_key ? "Your key answered ✓" : "Or your security key instead of a code"}
+        onProof={(key) => onChange({ ...step, confirm_key: key, confirm_code: undefined })}
+      />
     </>
   );
 }

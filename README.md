@@ -29,7 +29,8 @@ container image) is too. Checked live on a three-member MicroCloud 3.4 cluster; 
   Telegram, ntfy, email (SMTP, with OAuth2 for Microsoft 365 and Google) or any webhook, for the cluster or per project, with reminders of
   critical alerts nobody has acknowledged (Phase 8b).
 - **Two-factor sign-in:** authenticator apps (Google or Microsoft Authenticator, 1Password,
-  YubiKey through Yubico Authenticator) and recovery codes for local accounts, required for
+  YubiKey through Yubico Authenticator), security keys and passkeys (YubiKey, Windows
+  Hello, Touch ID, phones), and recovery codes for local accounts, required for
   cluster admins or everyone if you choose, reset by a cluster admin; a break-glass admin
   whose every sign-in raises an alert ([`docs/USERS.md`](docs/USERS.md#two-factor-sign-in-041-d99)).
 - **Host paths and USB devices:** attach a member's folders (an NFS mount, a SAN), disks and
@@ -139,6 +140,12 @@ cd frontend && npm ci && cd ..
 
 make hooks                             # optional: lint + tests run before every commit
 ```
+
+**After pulling changes that add dependencies** (for example `webauthn` and `cryptography`
+for security keys, 0.4.1), run `make install` again: it reinstalls the backend into
+`.venv` from `backend/pyproject.toml` and the frontend from `package-lock.json`. Check with
+`.venv/bin/pip show webauthn cryptography`; a missing one shows as "No module named …"
+when `make serve` starts.
 
 `make help` lists every target. The common ones:
 

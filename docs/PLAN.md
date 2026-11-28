@@ -748,8 +748,8 @@ and two-factor sign-in for local accounts (it protects today's users and doesn't
 on OIDC), then **11b** OIDC.
 
 *11a step 1 ✅ 2026-11-28 (D99): the break-glass account, authenticator apps, recovery
-codes, the requirement setting, resets, the break-glass alert. Step 2: security keys and
-passkeys (WebAuthn).*
+codes, the requirement setting, resets, the break-glass alert. Step 2 ✅ 2026-11-28:
+security keys and passkeys (WebAuthn, py_webauthn with PyCA cryptography).*
 
 *11a: the break-glass account (D99):*
 - The first cluster admin, the one made on the host with `mcui user add` when the app is

@@ -31,8 +31,9 @@ assert 'mcui/static/index.html' in n, 'SPA missing from the wheel'" "${whl[0]}"
 # binary wheels for the target (Ubuntu 24.04+ glibc is manylinux_2_39 or newer)
 platforms=()
 for p in manylinux_2_28 manylinux_2_17 manylinux2014; do platforms+=(--platform "${p}_$ARCH"); done
-# pip judges markers by the Python running it, not --python-version; there are no
-# Python-version-limited dependencies since 3.12 became the minimum (D77)
+# pip judges markers by the Python running it, not --python-version. The one
+# Python-version-limited dependency (pyOpenSSL's typing-extensions below 3.13, via
+# webauthn) is pulled in anyway by fastapi and pydantic (D77, D99)
 "$BIN/pip" download --quiet --dest "$out/wheels" --only-binary=:all: \
     --implementation cp --python-version "$PYVER" "${platforms[@]}" "${whl[0]}"
 

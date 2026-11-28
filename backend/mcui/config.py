@@ -83,7 +83,13 @@ class ServerSettings(_Section):
         u = urlsplit(v)
         if u.scheme not in ("http", "https") or not u.hostname or u.path not in ("", "/"):
             raise ValueError("public_url must be like https://mcui.example.org[:port]")
-        return f"{u.scheme}://{u.netloc.lower()}"
+        # a default port as browsers write an origin: without it (D99 review: keys check
+        # the origin exactly)
+        netloc = u.netloc.lower()
+        default = {"https": ":443", "http": ":80"}[u.scheme]
+        if netloc.endswith(default):
+            netloc = netloc.removesuffix(default)
+        return f"{u.scheme}://{netloc}"
 
     @model_validator(mode="after")
     def _tls(self) -> ServerSettings:

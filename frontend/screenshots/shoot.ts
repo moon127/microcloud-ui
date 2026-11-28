@@ -185,6 +185,12 @@ export const PAGES: {
     },
   },
   {
+    file: "security-keys.png",
+    path: "/account",
+    wait: "YubiKey 5 NFC",
+    user: "auditor",
+  },
+  {
     file: "sign-in-code.png",
     path: "/",
     anonymous: true,

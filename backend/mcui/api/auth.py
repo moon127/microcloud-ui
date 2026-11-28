@@ -10,6 +10,8 @@ account can't be removed or demoted here, and its sign-ins raise an alert.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
@@ -18,7 +20,7 @@ from pydantic import BaseModel, Field
 
 from mcui.api.deps import COOKIE, AdminDep, LXDDep, ScopeDep, ServicesDep, SessionDep, StoreDep
 from mcui.api.instances import ProjectName
-from mcui.auth import twofactor
+from mcui.auth import keys, twofactor
 from mcui.auth.store import AuthError, ProjectRole, Role, Session, Store, User
 from mcui.lxd.projects import NoSuchProject, is_restricted
 from mcui.services import Services
@@ -36,6 +38,7 @@ class NewUser(LoginBody):
 
 
 Code = Annotated[str, Field(min_length=1, max_length=64)]
+KeyAnswer = dict[str, Any]  # PublicKeyCredential.toJSON(); size checked in _key_answer
 REQUIRE_KEY = "auth.require_2fa"  # "off", "admins" or "all" (D99)
 
 
@@ -45,6 +48,7 @@ class StepUp(BaseModel):
 
     confirm_password: str | None = Field(default=None, max_length=1024)
     confirm_code: Code | None = None
+    confirm_key: KeyAnswer | None = None  # or one of their security keys (D99 step 2)
 
 
 class UserChange(StepUp):
@@ -54,16 +58,22 @@ class UserChange(StepUp):
 
 class SecondFactor(BaseModel):
     ticket: str = Field(min_length=20, max_length=100)
-    code: Code
+    code: Code | None = None
+    key: KeyAnswer | None = None  # a security key's answer instead (D99 step 2)
 
 
 class CodeBody(BaseModel):
+    """One of the user's own second factors: a code, or a key's answer."""
+
+    code: Code | None = None
+    key: KeyAnswer | None = None
+
+
+class Confirm(BaseModel):
     code: Code
-
-
-class Confirm(CodeBody):
-    # replacing an authenticator: a code from the old one (or a recovery code) too
+    # replacing an authenticator: proof from the current second factor too
     current: Code | None = None
+    current_key: KeyAnswer | None = None
 
 
 class NewPassword(BaseModel):
@@ -90,6 +100,46 @@ def _user(u: User) -> dict[str, Any]:
 
 def _me(s: Session) -> dict[str, Any]:
     return {"user": _user(s.user), "csrf": s.csrf, "needs_2fa": s.needs_2fa}
+
+
+def _methods(store: Store, user: User) -> list[str]:
+    """How ``user`` can give the second factor: an app's code, a key, a recovery code."""
+    return (
+        (["totp"] if store.has_totp(user) else [])
+        + (["key"] if store.keys(user) else [])
+        + ["recovery"]
+    )
+
+
+def _rp(services: Services, request: Request) -> keys.Relying:
+    return keys.relying(services.settings.server.public_url, str(request.base_url))
+
+
+def _key_answer(answer: KeyAnswer) -> KeyAnswer:
+    if len(json.dumps(answer)) > keys.CREDENTIAL_BYTES:
+        raise HTTPException(status_code=413, detail="the key's answer is too big")
+    return answer
+
+
+def _verify_key(
+    services: Services, request: Request, user: User, purpose: str, answer: KeyAnswer
+) -> str | None:
+    """A key's answer to the challenge kept for ``purpose``: "key" if it's right."""
+    store = services.store
+    answer = _key_answer(answer)
+    challenge = store.take_challenge(user, purpose)
+    if challenge is None:
+        return None
+    rp = _rp(services, request)
+    try:
+        # only keys made under this name: one added at another address doesn't count here
+        key_id, count = keys.verify_authentication(
+            rp, answer, challenge, store.keys(user, rp.rp_id)
+        )
+    except keys.KeyRefused:
+        return None
+    store.used_key(key_id, count)
+    return "key"
 
 
 def required(store: Store, user: User) -> bool:
@@ -164,9 +214,39 @@ async def login(
         raise HTTPException(status_code=401, detail="invalid username or password")
     if user.two_factor:
         # the password alone isn't enough: the failure count stays until the code is right
-        return {"second_factor": True, "ticket": store.new_ticket(user)}
+        return {
+            "second_factor": True,
+            "ticket": store.new_ticket(user),
+            "methods": _methods(store, user),
+        }
     limiter.succeeded(address, body.username)
     return _signed_in(services, request, response, user, None)
+
+
+def _login_purpose(ticket: str) -> str:
+    return "login:" + hashlib.sha256(ticket.encode()).hexdigest()[:16]
+
+
+class Ticket(BaseModel):
+    ticket: str = Field(min_length=20, max_length=100)
+
+
+@router.post("/auth/login/key")
+async def login_key_options(
+    body: Ticket, services: ServicesDep, request: Request
+) -> dict[str, Any]:
+    """The second step with a security key: what to ask the browser for."""
+    store = services.store
+    user = store.ticket_user(body.ticket, count=False)
+    if user is None:
+        raise HTTPException(status_code=401, detail="sign-in expired: enter your password again")
+    rp = _rp(services, request)
+    user_keys = store.keys(user, rp.rp_id)
+    if not user_keys:
+        raise HTTPException(status_code=409, detail="no security key is set up for this account")
+    options, challenge = keys.authentication(rp, user_keys)
+    store.set_challenge(user, _login_purpose(body.ticket), challenge)
+    return options
 
 
 @router.post("/auth/login/second")
@@ -183,7 +263,11 @@ async def login_second(
     wait = max(limiter.attempt(address, user.username), services.codes.wait(user.username))
     if wait > 0:
         raise _throttled(wait)
-    how = store.check_second_factor(user, body.code)
+    how = None
+    if body.key is not None:
+        how = _verify_key(services, request, user, _login_purpose(body.ticket), body.key)
+    elif body.code:
+        how = store.check_second_factor(user, body.code)
     if how is None:
         services.codes.failed(user.username)
         store.audit(
@@ -231,6 +315,11 @@ async def my_two_factor(session: SessionDep, store: StoreDep) -> dict[str, Any]:
         "enabled": user.two_factor,
         "recovery_left": store.recovery_left(user) if user.two_factor else 0,
         "required": required(store, user),
+        "totp": store.has_totp(user),
+        "keys": [
+            {k: key[k] for k in ("id", "name", "created_at", "last_used_at")}
+            for key in store.keys(user)
+        ],
     }
 
 
@@ -254,12 +343,12 @@ async def confirm_two_factor(
     user = store.get_user(session.user.username) or session.user
     if user.two_factor:
         # replacing it: a session alone mustn't swap in someone else's app (D99 review)
-        if not body.current:
+        if not body.current and body.current_key is None:
             raise HTTPException(
                 status_code=403,
                 detail="a code from your current app (or a recovery code) is needed",
             )
-        await _check_code(services, request, user, body.current)
+        await _check_code(services, request, user, body.current, body.current_key)
     wait = services.logins.attempt(_address(request), user.username)
     if wait > 0:
         raise _throttled(wait)
@@ -278,17 +367,142 @@ async def confirm_two_factor(
     return {"recovery_codes": codes}
 
 
-async def _check_code(services: Services, request: Request, user: User, code: str) -> None:
-    """One of the user's own codes, throttled as sign-ins are."""
+# --- security keys and passkeys (WebAuthn, D99 step 2) ------------------------------------
+
+
+class KeyOptions(BaseModel):
+    # adding a key when two-factor is on already: the password and a current second
+    # factor, so neither a session nor a password alone can put someone else's key on the
+    # account (D99 review)
+    password: str | None = Field(default=None, max_length=1024)
+    code: Code | None = None
+    key: KeyAnswer | None = None
+
+
+class NewKey(BaseModel):
+    credential: KeyAnswer
+    name: str = Field(min_length=1, max_length=64)
+
+
+class RemoveKey(BaseModel):
+    # the password and a second factor (the key itself will do): removing the last key
+    # turns two-factor off, which needs as much as /2fa/remove (D99 review)
+    password: str = Field(min_length=1, max_length=1024)
+    code: Code | None = None
+    key: KeyAnswer | None = None
+
+
+@router.post("/auth/2fa/keys/options")
+async def key_options(
+    body: KeyOptions, session: SessionDep, services: ServicesDep, request: Request
+) -> dict[str, Any]:
+    """What to ask the browser for, to add a security key or passkey."""
+    store = services.store
+    user = store.get_user(session.user.username) or session.user
+    if user.two_factor:
+        await _confirm_password(services, request, user, body.password)
+        await _check_code(services, request, user, body.code, body.key)
+    rp = _rp(services, request)
+    if why := keys.unusable(rp):
+        raise HTTPException(status_code=409, detail=why)
+    user_keys = store.keys(user)
+    if len(user_keys) >= keys.MAX_KEYS:
+        raise HTTPException(status_code=409, detail=f"at most {keys.MAX_KEYS} keys")
+    options, challenge = keys.registration(rp, user.id, user.username, user_keys)
+    store.set_challenge(user, "register", challenge)
+    return options
+
+
+@router.post("/auth/2fa/keys")
+async def add_key(
+    body: NewKey, session: SessionDep, services: ServicesDep, request: Request
+) -> dict[str, Any]:
+    """The browser's answer: the key is added. The first second factor comes with
+    recovery codes (shown once), and ends the user's password-only sessions."""
+    store = services.store
+    user = store.get_user(session.user.username) or session.user
+    challenge = store.take_challenge(user, "register")
+    if challenge is None:
+        raise HTTPException(status_code=409, detail="start adding a key again (it took too long)")
+    rp = _rp(services, request)
+    try:
+        cred_id, public_key, count = keys.verify_registration(
+            rp, _key_answer(body.credential), challenge
+        )
+        codes = store.add_key(user, cred_id, public_key, count, body.name.strip(), rp.rp_id)
+    except (keys.KeyRefused, AuthError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if codes is not None:
+        store.end_sessions(user, keep=session.token)
+    store.audit(user.username, "user.key_add", user.username, detail={"name": body.name.strip()})
+    return {"recovery_codes": codes}
+
+
+@router.post("/auth/2fa/keys/assert")
+async def key_assert_options(
+    session: SessionDep, services: ServicesDep, request: Request
+) -> dict[str, Any]:
+    """A challenge for one's own keys, to confirm an action with a key instead of a code
+    (new recovery codes, turning two-factor off, an admin's confirmation)."""
+    store = services.store
+    rp = _rp(services, request)
+    user_keys = store.keys(session.user, rp.rp_id)
+    if not user_keys:
+        raise HTTPException(status_code=409, detail="no security key is set up")
+    options, challenge = keys.authentication(rp, user_keys)
+    store.set_challenge(session.user, "confirm", challenge)
+    return options
+
+
+@router.post("/auth/2fa/keys/{key_id}/remove", status_code=204)
+async def remove_key(
+    key_id: int, body: RemoveKey, session: SessionDep, services: ServicesDep, request: Request
+) -> None:
+    store = services.store
+    user = store.get_user(session.user.username) or session.user
+    mine = [k for k in store.keys(user) if k["id"] == key_id]
+    if not mine:
+        raise HTTPException(status_code=404, detail="no such key")
+    last = len(store.keys(user)) == 1 and not store.has_totp(user)
+    if last and required(store, user):
+        raise HTTPException(
+            status_code=409,
+            detail="two-factor is required for your account: add another key or an app first",
+        )
+    await _confirm_password(services, request, user, body.password)
+    await _check_code(services, request, user, body.code, body.key)
+    store.remove_key(user, key_id)
+    store.audit(user.username, "user.key_remove", user.username, detail={"name": mine[0]["name"]})
+    if last:
+        store.audit(user.username, "user.2fa_off", user.username)
+
+
+async def _check_code(
+    services: Services,
+    request: Request,
+    user: User,
+    code: str | None,
+    key: KeyAnswer | None = None,
+) -> None:
+    """One of the user's own second factors (a code, or a key's answer to the "confirm"
+    challenge), throttled as sign-ins are."""
+    if not code and key is None:
+        raise HTTPException(status_code=403, detail="a code or your security key is needed")
     wait = max(
         services.logins.attempt(_address(request), user.username),
         services.codes.wait(user.username),
     )
     if wait > 0:
         raise _throttled(wait)
-    if services.store.check_second_factor(user, code) is None:
+    if key is not None:
+        ok = _verify_key(services, request, user, "confirm", key)
+    else:
+        ok = services.store.check_second_factor(user, code or "")
+    if ok is None:
         services.codes.failed(user.username)
-        raise HTTPException(status_code=400, detail="wrong code")
+        raise HTTPException(
+            status_code=400, detail="wrong code" if key is None else "the key didn't check out"
+        )
     services.logins.succeeded(_address(request), user.username)
     services.codes.succeeded(user.username)
 
@@ -300,7 +514,7 @@ async def new_recovery_codes(
     store, user = services.store, services.store.get_user(session.user.username) or session.user
     if not user.two_factor:
         raise HTTPException(status_code=409, detail="two-factor isn't on")
-    await _check_code(services, request, user, body.code)
+    await _check_code(services, request, user, body.code, body.key)
     codes = store.new_recovery_codes(user)
     store.audit(user.username, "user.2fa_recovery", user.username)
     return {"recovery_codes": codes}
@@ -318,9 +532,27 @@ async def remove_two_factor(
             status_code=409,
             detail="two-factor is required for your account: set up a new app instead",
         )
-    await _check_code(services, request, user, body.code)
+    await _check_code(services, request, user, body.code, body.key)
     store.remove_two_factor(user)
     store.audit(user.username, "user.2fa_off", user.username)
+
+
+@router.post("/auth/2fa/totp/remove", status_code=204)
+async def remove_app(
+    body: CodeBody, session: SessionDep, services: ServicesDep, request: Request
+) -> None:
+    """The authenticator app alone, keeping the keys (D99 review)."""
+    store = services.store
+    user = store.get_user(session.user.username) or session.user
+    if not store.has_totp(user):
+        raise HTTPException(status_code=409, detail="no authenticator app is set up")
+    if not store.keys(user) and required(store, user):
+        raise HTTPException(
+            status_code=409, detail="two-factor is required for your account: add a key first"
+        )
+    await _check_code(services, request, user, body.code, body.key)
+    store.remove_totp(user)
+    store.audit(user.username, "user.totp_off", user.username)
 
 
 @router.post("/auth/password", status_code=204)
@@ -378,9 +610,9 @@ async def _step_up(services: Services, request: Request, admin: User, body: Step
     await _confirm_password(services, request, admin, body.confirm_password)
     fresh = services.store.get_user(admin.username) or admin
     if fresh.two_factor:
-        if not body.confirm_code:
+        if not body.confirm_code and body.confirm_key is None:
             raise HTTPException(status_code=403, detail="your two-factor code is needed too")
-        await _check_code(services, request, fresh, body.confirm_code)
+        await _check_code(services, request, fresh, body.confirm_code, body.confirm_key)
 
 
 @router.post("/users/{username}/2fa/reset", status_code=204)

@@ -20,6 +20,7 @@ from tests.test_api_ops import async_resp
 PUBLIC = {
     ("POST", "/api/auth/login"),
     ("POST", "/api/auth/login/second"),  # a ticket from the right password (D99)
+    ("POST", "/api/auth/login/key"),
     ("GET", "/api/health"),
 }
 # only "signed in": about the user themselves, or what every page and the create wizard
@@ -39,6 +40,11 @@ SESSION_ONLY = {
     ("POST", "/api/auth/2fa/recovery-codes"),
     ("POST", "/api/auth/2fa/remove"),
     ("POST", "/api/auth/password"),
+    ("POST", "/api/auth/2fa/keys/options"),
+    ("POST", "/api/auth/2fa/totp/remove"),
+    ("POST", "/api/auth/2fa/keys"),
+    ("POST", "/api/auth/2fa/keys/assert"),
+    ("POST", "/api/auth/2fa/keys/{key_id}/remove"),
     # finishing an email sign-in: checked against who started it and their rights (D96)
     ("POST", "/api/notify/oauth/finish"),
 }
