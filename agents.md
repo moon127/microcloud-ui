@@ -342,7 +342,7 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   (one line, for phone previews), and a batch of only clearances shows ✅, not ⚠️; titles
   shrink with the room left and an overlong link is dropped, so escaping can't push a
   Telegram message past its limit (an old gap the review found; last resort: the headline).
-- **0.5.0 released 2026-11-28** (owner's call): Phase 11 (two-factor, security keys and
+- **0.5.0 released 2026-11-28** (owner's call; run 46181056929, image and four bundles): Phase 11 (two-factor, security keys and
   passkeys, the break-glass account, OIDC sign-in; D98, D99), the instance's name (D100),
   Telegram's one-line headline and the bell following acknowledgements. A minor version,
   not 0.4.1: new features, schema 2 to 5 (no going back to 0.4.x: back up first), new
