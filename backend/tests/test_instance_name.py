@@ -78,9 +78,22 @@ def test_every_message_says_where_from():
     card = kinds.teams(EV, None, n)["attachments"][0]["content"]
     assert card["body"][0]["inlines"][0]["text"].startswith("[Home <lab> @here] 🔴")
     assert kinds.webhook(EV, None, n)["instance"] == n
+    # one line first, with where it's from and how bad: a phone's preview shows that
     t = kinds.telegram_text(EV, None, n)
-    assert t.startswith("<b>Home &lt;lab&gt; @here · microcloud-ui</b>\n\n")
-    assert kinds.telegram_text(EV, None).startswith("<b>microcloud-ui</b>\n\n")
+    assert t.startswith("<b>[Home &lt;lab&gt; @here]</b> 🔴 <b>CRITICAL: osd.2 full</b>\nd")
+    assert kinds.telegram_text(EV, None).startswith("<b>[microcloud-ui]</b> 🔴 <b>CRITICAL")
+    gone = [{**EV[0], "event": "resolved"}]
+    again = [{**EV[0], "event": "reminder"}]
+    assert kinds.telegram_text(gone, None, "Lab").startswith("<b>[Lab]</b> ✅ <b>Resolved: osd.2")
+    assert kinds.telegram_text(again, None, "Lab").startswith("<b>[Lab]</b> 🔴 <b>Still CRITICAL")
+    # a batch only of clearances previews as such, a mixed one by its worst
+    assert kinds.telegram_text(gone * 2, None, "Lab").startswith("<b>[Lab] ✅ 2 alert changes</b>")
+    warn = [{**EV[0], "alert": {**EV[0]["alert"], "severity": "warning"}}]
+    assert kinds.summary(gone + warn).startswith("⚠️ 2 alert changes")
+    # the name escaped in a batch's headline too
+    assert kinds.telegram_text(EV * 2, None, "<a>&").startswith("<b>[&lt;a&gt;&amp;] 🔴 2 alert")
+    two = kinds.telegram_text(EV * 2, None, "Lab")
+    assert two.startswith("<b>[Lab] 🔴 2 alert changes, 2 critical</b>\n\n🔴 <b>CRITICAL")
     msg = mail.message(cfg(587), EV, None, "h", "Home lab")
     assert msg["Subject"] == "[Home lab] 🔴 CRITICAL: osd.2 full"
     assert msg["From"].addresses[0].display_name == "Home lab · microcloud-ui"
@@ -106,3 +119,20 @@ async def test_sent_with_the_saved_name(svc):  # noqa: F811
     # a project's channel, sent through its pinned client, too
     await n.test(n.store.channel(project_ch))
     assert json.loads(route.calls.last.request.content)["text"].startswith("[London DC] ")
+
+
+def test_telegram_stays_within_its_limit():
+    """Escaping can make text five times as long: the message still fits (D100 review)."""
+    amp = {**EV[0], "alert": {**EV[0]["alert"], "title": "&" * 500, "detail": "<" * 5000}}
+    for events, url in (
+        ([amp] * 12, None),
+        ([amp], "https://x.example/" + "&" * 500),
+        ([amp], "https://x.example/" + "&" * 5000),
+    ):
+        out = kinds.telegram_text(events, url, "&" * 60)
+        assert len(out) <= kinds.TELEGRAM_LIMIT, len(out)
+        assert out.count("<b>") == out.count("</b>")
+    # the last resort is the headline alone
+    huge = [{**amp, "alert": {**amp["alert"], "id": i}} for i in range(10)]
+    last = kinds.telegram_text(huge, "https://x.example/" + "&" * 900, "&" * 60)
+    assert len(last) <= 4000 and last.endswith("\n(see the Alerts page)")

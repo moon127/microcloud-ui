@@ -200,9 +200,9 @@ def summary(events: list[dict[str, Any]]) -> str:
         e = events[0]
         return f"{_EMOJI[_state(e)]} {label(e)}: {e['alert']['title']}"
     crit = sum(1 for e in events if _state(e) == "critical")
-    return f"{_EMOJI['critical' if crit else 'warning']} {len(events)} alert changes" + (
-        f", {crit} critical" if crit else ""
-    )
+    # all cleared: say so (a phone's preview shows only this, D100 review)
+    sev = worst(events)
+    return f"{_EMOJI[sev]} {len(events)} alert changes" + (f", {crit} critical" if crit else "")
 
 
 def _more(events: list[dict[str, Any]]) -> str:
@@ -337,6 +337,7 @@ def webhook(
 
 
 TELEGRAM_LIMIT = 4000  # Telegram's is 4096, after entities are parsed
+LINK_LIMIT = 1000  # a longer link is left out rather than crowd out the text
 
 
 def telegram_text(
@@ -345,24 +346,35 @@ def telegram_text(
     """Telegram HTML. Shortened by cutting each alert's text before it's escaped, so a cut
     never splits a tag or an entity (Telegram refuses the message then, D94 review)."""
     room = 3000
-    while True:
-        lines = [f"<b>{html.escape(instance_mod.heading(instance))}</b>"]
-        if len(events) > 1:
-            lines.append(f"<b>{html.escape(summary(events))}</b>")
-        shown = events[:MAX_EVENTS]
+    # where it's from and how bad, on the first line: a phone's preview shows only that
+    tag = f"<b>{html.escape(instance_mod.tag(instance))}</b>"
+    one = len(events) == 1
+    lead = f"{tag} " if one else ""
+    head = (
+        [] if one else [f"<b>{html.escape(f'{instance_mod.tag(instance)} {summary(events)}')}</b>"]
+    )
+    shown = events[:MAX_EVENTS]
+    while room >= 50:
+        lines = list(head)
         each = room // max(len(shown), 1)
         for e in shown:
-            title = html.escape(_cut(f"{label(e)}: {e['alert']['title']}", 200))
-            if url := link(e, app_url):
+            # titles shrink with the rest: escaping can make text five times as long
+            title = html.escape(_cut(f"{label(e)}: {e['alert']['title']}", min(200, each)))
+            url = link(e, app_url)
+            if url and len(url) <= LINK_LIMIT:
                 title = f'<a href="{html.escape(url, quote=True)}">{title}</a>'
             text = html.escape(_cut(body(e), each))
-            lines.append(f"{_EMOJI[_state(e)]} <b>{title}</b>\n{text}")
+            lines.append(f"{lead}{_EMOJI[_state(e)]} <b>{title}</b>\n{text}")
         if more := _more(events):
             lines.append(html.escape(more))
         out = "\n\n".join(lines)
-        if len(out) <= TELEGRAM_LIMIT or room < 100:
+        if len(out) <= TELEGRAM_LIMIT:
             return out
         room //= 2
+    # text that won't fit however it's cut (D100 review): the headline alone, which does
+    return html.escape(_cut(f"{instance_mod.tag(instance)} {summary(events)}", 300)) + (
+        "\n(see the Alerts page)"
+    )
 
 
 def plain(events: list[dict[str, Any]], limit: int = 3800) -> str:

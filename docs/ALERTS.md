@@ -127,8 +127,8 @@ doesn't send ten. Links in messages lead back to the app if `[server] public_url
 
 **Which cloud it's about:** every message starts with the name of this copy of the app,
 set on **Settings → General → Name of this instance** (D100): `[London DC] 🔴 CRITICAL: …`
-in chat and email subjects, `[London DC] CRITICAL: …` as the ntfy title, a bold first line "London DC · microcloud-ui" in
-Telegram, the From name in email, and an `instance` field in webhook JSON. Unnamed, it's
+in chat, Telegram and email subjects (on Telegram's first line, so a phone's preview
+shows it), `[London DC] CRITICAL: …` as the ntfy title, the From name in email, and an `instance` field in webhook JSON. Unnamed, it's
 `[microcloud-ui]`, so messages in a channel shared with other bots still say where they're
 from. Give each copy its own name when you run one per MicroCloud. The name also shows
 in the header, on the sign-in page and in the browser tab, and new authenticator-app
