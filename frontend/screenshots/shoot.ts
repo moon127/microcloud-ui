@@ -178,7 +178,7 @@ export const PAGES: {
     path: "/account",
     wait: "Your account must use it",
     prepare: async (p) => {
-      await p.getByRole("button", { name: "Turn on two-factor" }).click();
+      await p.getByRole("button", { name: "Add an authenticator app" }).click();
       await p.getByRole("button", { name: "Set up an authenticator app" }).click();
       await p.getByRole("img", { name: "QR code for an authenticator app" }).waitFor();
       await p.getByLabel("Enter the six-digit code it shows").fill("492 039");
@@ -206,7 +206,7 @@ export const PAGES: {
       await d.getByLabel(/Name/).fill("Example Ltd (Google)");
       await d.getByLabel("Client ID").fill("1234-demo.apps.googleusercontent.com");
       await d.getByLabel("Client secret").fill("demo-client-secret");
-      await d.getByLabel(/Workspace domains/).fill("example.org");
+      await d.getByLabel(/primary domain/).fill("example.org");
     },
   },
   {

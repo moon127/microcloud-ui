@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   addKey,
   changeMyPassword,
@@ -10,6 +10,7 @@ import {
   removeTwoFactor,
   type Proof,
   type SecurityKey,
+  type TwoFactorStatus,
 } from "../api";
 import { useActions } from "../actions";
 import { useSession } from "../session";
@@ -60,73 +61,146 @@ function LocalAccount() {
       <h2>Two-factor sign-in</h2>
       {status.error && <p role="alert">{status.error}</p>}
       {status.data && (
-        <>
-          <p>
-            {status.data.enabled
-              ? `On: you sign in with your password and then ${[status.data.totp && "a code from your authenticator app", status.data.keys?.length && "a security key"].filter(Boolean).join(" or ")}. ${status.data.recovery_left} recovery codes left.`
-              : "Off: you sign in with your password alone."}
-            {status.data.required && " Your account must use it."}
-          </p>
-          {mode === "setup" && (
-            <TwoFactorSetup
-              replacing={!!status.data.totp}
-              needsProof={status.data.enabled}
-              withKey={!!status.data.keys?.length}
-              onDone={refresh}
-            />
-          )}
-          {mode === "app" && (
-            <CodeAction label="Remove the app" action={removeApp} withKey={!!status.data.keys?.length} onDone={refresh} />
-          )}
-          <h3>Security keys and passkeys</h3>
-          <Keys
-            keys={status.data.keys ?? []}
-            enabled={status.data.enabled}
-            required={status.data.required}
-            hasApp={!!status.data.totp}
-            onChanged={refresh}
-          />
-          {mode === "codes" && (
-            <CodeAction label="Make new recovery codes" action={newRecoveryCodes} withKey={!!status.data.keys?.length} onDone={refresh} />
-          )}
-          {mode === "remove" && (
-            <>
-              <p className="muted">This removes the app, every key and the recovery codes: you sign in with your password alone.</p>
-              <CodeAction label="Turn two-factor off" action={removeTwoFactor} withKey={!!status.data.keys?.length} onDone={refresh} />
-            </>
-          )}
-          {mode === null && (
-            <p className="actions">
-              <button type="button" className={status.data.enabled ? "" : "primary"} onClick={() => setMode("setup")}>
-                {status.data.totp ? "Use a new authenticator app" : status.data.enabled ? "Add an authenticator app" : "Turn on two-factor"}
-              </button>
-              {status.data.enabled && (
-                <button type="button" onClick={() => setMode("codes")}>
-                  New recovery codes
-                </button>
-              )}
-              {status.data.totp && !!status.data.keys?.length && (
-                <button type="button" onClick={() => setMode("app")}>
-                  Remove the app (keep the keys)
-                </button>
-              )}
-              {status.data.enabled && !status.data.required && (
-                <button type="button" className="danger" onClick={() => setMode("remove")}>
-                  Turn off
-                </button>
-              )}
-            </p>
-          )}
-          {mode !== null && (
-            <button type="button" onClick={() => setMode(null)}>
-              Cancel
-            </button>
-          )}
-        </>
+        <Methods
+          s={status.data}
+          mode={mode}
+          setMode={setMode}
+          refresh={refresh}
+        />
       )}
 
       <h2>Password</h2>
       <PasswordForm onChanged={onExpired} />
+    </>
+  );
+}
+
+/** Every way you can give the second factor, each with what you can do with it: an
+ * authenticator app, any number of security keys and passkeys, recovery codes. */
+function Methods({
+  s,
+  mode,
+  setMode,
+  refresh,
+}: {
+  s: TwoFactorStatus;
+  mode: "setup" | "codes" | "remove" | "app" | null;
+  setMode: (m: "setup" | "codes" | "remove" | "app" | null) => void;
+  refresh: () => void;
+}) {
+  const keys = s.keys ?? [];
+  const withKey = keys.length > 0;
+  // the app is the last factor while two-factor is required: it can be replaced, not removed
+  const appRemovable = !!s.totp && (withKey || !s.required);
+  const methods = (s.totp ? 1 : 0) + keys.length;
+  // new recovery codes on screen: only "I've kept them" closes them (D99 review)
+  const [showingCodes, setShowingCodes] = useState(false);
+  // a key being added or removed below: one step at a time
+  const [keyBusy, setKeyBusy] = useState(false);
+  const busy = mode !== null || keyBusy;
+  const done = () => {
+    setShowingCodes(false);
+    refresh();
+  };
+  const codes = () => setShowingCodes(true);
+  return (
+    <>
+      <p>
+        {s.enabled
+          ? `On: after your password, ${methods === 1 ? "your sign-in method below" : `any one of your ${methods} sign-in methods below`}${s.recovery_left ? " (or a recovery code)" : ""}.`
+          : "Off: you sign in with your password alone. Add an authenticator app, a security key or a passkey (or several) to turn it on."}
+        {s.required && " Your account must use it."}
+      </p>
+      <h3>Your sign-in methods</h3>
+      <div className="scroll">
+        <table aria-label="Your sign-in methods">
+          <thead>
+            <tr>
+              <th>Method</th>
+              <th>Status</th>
+              <th>
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Authenticator app</td>
+              <td>{s.totp ? "set up" : <span className="muted">not set up</span>}</td>
+              <td>
+                <span className="actions">
+                  <button type="button" className={s.enabled ? "" : "primary"} onClick={() => setMode("setup")} disabled={busy}>
+                    {s.totp ? "Use a new app instead" : "Add an authenticator app"}
+                  </button>
+                  {appRemovable && (
+                    <button type="button" aria-label="Remove the authenticator app" onClick={() => setMode("app")} disabled={busy}>
+                      Remove
+                    </button>
+                  )}
+                </span>
+              </td>
+            </tr>
+            <tr>
+              <td>Security keys and passkeys</td>
+              <td>{withKey ? `${keys.length} set up (below)` : <span className="muted">none</span>}</td>
+              <td className="muted">Add or remove them below</td>
+            </tr>
+            <tr>
+              <td>Recovery codes</td>
+              <td>{s.enabled ? `${s.recovery_left} left` : <span className="muted">come with your first method</span>}</td>
+              <td>
+                {s.enabled && (
+                  <button type="button" onClick={() => setMode("codes")} disabled={busy}>
+                    New recovery codes
+                  </button>
+                )}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {mode === "setup" && (
+        <TwoFactorSetup replacing={!!s.totp} needsProof={s.enabled} withKey={withKey} onDone={done} onCodes={codes} />
+      )}
+      {mode === "app" && (
+        <>
+          {!withKey && <p className="muted">It's your only method: this turns two-factor off, and the recovery codes go too.</p>}
+          <CodeAction label="Remove the app" action={removeApp} withKey={withKey} onDone={done} />
+        </>
+      )}
+      {mode === "codes" && (
+        <CodeAction label="Make new recovery codes" action={newRecoveryCodes} withKey={withKey} onDone={done} onCodes={codes} />
+      )}
+      {mode === "remove" && (
+        <>
+          <p className="muted">This removes the app, every key and the recovery codes: you sign in with your password alone.</p>
+          <CodeAction label="Turn two-factor off" action={removeTwoFactor} withKey={withKey} onDone={done} />
+        </>
+      )}
+      {mode !== null && !showingCodes && (
+        <p>
+          <button type="button" onClick={() => setMode(null)}>
+            Cancel
+          </button>
+        </p>
+      )}
+      <h3>Security keys and passkeys</h3>
+      <Keys
+        keys={keys}
+        enabled={s.enabled}
+        required={s.required}
+        hasApp={!!s.totp}
+        locked={mode !== null}
+        onBusy={setKeyBusy}
+        onChanged={refresh}
+      />
+      {s.enabled && !s.required && !busy && (
+        <p>
+          <button type="button" className="danger" onClick={() => setMode("remove")}>
+            Turn two-factor off (all methods)
+          </button>
+        </p>
+      )}
     </>
   );
 }
@@ -136,11 +210,13 @@ function CodeAction({
   label,
   action,
   onDone,
+  onCodes,
   withKey = false,
 }: {
   label: string;
   action: (proof: string | Proof) => Promise<{ recovery_codes: string[] } | void>;
   onDone: () => void;
+  onCodes?: () => void;
   withKey?: boolean;
 }) {
   const [code, setCode] = useState("");
@@ -159,7 +235,11 @@ function CodeAction({
   const go = (proof: string | Proof) => {
     setError(null);
     action(proof).then(
-      (r) => (r ? setCodes(r.recovery_codes) : onDone()),
+      (r) => {
+        if (!r) return onDone();
+        setCodes(r.recovery_codes);
+        onCodes?.();
+      },
       (err: Error) => setError(err.message),
     );
   };
@@ -225,12 +305,18 @@ function Keys({
   enabled,
   required,
   hasApp,
+  locked = false,
+  onBusy,
   onChanged,
 }: {
   keys: SecurityKey[];
   enabled: boolean;
   required: boolean;
   hasApp: boolean;
+  /** another step is open above */
+  locked?: boolean;
+  /** a key is being added or removed (or its codes shown) */
+  onBusy?: (busy: boolean) => void;
   onChanged: () => void;
 }) {
   const [name, setName] = useState("");
@@ -240,6 +326,8 @@ function Keys({
   const [removing, setRemoving] = useState<SecurityKey | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
+  const busy = adding || !!removing || !!codes;
+  useEffect(() => onBusy?.(busy), [busy, onBusy]);
   // with two-factor on: the password and a current second factor (D99 review)
   const add = async (proof?: Proof) => {
     setError(null);
@@ -302,7 +390,13 @@ function Keys({
                 added {day(k.created_at)}
                 {k.last_used_at ? `, last used ${day(k.last_used_at)}` : ", not used yet"}
               </span>{" "}
-              <button type="button" className="danger" onClick={() => setRemoving(k)}>
+              <button
+                type="button"
+                className="danger"
+                aria-label={`Remove ${k.name}`}
+                disabled={locked || busy}
+                onClick={() => setRemoving(k)}
+              >
                 Remove
               </button>
             </li>
@@ -345,7 +439,7 @@ function Keys({
           </button>
         </form>
       ) : (
-        <button type="button" onClick={() => setAdding(true)}>
+        <button type="button" disabled={locked || !!removing} onClick={() => setAdding(true)}>
           Add a security key or passkey
         </button>
       )}

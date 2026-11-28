@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import Login from "./Login";
@@ -114,7 +114,8 @@ describe("WebAuthn in the browser (D99 step 2)", () => {
     const list = await screen.findByRole("list", { name: "Your keys" });
     expect(list).toHaveTextContent("YubiKey 5");
     expect(list).toHaveTextContent("not used yet");
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove YubiKey 5" }));
+    expect(screen.getByRole("button", { name: "Add a security key or passkey" })).toBeDisabled(); // one step at a time
     expect(screen.getByText(/It's your only key/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Your password"), { target: { value: "pw" } });
     const submit = screen.getAllByRole("button", { name: "Remove" }).at(-1)!;
@@ -195,7 +196,9 @@ describe("WebAuthn in the browser (D99 step 2)", () => {
     vi.spyOn(api, "keyAssertOptions").mockResolvedValue({ challenge: b64("c") });
     const confirm = vi.spyOn(api, "confirmTwoFactor").mockResolvedValue({ recovery_codes: ["a"] });
     renderAt(<AccountPage />);
-    expect(await screen.findByText(/then a security key\./)).toBeInTheDocument(); // no app mentioned
+    const table = await screen.findByRole("table", { name: "Your sign-in methods" });
+    expect(table).toHaveTextContent("Authenticator appnot set up");
+    expect(table).toHaveTextContent("1 set up (below)");
     fireEvent.click(screen.getByRole("button", { name: "Add an authenticator app" }));
     fireEvent.click(screen.getByRole("button", { name: "Set up an authenticator app" }));
     expect(screen.queryByText(/replaces the old one/)).toBeNull();
@@ -214,11 +217,12 @@ describe("WebAuthn in the browser (D99 step 2)", () => {
     });
     const gone = vi.spyOn(api, "removeApp").mockResolvedValue();
     const view = renderAt(<AccountPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Remove the app (keep the keys)" }));
+    const appRow = (await screen.findByText("Authenticator app", { selector: "td" })).closest("tr")!;
+    fireEvent.click(within(appRow).getByRole("button", { name: "Remove the authenticator app" }));
     fireEvent.change(screen.getByLabelText(/A current code/), { target: { value: "111111" } });
     fireEvent.click(screen.getByRole("button", { name: "Remove the app" }));
     await waitFor(() => expect(gone).toHaveBeenCalledWith("111111"));
-    fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Turn two-factor off (all methods)" }));
     expect(screen.getByText(/removes the app, every key/)).toBeInTheDocument();
     view.unmount();
     vi.stubGlobal("isSecureContext", false);

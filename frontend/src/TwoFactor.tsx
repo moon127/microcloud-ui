@@ -59,8 +59,11 @@ export default function TwoFactorSetup({
   needsProof = replacing,
   withKey = false,
   onExpired,
+  onCodes,
 }: {
   onDone: () => void;
+  /** the recovery codes are on screen (so nothing else should close them) */
+  onCodes?: () => void;
   /** an app is set up already: the new one takes its place */
   replacing?: boolean;
   /** two-factor is on already: a current code (or key) is asked for too */
@@ -93,6 +96,7 @@ export default function TwoFactorSetup({
     setError(null);
     try {
       setCodes((await confirmTwoFactor(code, needsProof ? current : undefined)).recovery_codes);
+      onCodes?.();
     } catch (e) {
       failed(e);
     } finally {

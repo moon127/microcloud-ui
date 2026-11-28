@@ -328,6 +328,12 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   Ceph monitors and balance (D92, D93). Released on the owner's call with limited live
   testing (ntfy.sh, email to a sink); the owner tests Telegram and the other services
   in use (LIVE-TESTS N1–N10, U1–U3), fixes in patch releases. `main` is 0.4.1.dev0.
+  **Owner live, 2026-11-28:** N3 Telegram passed (a BotFather bot; a break-glass sign-in's
+  critical alert arrived); an authenticator app set up on the break-glass account (T1, in
+  part). Owner's feedback: Your account now lists **Your sign-in methods** (app, keys,
+  recovery codes) with each one's actions, so several at once is plain (reviewed by two
+  agents: Cancel no longer closes recovery codes unseen, one step at a time, distinct
+  Remove names, stale labels in the docs).
 - **Phase 11 (owner's go-ahead 2026-11-28, all of it):** 11a step 1 built 2026-11-28
   (D99): the break-glass account, authenticator-app two-factor, recovery codes, the
   requirement setting, admin resets, the break-glass alert. Fixture and app tests (RFC

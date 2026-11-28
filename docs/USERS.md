@@ -213,8 +213,8 @@ security key or passkey (WebAuthn), below.
 
 ![Setting up two-factor on Your account](screenshots/two-factor-setup.png)
 
-**Setting it up:** click your name at the top right (**Your account**) → **Turn on
-two-factor** → **Set up an authenticator app**. Scan the QR code with the app (or type the
+**Setting it up:** click your name at the top right (**Your account**) → **Add an
+authenticator app** (in **Your sign-in methods**). Scan the QR code with the app (or type the
 key it shows), enter the six-digit code the app shows, and **Turn on**. You then get ten
 **recovery codes**: each signs you in once if you lose the phone or key. Keep them in a
 password manager or on paper; they aren't shown again. Turning two-factor on signs you
@@ -229,10 +229,15 @@ know the password).
 
 ![Signing in: the second step](screenshots/sign-in-code.png)
 
-**Your account** also has: **Use a new authenticator app** (a new phone: it takes a code
+**Several methods at once:** one authenticator app and up to ten security keys and
+passkeys (a YubiKey, Windows Hello, Touch ID, a phone), with recovery codes as the fallback;
+signing in takes any one of them. **Your account** lists them (**Your sign-in methods**),
+each with what can be done with it.
+
+**Your account** also has: **Use a new app instead** (a new phone: it takes a code
 from the old app, or a recovery code, as well; the old app stops working once the new one
-is confirmed), **New recovery codes** (the old ones stop working), **Turn off** (with a
-current code; not when it's required), and changing your own password (with the current
+is confirmed), **New recovery codes** (the old ones stop working), **Turn two-factor off (all methods)**
+(with a current code; not when it's required), and changing your own password (with the current
 one; it signs you out everywhere). **Copy them** needs the page on https (or localhost);
 otherwise write the codes down.
 
@@ -247,9 +252,9 @@ your security key** after the password. Removing a key asks for the same; removi
 only second factor turns two-factor off (the page says so), and while it's required for
 you the last one doesn't come off until you add an app or another key. Wherever a
 current code is asked for (new recovery codes, turning it off, an admin's confirmation)
-**Use my security key** works too. With both an app and keys, **Remove the app (keep the
-keys)** drops just the app; **Turn off** removes the app, every key and the recovery
-codes.
+**Use my security key** works too. With both an app and keys, **Remove** on the app's row drops just the app (with the app as your only method, it
+turns two-factor off, so it isn't offered when two-factor is required); **Turn two-factor off (all methods)** removes the app, every key
+and the recovery codes.
 
 ![Security keys on Your account](screenshots/security-keys.png)
 

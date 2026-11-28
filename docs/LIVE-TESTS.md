@@ -210,7 +210,7 @@ tests; these need a real phone or key:
 
 | # | Steps | Expect |
 |---|---|---|
-| T1 | Your account → Turn on two-factor, scan with Google or Microsoft Authenticator (and Yubico Authenticator with a YubiKey, if you have one) → code → Turn on | Recovery codes shown; signing out and in asks for the code, and the app's code works |
+| T1 | Your account → Add an authenticator app, scan with Google or Microsoft Authenticator (and Yubico Authenticator with a YubiKey, if you have one) → code → Turn on | Recovery codes shown; signing out and in asks for the code, and the app's code works |
 | T2 | Sign in with a recovery code | Works once; the same code is refused the second time |
 | T3 | Settings → Sign-in → cluster admins; sign in as another admin without two-factor | Asked to set it up before anything else |
 | T4 | Users → Reset two-factor on a test user (with your password and code) | They're signed out and sign in with their password alone |
