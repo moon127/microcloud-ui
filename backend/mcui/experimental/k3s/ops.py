@@ -1,0 +1,279 @@
+"""The LXD calls a k3s cluster needs (D102), in one place, so tests can stand in for them.
+
+The app's admin certificate makes them; the routes have already checked the user's
+right in the project (manage), and that the project isn't restricted (see ``service``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from typing import Any
+
+from mcui.lxd import operations
+from mcui.lxd.client import LXDClient, LXDError
+
+MAX_OUTPUT = 256 * 1024  # of a command's recorded output kept
+CSI_PERMISSIONS = ("can_view", "storage_volume_manager", "can_edit_instances")
+
+
+def csi_identity(project: str) -> str:
+    """The DevLXD identity (and its group) the CSI driver of ``project``'s cluster uses."""
+    return f"mcui-k3s-{project}"
+
+
+class Ops:
+    def __init__(self, lxd: LXDClient) -> None:
+        self.lxd = lxd
+
+    # --- the project ------------------------------------------------------------------
+
+    async def project_config(self, project: str) -> dict[str, str]:
+        p = await self.lxd.get(f"/1.0/projects/{project}")
+        return dict((p or {}).get("config") or {})
+
+    async def set_project_key(self, project: str, key: str, value: str | None) -> None:
+        """Set (or with ``None`` remove) one key, leaving the rest as they are."""
+        p = await self.lxd.get(f"/1.0/projects/{project}")
+        config = dict(p.get("config") or {})
+        if value is None:
+            config.pop(key, None)
+        else:
+            config[key] = value
+        await self.lxd.query(
+            "PUT",
+            f"/1.0/projects/{project}",
+            json={"config": config, "description": p.get("description", "")},
+        )
+
+    async def members(self) -> list[str]:
+        """Cluster members online (a standalone server: none listed)."""
+        try:
+            ms = await self.lxd.get("/1.0/cluster/members", recursion=1)
+        except LXDError:
+            return []
+        return [m["server_name"] for m in ms or [] if m.get("status") == "Online"]
+
+    async def pools(self) -> list[tuple[str, str]]:
+        return [
+            (p["name"], p["driver"])
+            for p in await self.lxd.get("/1.0/storage-pools", recursion=1) or []
+        ]
+
+    async def networks(self, project: str) -> list[tuple[str, str]]:
+        nets = await self.lxd.get("/1.0/networks", recursion=1, project=project) or []
+        return [(n["name"], n["type"]) for n in nets if n.get("managed")]
+
+    # --- nodes ------------------------------------------------------------------------
+
+    async def nodes(self, project: str, cluster: str) -> list[dict[str, Any]]:
+        insts = await self.lxd.get("/1.0/instances", recursion=2, project=project) or []
+        return [i for i in insts if (i.get("config") or {}).get("user.mcui.k3s") == cluster]
+
+    async def create_vm(self, project: str, body: dict[str, Any], target: str | None) -> None:
+        params = {"project": project, **({"target": target} if target else {})}
+        st = await operations.start(self.lxd, "POST", "/1.0/instances", json=body, params=params)
+        await operations.finished(self.lxd, st, limit=1800)  # the image may be downloaded
+
+    async def delete_vm(self, project: str, name: str) -> None:
+        p = {"project": project}
+        with contextlib.suppress(LXDError):  # already stopped
+            await operations.run(
+                self.lxd,
+                "PUT",
+                f"/1.0/instances/{name}/state",
+                params=p,
+                json={"action": "stop", "force": True},
+            )
+        await operations.run(self.lxd, "DELETE", f"/1.0/instances/{name}", params=p)
+
+    async def address(self, project: str, name: str) -> str | None:
+        """The VM's first IPv4 address on eth0 (from its agent)."""
+        st = await self.lxd.get(f"/1.0/instances/{name}/state", project=project)
+        for iface, data in ((st or {}).get("network") or {}).items():
+            if iface == "lo":
+                continue
+            for a in data.get("addresses") or []:
+                if a.get("family") == "inet" and a.get("scope") == "global":
+                    return str(a["address"])
+        return None
+
+    async def wait_agent(self, project: str, name: str, timeout: float = 600) -> None:
+        """Until the VM's agent answers (it's booted) and cloud-init is done."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
+        while True:
+            try:
+                rc, _, _ = await self.exec(
+                    project, name, "cloud-init status --wait >/dev/null 2>&1; true", 300
+                )
+                if rc == 0:
+                    return
+            except LXDError:
+                pass
+            if loop.time() > end:
+                raise LXDError(f"{name} didn't come up in {timeout:.0f} s")
+            await asyncio.sleep(5)
+
+    async def exec(
+        self, project: str, name: str, script: str, timeout: float = 900
+    ) -> tuple[int, str, str]:
+        """Run ``script`` with bash; (exit code, stdout, stderr), each capped. The command
+        is visible on the Operations page: never put a secret in it."""
+        p = {"project": project}
+        st = await operations.start(
+            self.lxd,
+            "POST",
+            f"/1.0/instances/{name}/exec",
+            params=p,
+            json={
+                "command": ["bash", "-c", script],
+                "record-output": True,
+                "interactive": False,
+                "wait-for-websocket": False,
+                "environment": {},
+            },
+        )
+        st = await operations.finished(self.lxd, st, limit=timeout)
+        md = ((st.operation or {}).get("metadata")) or {}
+        out: dict[str, str] = {}
+        for fd, log_path in (md.get("output") or {}).items():
+            out[fd] = await self._capped(log_path, p)
+            await self.lxd.raw("DELETE", log_path, params=p)
+        return int(md.get("return", -1)), out.get("1", ""), out.get("2", "")
+
+    async def _capped(self, log_path: str, params: dict[str, str]) -> str:
+        """At most ``MAX_OUTPUT`` bytes of a recorded output, read as it comes: what runs in
+        a node (a replaced kubectl, say) mustn't fill the app's memory (D102 review)."""
+        resp = await self.lxd.open_stream("GET", log_path, params=params)
+        buf = bytearray()
+        try:
+            async for chunk in resp.aiter_bytes():
+                buf += chunk
+                if len(buf) >= MAX_OUTPUT:
+                    del buf[MAX_OUTPUT:]
+                    break
+        finally:
+            await resp.aclose()
+        return buf.decode("utf-8", "replace")
+
+    async def push(self, project: str, name: str, path: str, content: str, mode: str) -> None:
+        """Write a file in the VM (how secrets get there)."""
+        r = await self.lxd.raw(
+            "POST",
+            f"/1.0/instances/{name}/files",
+            params={"project": project, "path": path},
+            content=content.encode(),
+            headers={
+                "X-LXD-type": "file",
+                "X-LXD-mode": mode,
+                "X-LXD-uid": "0",
+                "X-LXD-gid": "0",
+                "X-LXD-write": "overwrite",
+            },
+        )
+        if r.status_code >= 400:
+            raise LXDError(f"writing {path} in {name}: HTTP {r.status_code}", r.status_code)
+
+    async def pull(self, project: str, name: str, path: str) -> str:
+        r = await self.lxd.raw(
+            "GET", f"/1.0/instances/{name}/files", params={"project": project, "path": path}
+        )
+        if r.status_code >= 400:
+            raise LXDError(f"reading {path} in {name}: HTTP {r.status_code}", r.status_code)
+        return r.content.decode("utf-8", "replace")
+
+    # --- the CSI driver's DevLXD identity ---------------------------------------------
+
+    async def csi_token(self, project: str) -> str:
+        """A DevLXD identity allowed to manage volumes in ``project`` only; its token."""
+        name = csi_identity(project)
+        await self.delete_csi_identity(project)  # a fresh one, if one was left behind
+        perms = [
+            {"entity_type": "project", "url": f"/1.0/projects/{project}", "entitlement": e}
+            for e in CSI_PERMISSIONS
+        ]
+        await self.lxd.query(
+            "POST",
+            "/1.0/auth/groups",
+            json={
+                "name": name,
+                "description": f"k3s CSI driver in {project}",
+                "permissions": perms,
+            },
+        )
+        await self.lxd.query(
+            "POST",
+            "/1.0/auth/identities/bearer",
+            json={"type": "DevLXD token bearer", "name": name, "groups": [name]},
+        )
+        md = await self.lxd.query(
+            "POST", f"/1.0/auth/identities/bearer/{name}/token", json={"expiry": ""}
+        )
+        return str(md["token"])
+
+    async def delete_csi_identity(self, project: str) -> None:
+        name = csi_identity(project)
+        for path in (f"/1.0/auth/identities/bearer/{name}", f"/1.0/auth/groups/{name}"):
+            try:
+                await self.lxd.query("DELETE", path)
+            except LXDError as e:
+                if e.status != 404:
+                    raise
+
+    async def csi_volumes(self, project: str) -> list[tuple[str, str]]:
+        """The CSI driver's volumes in ``project``: (pool, name)."""
+        out = []
+        for pool, driver in await self.pools():
+            if driver not in ("ceph", "cephfs"):
+                continue
+            vols = await self.lxd.get(
+                f"/1.0/storage-pools/{pool}/volumes/custom", recursion=1, project=project
+            )
+            out += [(pool, v["name"]) for v in vols or [] if str(v["name"]).startswith("csi-")]
+        return out
+
+    async def delete_volume(self, project: str, pool: str, name: str) -> None:
+        await operations.run(
+            self.lxd,
+            "DELETE",
+            f"/1.0/storage-pools/{pool}/volumes/custom/{name}",
+            params={"project": project},
+        )
+
+    # --- the API's load balancer ------------------------------------------------------
+
+    async def create_lb(
+        self, project: str, network: str, listen: str, backends: dict[str, str], port: int
+    ) -> None:
+        """A load balancer on the uplink address ``listen`` to ``backends`` {node: address}
+        on ``port``."""
+        body = {
+            "listen_address": listen,
+            "description": "k3s API (microcloud-ui)",
+            "config": {},
+            "backends": [
+                {"name": n, "target_address": a, "target_port": str(port)}
+                for n, a in backends.items()
+            ],
+            "ports": [
+                {"protocol": "tcp", "listen_port": str(port), "target_backend": list(backends)}
+            ],
+        }
+        await self.lxd.query(
+            "POST",
+            f"/1.0/networks/{network}/load-balancers",
+            params={"project": project},
+            json=body,
+        )
+
+    async def delete_lb(self, project: str, network: str, listen: str) -> None:
+        try:
+            await self.lxd.query(
+                "DELETE",
+                f"/1.0/networks/{network}/load-balancers/{listen}",
+                params={"project": project},
+            )
+        except LXDError as e:
+            if e.status != 404:
+                raise

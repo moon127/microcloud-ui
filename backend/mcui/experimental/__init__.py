@@ -53,6 +53,7 @@ class Feature:
 # the features there are; each line marked so scripts/experimental.py can take it out
 _LISTED: list[Feature] = [
     # Feature("example", "An example"),  # experimental: example
+    Feature("k3s", "Kubernetes clusters (k3s)"),  # experimental: k3s
 ]
 FEATURES: dict[str, Feature] = {f.name: f for f in _LISTED}
 

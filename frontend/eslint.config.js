@@ -44,4 +44,22 @@ export default tseslint.config(
     files: ['src/experimental/**/*.{ts,tsx}'],
     rules: { 'no-restricted-imports': 'off' },
   },
+  {
+    // the screenshots' demo data may take a feature's own demo module (a marked line)
+    files: ['screenshots/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              // anything in a feature's folder but its demo.ts
+              regex: '/experimental/(?!index$)[^/]+(/(?!demo\\.ts$).*)?$',
+              message: 'Reach experimental features only through src/experimental/index.ts (D101).',
+            },
+          ],
+        },
+      ],
+    },
+  },
 )

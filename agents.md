@@ -356,6 +356,31 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   The test network's DNS goes silent for 20–30 s at a time (Docker Hub pulls fail).
   Owner named test uplink addresses for load balancers; unrestricted projects only, for
   now; node DNS option agreed; the LXD bug is drafted, filing left to the owner.
+  **K1 built 2026-11-28:** `mcui/experimental/k3s/` (nodes, ops, service, api) and
+  `frontend/src/experimental/k3s/` (clusters list, cluster page and create form). Live: the
+  app's own create and delete jobs against `mcui-test` (one node, an API load balancer on
+  an owner-named address, node DNS): ready in 4 min 19 s, the API reached through the load
+  balancer from the Mac with the kubeconfig, everything removed (image deleted by hand;
+  limits restored). The removal script tried on a copy: stripped, lint and tests pass.
+  Only cluster admins can make one for now (D81 meets the unrestricted-only rule).
+  **K1 review (two agents) changed:** an IPv6 scope ID ("fe80::1%…") carried shell into
+  the DNS script, run as root in each node: addresses now refuse scope IDs and are
+  shell-quoted; a restricted project with `restricted.*.lowlevel=allow` is read-only for
+  project users (core D81 check: a cluster's key mustn't become a host escape if the
+  project is later restricted), and restricted is checked again just before the key is
+  set; delete removes only the volumes of the cluster's own PersistentVolumes (asked of
+  the cluster first; kept and audited if it can't say) and only the VMs it made, by name
+  (a `user.*` tag can be set by any project editor); a project must have its own storage
+  volumes; VMs made together are all waited for before a failure is recorded; exec
+  output is streamed with a cap; the create options need manage (they tell of
+  cluster-wide pools); a racing second create is a 409; the CSI token file is removed
+  on failure too; the node DNS reaches pods (k3s `resolv-conf` with those servers only);
+  the binary for the VM's architecture (amd64, arm64); k3s's systemd unit written by the
+  app instead of running `install.sh` from a tag; the kubeconfig brackets an IPv6
+  address; the cluster page polls every 4 s only while something happens (30 s else)
+  and never shows the previous project's cluster; a custom size starts from Small; 422s
+  say which field (core `api()`); delete keeps volumes by default in the API too; a
+  vacuous framework test fixed; docs worded to match (supply chain, the project key).
 - **0.5.0 released 2026-11-28** (owner's call; run 46181056929, image and four bundles): Phase 11 (two-factor, security keys and
   passkeys, the break-glass account, OIDC sign-in; D98, D99), the instance's name (D100),
   Telegram's one-line headline and the bell following acknowledgements. A minor version,

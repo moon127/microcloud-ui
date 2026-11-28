@@ -1,7 +1,73 @@
-# Kubernetes clusters with k3s (experimental, proposed)
+# Kubernetes clusters with k3s (experimental)
 
-*Agreed with the owner (D102, 2026-11-28); being built, K1 and K2 first. Experimental feature `k3s` (D101): switched off unless
+*Agreed with the owner (D102, 2026-11-28). K1 (clusters) is built; K2 (upgrades) next. Experimental feature `k3s` (D101): switched off unless
 `[experimental] features = ["k3s"]`.*
+
+## Using it (K1)
+
+![A k3s cluster's page](../screenshots/k3s-cluster.png)
+
+**Switch it on:** `[experimental] features = ["k3s"]` in the config file, then restart. A
+**Kubernetes** link (badged experimental) appears in the menu.
+
+**Make a cluster:** **Kubernetes → Make a cluster in** *a project* → **Continue**, or go
+to `/kubernetes/<project>`. The form asks for:
+- a name;
+- one node (development, no high availability) or three (one per cluster member);
+- the node size (Small, Medium, Large or custom);
+- the pool for the root disks (Ceph RBD or local; not CephFS);
+- the network;
+- on an OVN network, the API's address: an address on the uplink, for an OVN load
+  balancer. With none, the API is on the first node's address, reachable only from its
+  network;
+- the k3s release (the `stable` channel by default);
+- the nodes' DNS servers (optional).
+
+Making one takes a few minutes; the page shows each step. When it's **ready**: the nodes
+(VM state, cluster member, address, Ready and version), the API address and **Download
+kubeconfig**. Then `kubectl --kubeconfig <file> get nodes` from anywhere the API's
+address is reachable.
+
+**Volumes:** two StorageClasses, `ceph` (Ceph RBD, ReadWriteOnce, the default) and
+`cephfs` (ReadWriteMany), when the pools exist. A claim becomes an LXD custom volume
+`csi-<id>` in the project, so it's on the Volumes page and counts against the project's
+limits.
+
+**Delete the cluster:** removes its VMs, the API's load balancer and the CSI driver's
+identity. **Keep its volumes** (on by default) leaves the `csi-…` volumes in the project.
+The Ubuntu image LXD pulled for the nodes stays in the project's images; delete it there
+if you won't make another.
+
+**What it changes in the project:** to get past LXD's volatile-key check (see the spike),
+it sets `restricted.virtual-machines.lowlevel=allow` on the project if it isn't set, and
+removes it again when the cluster is deleted (only if it set it). The app also treats a
+restricted project with low-level options allowed as unsafe for project users (D81): they
+get read-only there.
+
+**Delete and volumes:** only the volumes of the cluster's own PersistentVolumes go (asked
+of the cluster before its VMs), never every `csi-…` volume in the project. If the cluster
+can't be asked (broken), its volumes are kept and the audit log says so. Only the VMs it
+made, by name, are deleted. The project must have its own storage volumes
+(`features.storage.volumes`): else they'd be the default project's, shared.
+
+**Limits for now:**
+- **Unrestricted projects only** (decision 7 below). And because a project user's manage
+  right needs a restricted project (D81), **only cluster admins can make one** until LXD
+  is fixed. A project admin can see a cluster, and nothing more.
+- **One cluster per project.** Nodes are VMs only.
+- **Not yet:** upgrades (K2), adding nodes, the apps UI (K3), exposing apps (K4).
+
+## Live tests
+
+Switch it on (`[experimental] features = ["k3s"]`), in an unrestricted project with room for the VMs. The session ran K1's create and delete jobs against `mcui-test` (one node, an API load balancer, the API reached through it); the UI itself is yours to try.
+
+| # | Steps | Expect |
+|---|---|---|
+| K1 | Kubernetes → make a one-node cluster with an API address on the uplink | Each step shown; ready in about five minutes; the nodes table Ready |
+| K2 | Download kubeconfig; `kubectl get nodes`, `kubectl get storageclass` | The node; `ceph` (default) and `cephfs` |
+| K3 | A PVC on `ceph` and one on `cephfs`, used by a pod | Bound; `csi-…` volumes on the Volumes page |
+| K4 | Delete the cluster, keeping volumes off | VMs, load balancer and identity gone; the `csi-…` volumes too |
+| K5 | A restricted project | The form says why it can't |
 
 ## What it's for
 
@@ -88,7 +154,7 @@ OVN network), then removed with everything it made:
   app's answer is the **node DNS servers** option (decision 8). That alone kept Docker Hub
   pulls failing, since each needs four lookups.
 
-## Part 1: clusters
+## The plan, part 1: clusters (K1 built as "Using it" says; the rest planned)
 
 ### Creating one
 
@@ -172,7 +238,7 @@ It stops at the first node that doesn't come back, and says which, leaving the r
 old version, which Kubernetes allows. The guest OS keeps its own security updates through
 `unattended-upgrades`.
 
-## Part 2: apps
+## The plan, part 2: apps (planned)
 
 Kubernetes is complicated. This part covers the common 90% with forms, and keeps YAML as
 an escape hatch.
@@ -262,8 +328,11 @@ role matching the app's role) could come later.
   - nothing else in the project should live next to it, since anyone root on a node could
     use the token.
 - **No Ceph keys** are given out; volumes go through LXD.
-- **The k3s binary and the CSI chart are pinned and checked;** the versions come from the
-  release channel's API.
+- **Supply chain:** the k3s release is pinned and its binary checked against the release's
+  `sha256sum-<arch>.txt`, which comes from the same GitHub release: that catches a damaged
+  download, not a compromised release. The app writes k3s's systemd unit itself rather
+  than running `install.sh`. The CSI chart is pinned by version tag (`v0.0.8`), not by
+  digest; its images come from `ghcr.io/canonical` and `registry.k8s.io`.
 - **The load-balancer controller only acts on what the app checks:** addresses in the
   network's uplink ranges, in this project, counted against the project's limits.
 - **Audited:** kubeconfig downloads, image changes, exposures and upgrades.
@@ -331,8 +400,9 @@ pushes to edge with the feature switched off.
    lets its admins reach the host (privileged containers, `raw.*` options), so it should
    be one whose admins you'd trust with that, as `docs/USERS.md` warns.
 8. **Node DNS servers:** an option when creating a cluster, empty by default (the
-   network's own DNS). Set, it replaces the nodes' DNS (systemd-resolved), which k3s's
-   image pulls and the pods' CoreDNS both follow. Wanted during development because of the
+   network's own DNS). Set, the nodes use them (systemd-resolved: k3s's image pulls), and
+   k3s gets a resolv.conf with only those servers for the pods' CoreDNS (else k3s hands it
+   systemd's full list, the DHCP ones too). Wanted during development because of the
    test network's DNS (below).
 
 ## Sources

@@ -25,6 +25,16 @@ describe("fetchHealth", () => {
     await expect(fetchHealth(f)).rejects.toThrow("HTTP 503");
   });
 
+  it("says which fields a 422 refused, and why", async () => {
+    const detail = [
+      { loc: ["body", "name"], msg: "String should match pattern" },
+      { loc: ["body", "dns"], msg: "List should have at most 3 items" },
+      { loc: ["body"], msg: "" },
+    ];
+    const f = vi.fn().mockResolvedValue(json({ detail }, 422));
+    await expect(fetchHealth(f)).rejects.toThrow("name: String should match pattern; dns: List should have at most 3 items; invalid");
+  });
+
   it("uses global fetch by default", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ status: "ok", version: "2" }));
     await expect(fetchHealth()).resolves.toMatchObject({ version: "2" });
@@ -60,7 +70,7 @@ describe("api", () => {
   });
 
   it("falls back to the status when detail is missing or not a string", async () => {
-    const f = vi.fn().mockResolvedValue(json({ detail: [{ msg: "x" }] }, 422));
+    const f = vi.fn().mockResolvedValue(json({ detail: [1, 2] }, 422));
     await expect(api.api("/x", {}, f)).rejects.toThrow("HTTP 422");
   });
 

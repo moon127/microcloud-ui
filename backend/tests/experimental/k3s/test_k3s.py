@@ -1,0 +1,616 @@
+"""k3s clusters (D102): what a node is made of, the create and delete jobs (against a fake
+LXD), and the routes."""
+
+import asyncio
+import json
+
+import httpx
+import pytest
+import respx
+
+from mcui.api.deps import CSRF_HEADER
+from mcui.config import Settings
+from mcui.experimental.k3s import nodes
+from mcui.experimental.k3s.service import K3s, Problem, Spec
+from mcui.lxd.client import LXDError
+from mcui.main import create_app
+from mcui.services import build_services
+from tests.conftest import fast_store
+from tests.test_api import client, login, lxd_pair
+
+SIZE = nodes.Size(2, 4, 20)
+NODES_JSON = json.dumps(
+    {
+        "items": [
+            {
+                "metadata": {
+                    "name": n,
+                    "labels": {"node-role.kubernetes.io/control-plane": "true"},
+                },
+                "status": {
+                    "conditions": [{"type": "Ready", "status": "True"}],
+                    "nodeInfo": {"kubeletVersion": "v1.37.2+k3s1"},
+                },
+            }
+            for n in ("dev-1", "dev-2", "dev-3")
+        ]
+    }
+)
+
+
+class FakeOps:
+    """Stands in for ``Ops``: records what's done, answers like LXD and k3s would."""
+
+    def __init__(self, members=("m1", "m2", "m3"), restricted=False, csi_runs=True):
+        self.calls: list[tuple] = []
+        self.config = {"features.storage.volumes": "true"}
+        if restricted:
+            self.config["restricted"] = "true"
+        self.members_ = list(members)
+        self.vms: dict[str, dict] = {}
+        self.files: dict[tuple[str, str], tuple[str, str]] = {}
+        self.scripts: list[str] = []
+        self.fail_install = False
+        self.csi_runs = csi_runs
+        self.lbs: list[tuple] = []
+        # two of the cluster's own, and one kept from an earlier cluster
+        self.volumes = [("remote", "csi-abc"), ("remote-fs", "csi-def"), ("remote", "csi-old")]
+        self.pvs = ["pvc-a-bc", "pvc-d-ef"]
+        self.identity = False
+
+    async def project_config(self, project):
+        return dict(self.config)
+
+    async def set_project_key(self, project, key, value):
+        self.calls.append(("key", key, value))
+        if value is None:
+            self.config.pop(key, None)
+        else:
+            self.config[key] = value
+
+    async def members(self):
+        return self.members_
+
+    async def pools(self):
+        return [("remote", "ceph"), ("remote-fs", "cephfs"), ("local", "zfs")]
+
+    async def networks(self, project):
+        return [("ovn1", "ovn"), ("lxdbr0", "bridge")]
+
+    async def nodes(self, project, cluster):
+        # a VM someone tagged as the cluster's, which it didn't make
+        spoof = [{"name": "evil", "status": "Running", "location": "m1", "state": {}}]
+        return spoof + [
+            {
+                "name": n,
+                "status": "Running",
+                "location": v["target"],
+                "state": {
+                    "network": {
+                        "eth0": {
+                            "addresses": [{"family": "inet", "scope": "global", "address": v["ip"]}]
+                        }
+                    }
+                },
+            }
+            for n, v in self.vms.items()
+        ]
+
+    async def create_vm(self, project, body, target):
+        n = body["name"]
+        self.vms[n] = {"body": body, "target": target, "ip": f"192.0.2.{10 + len(self.vms)}"}
+        self.calls.append(("vm", n, target))
+
+    async def delete_vm(self, project, name):
+        self.vms.pop(name)
+        self.calls.append(("delete-vm", name))
+
+    async def address(self, project, name):
+        return self.vms[name]["ip"]
+
+    async def wait_agent(self, project, name, timeout=600):
+        self.calls.append(("boot", name))
+
+    async def exec(self, project, name, script, timeout=900):
+        self.scripts.append(script)
+        if "get nodes -o json" in script:
+            return 0, NODES_JSON, ""
+        if "get pv -o json" in script:
+            items = [
+                {"metadata": {"name": n}, "spec": {"csi": {"driver": "lxd.csi.canonical.com"}}}
+                for n in self.pvs
+            ]
+            return 0, json.dumps({"items": items}), ""
+        if "lxd-csi get pods" in script:
+            phase = "Running" if self.csi_runs else "Pending"
+            return 0, json.dumps({"items": [{"status": {"phase": phase}}]}), ""
+        if "k3s.service" in script and self.fail_install:
+            return 1, "", "curl: (6) Could not resolve host: github.com"
+        return 0, "", ""
+
+    async def push(self, project, name, path, content, mode):
+        self.files[(name, path)] = (content, mode)
+
+    async def pull(self, project, name, path):
+        return "apiVersion: v1\nclusters:\n- cluster:\n    server: https://127.0.0.1:6443\n"
+
+    async def csi_token(self, project):
+        self.identity = True
+        return "SECRET-CSI-TOKEN"
+
+    async def delete_csi_identity(self, project):
+        self.identity = False
+        self.calls.append(("delete-identity",))
+
+    async def csi_volumes(self, project):
+        return list(self.volumes)
+
+    async def delete_volume(self, project, pool, name):
+        self.volumes.remove((pool, name))
+
+    async def create_lb(self, project, network, listen, backends, port):
+        self.lbs.append((network, listen, dict(backends), port))
+
+    async def delete_lb(self, project, network, listen):
+        self.lbs = [lb for lb in self.lbs if lb[1] != listen]
+
+
+def k3s_with(ops, **kw):
+    store = fast_store()
+    return K3s(store, lambda: ops, poll=0, **kw), store
+
+
+def spec(n=1, **kw):
+    return Spec(
+        name="dev",
+        nodes=n,
+        size=SIZE,
+        pool="remote",
+        network="ovn1",
+        version=nodes.DEFAULT_VERSION,
+        **kw,
+    )
+
+
+async def finish(k, project="web"):
+    await k.tasks[project]
+
+
+# --- what a node is made of -------------------------------------------------------------
+
+
+def test_node_parts():
+    body = nodes.vm("dev", 2, SIZE, "remote", "ovn1")
+    assert body["name"] == "dev-2" and body["type"] == "virtual-machine"
+    assert body["config"]["migration.stateful"] == "false"  # else no CSI disks (spike)
+    assert body["config"]["security.devlxd.management.volumes"] == "true"
+    assert body["devices"]["root"]["size"] == "20GiB"
+    first = json.loads(nodes.server_config("dev-1", "tok", ["192.0.2.5"]))
+    assert first["cluster-init"] is True and "server" not in first
+    assert first["disable"] == ["servicelb"] and first["tls-san"] == ["192.0.2.5"]
+    join = json.loads(nodes.server_config("dev-2", "tok", [], join="192.0.2.10"))
+    assert join["server"] == "https://192.0.2.10:6443" and "cluster-init" not in join
+    script = nodes.install_script("v1.37.2+k3s1")
+    assert "download/v1.37.2%2Bk3s1/$bin" in script and "sha256sum -c" in script
+    for bad in ("v1.30.1+k3s1", "1.37.2", "v1.37.2+k3s1; rm -rf /"):
+        with pytest.raises(ValueError):
+            nodes.check_version(bad)
+    assert "DNS=%s\\nDomains=~.\\n' '192.0.2.53 1.1.1.1'" in nodes.dns_script(
+        ["192.0.2.53", " 1.1.1.1"]
+    )
+    with pytest.raises(ValueError):
+        nodes.dns_script(["1.1.1.1; reboot"])
+    with pytest.raises(ValueError):
+        nodes.check_dns(["1.1.1.1"] * 4)
+    m = json.loads(nodes.csi_manifests([("remote", "ceph"), ("fs", "cephfs"), ("x", "zfs")]))
+    kinds = [(d["kind"], d["metadata"]["name"]) for d in m["items"]]
+    assert kinds == [
+        ("HelmChart", "lxd-csi-driver"),
+        ("StorageClass", "ceph"),
+        ("StorageClass", "cephfs"),
+    ]
+    assert m["items"][0]["spec"]["version"] == nodes.CSI_VERSION
+    assert m["items"][1]["parameters"] == {"storagePool": "remote"}
+    assert "is-default-class" in json.dumps(m["items"][1]) and "is-default" not in json.dumps(
+        m["items"][2]
+    )
+    k = nodes.kubeconfig("    server: https://127.0.0.1:6443\n", "192.0.2.9")
+    assert k == "    server: https://192.0.2.9:6443\n"
+    seen = nodes.ready_nodes(NODES_JSON)
+    assert seen["dev-1"] == {"ready": "yes", "version": "v1.37.2+k3s1", "roles": "control-plane"}
+
+
+# --- making and removing one ------------------------------------------------------------
+
+
+async def test_making_and_removing_a_cluster():
+    ops = FakeOps()
+    k, store = k3s_with(ops)
+    row = await k.create("web", spec(3, dns=["192.0.2.53"], api_address="192.0.2.200"), "admin")
+    assert row["state"] == "creating" and "token" not in row and row["token_set"]
+    await finish(k)
+    row = k.row("web")
+    assert row["state"] == "ready", row["error"]
+    assert row["note"] == ""
+    # three VMs on three members, the project's low-level key set (and noted)
+    assert [c[2] for c in ops.calls if c[0] == "vm"] == ["m1", "m2", "m3"]
+    assert ("key", "restricted.virtual-machines.lowlevel", "allow") in ops.calls and row[
+        "lowlevel_set"
+    ]
+    # the API's load balancer to all three
+    assert ops.lbs == [
+        (
+            "ovn1",
+            "192.0.2.200",
+            {"dev-1": "192.0.2.10", "dev-2": "192.0.2.11", "dev-3": "192.0.2.12"},
+            6443,
+        )
+    ]
+    # secrets only in pushed files (0600), never in a command
+    token = k.row("web", with_secrets=True)["token"]
+    cfg2, mode = ops.files[("dev-2", nodes.CONFIG_FILE)]
+    assert mode == "0600" and token in cfg2 and "https://192.0.2.10:6443" in cfg2
+    assert ops.files[("dev-1", nodes.CSI_TOKEN_FILE)] == ("SECRET-CSI-TOKEN", "0600")
+    assert not any(token in s or "SECRET-CSI-TOKEN" in s for s in ops.scripts)
+    assert sum("nameserver 192.0.2.53" in s for s in ops.scripts) == 3
+    # the kubeconfig points at the API's address
+    assert "server: https://192.0.2.200:6443" in k.kubeconfig("web")
+    st = await k.status("web")
+    assert [n["ready"] for n in st["nodes_live"]] == ["yes", "yes", "yes"]
+    assert st["nodes_live"][0]["location"] == "m1" and "kubeconfig" not in st
+
+    await k.delete("web", keep_volumes=True, user="admin")
+    await finish(k)
+    assert k.row("web") is None and ops.vms == {} and ops.lbs == [] and not ops.identity
+    assert ("delete-vm", "evil") not in ops.calls  # tagged, but not one it made
+    assert ops.volumes  # kept
+    assert ("key", "restricted.virtual-machines.lowlevel", None) in ops.calls
+    actions = [r["action"] for r in store.audit_entries()]
+    assert "k3s.create" in actions and "k3s.delete" in actions
+
+
+async def test_one_node_and_its_volumes_go():
+    ops = FakeOps(members=())  # a standalone LXD
+    ops.config["restricted.virtual-machines.lowlevel"] = "allow"  # already: left alone
+    k, _ = k3s_with(ops)
+    await k.create("web", spec(1), "admin")
+    await finish(k)
+    row = k.row("web")
+    assert row["state"] == "ready" and not row["lowlevel_set"]
+    assert ops.calls[0] == ("vm", "dev-1", None)
+    assert "server: https://192.0.2.10:6443" in k.kubeconfig("web")  # the node, no LB
+    await k.delete("web", keep_volumes=False, user="admin")
+    await finish(k)
+    # its own volumes only: the one kept from before stays (D102 review)
+    assert ops.volumes == [("remote", "csi-old")]
+    assert ops.config.get("restricted.virtual-machines.lowlevel") == "allow"
+
+
+@pytest.mark.parametrize(
+    ("ops", "kw", "says"),
+    [
+        (FakeOps(restricted=True), {}, "is restricted"),
+        (FakeOps(members=("m1", "m2")), {"n": 3}, "three cluster members"),
+        (FakeOps(), {"pool": "nope"}, "no storage pool"),
+        (FakeOps(), {"network": "nope"}, "no network"),
+        (FakeOps(), {"network": "lxdbr0", "api_address": "192.0.2.1"}, "needs an OVN network"),
+        (FakeOps(), {"api_address": "not-an-ip"}, "isn't an address"),
+        (FakeOps(), {"version": "v1.30.0+k3s1"}, "1.31 or newer"),
+        (FakeOps(), {"name": "Bad_Name"}, "lower-case"),
+        (FakeOps(), {"dns": ["8.8.8.8; reboot"]}, "does not appear"),
+        # an IPv6 scope ID carries any text past ipaddress (D102 review)
+        (FakeOps(), {"dns": ["fe80::1%';reboot;'"]}, "no scope IDs"),
+        (FakeOps(), {"api_address": "fe80::1%$(id)"}, "isn't an address"),
+    ],
+)
+async def test_refused_before_anything_is_made(ops, kw, says):
+    k, _ = k3s_with(ops)
+    n = kw.pop("n", 1)
+    s = spec(n)
+    for key, value in kw.items():
+        setattr(s, key, value)
+    with pytest.raises(Problem, match=says):
+        await k.create("web", s, "admin")
+    assert ops.vms == {} and k.row("web") is None
+
+
+async def test_one_per_project_and_failures_say_why():
+    ops = FakeOps()
+    ops.fail_install = True
+    k, _ = k3s_with(ops)
+    await k.create("web", spec(1), "admin")
+    with pytest.raises(Problem, match="has a cluster already"):
+        await k.create("web", spec(1), "admin")
+    await finish(k)
+    row = k.row("web")
+    assert row["state"] == "failed" and "Could not resolve host" in row["error"]
+    with pytest.raises(Problem, match="isn't ready"):
+        k.kubeconfig("web")
+    # deleting a failed one cleans up what was made
+    await k.delete("web", keep_volumes=False, user="admin")
+    await finish(k)
+    assert k.row("web") is None and ops.vms == {}
+    with pytest.raises(Problem, match="no cluster"):
+        await k.delete("web", keep_volumes=False, user="admin")
+
+
+async def test_slow_csi_and_nodes():
+    ops = FakeOps(csi_runs=False)
+    clock = iter(range(0, 100000, 1000))
+    k, _ = k3s_with(ops, deadlines={"csi": 1500})
+    k.clock = lambda: next(clock)
+    await k.create("web", spec(1), "admin")
+    await finish(k)
+    row = k.row("web")
+    assert row["state"] == "ready" and "isn't running yet" in row["note"]
+    # a node that never gets Ready
+    ops2 = FakeOps()
+
+    async def never(project, name, script, timeout=900):
+        return 0, json.dumps({"items": []}), "" if "get nodes" in script else (0, "", "")
+
+    ops2.exec = never
+    clock2 = iter(range(0, 100000, 1000))
+    k2, _ = k3s_with(ops2, deadlines={"ready": 1500})
+    k2.clock = lambda: next(clock2)
+    await k2.create("lab", spec(1), "admin")
+    await finish(k2, "lab")
+    assert "not Ready in time: dev-1" in k2.row("lab")["error"]
+
+
+async def test_a_restart_stops_jobs_in_flight():
+    ops = FakeOps()
+    k, store = k3s_with(ops)
+    gate = asyncio.Event()
+    real = ops.wait_agent
+
+    async def slow(project, name, timeout=600):
+        await gate.wait()
+        await real(project, name, timeout)
+
+    ops.wait_agent = slow
+    await k.create("web", spec(1), "admin")
+    await asyncio.sleep(0)
+    with pytest.raises(Problem, match="wait for it"):
+        await k.delete("web", keep_volumes=False, user="admin")
+    k.tasks["web"].cancel()
+    again = K3s(store, lambda: ops)  # the app starting again
+    assert "interrupted by a restart" in again.row("web")["error"]
+    assert again.row("web")["state"] == "failed"
+    assert again.ops() is ops and (await again.status("nope")) is None
+
+
+# --- the routes -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def svc(tmp_path):
+    settings = Settings(
+        server={"data_dir": str(tmp_path), "secure_cookies": False},
+        experimental={"features": ["k3s"]},
+    )
+    s = build_services(settings, store=fast_store(), clients=lxd_pair())
+    s.store.add_user("admin", "adminpw", "admin")
+    s.store.add_user("viewer", "viewerpw", "viewer")
+    return s
+
+
+@respx.mock
+async def test_routes(svc):
+    app = create_app(services=svc, static_dir=None)
+    ops = FakeOps()
+    k = svc.experimental["k3s"]
+    k.ops = lambda: ops
+    k.poll = 0
+    respx.get("https://update.k3s.io/v1-release/channels").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"name": "stable", "latest": "v1.37.2+k3s1"},
+                    {"name": "v1.30", "latest": "v1.30.9+k3s1"},  # too old for the CSI driver
+                    {"name": "bad", "latest": "nope"},
+                ]
+            },
+        )
+    )
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
+        v = (await c.get("/api/experimental/k3s/versions")).json()
+        assert v == {"default": "v1.37.2+k3s1", "channels": {"stable": "v1.37.2+k3s1"}}
+        o = (await c.get("/api/experimental/k3s/projects/web/options")).json()
+        assert o["networks"] == [
+            {"name": "ovn1", "type": "ovn"},
+            {"name": "lxdbr0", "type": "bridge"},
+        ]
+        assert o["members"] == 3 and not o["restricted"] and not o["has_cluster"]
+        assert o["presets"]["small"] == {"cpu": 2, "memory_gib": 4, "disk_gib": 20}
+        body = {"name": "dev", "nodes": 1, "pool": "remote", "network": "ovn1"}
+        r = await c.post(
+            "/api/experimental/k3s/projects/web/cluster",
+            json={**body, "preset": "custom"},
+            headers=h,
+        )
+        assert r.status_code == 400 and "custom size" in r.text
+        r = await c.post(
+            "/api/experimental/k3s/projects/web/cluster",
+            json={**body, "preset": "custom", "cpu": 3, "memory_gib": 6, "disk_gib": 30},
+            headers=h,
+        )
+        assert r.status_code == 200, r.text
+        await k.tasks["web"]
+        assert ops.vms["dev-1"]["body"]["config"]["limits.cpu"] == "3"
+        r = await c.post("/api/experimental/k3s/projects/web/cluster", json=body, headers=h)
+        assert r.status_code == 409 and "one per project" in r.text
+        r = await c.get("/api/experimental/k3s/projects/web/cluster/kubeconfig")
+        assert r.status_code == 200 and "192.0.2.10:6443" in r.text
+        assert (
+            r.headers["cache-control"] == "no-store"
+            and "attachment" in r.headers["content-disposition"]
+        )
+        assert [c["project"] for c in (await c.get("/api/experimental/k3s/clusters")).json()] == [
+            "web"
+        ]
+        got = (await c.get("/api/experimental/k3s/projects/web/cluster")).json()["cluster"]
+        assert got["state"] == "ready" and "kubeconfig" not in got and "token" not in got
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "viewer", "viewerpw")}
+        assert (await c.get("/api/experimental/k3s/projects/web/cluster")).status_code == 200
+        assert (
+            await c.get("/api/experimental/k3s/projects/web/cluster/kubeconfig")
+        ).status_code == 403
+        r = await c.delete("/api/experimental/k3s/projects/web/cluster", headers=h)
+        assert r.status_code == 403
+        # the form's options tell of cluster-wide pools and members: manage only
+        assert (await c.get("/api/experimental/k3s/projects/web/options")).status_code == 403
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
+        r = await c.delete(
+            "/api/experimental/k3s/projects/web/cluster?keep_volumes=true", headers=h
+        )
+        assert r.json() == {"status": "deleting"}
+        await k.tasks["web"]
+        assert (await c.get("/api/experimental/k3s/projects/web/cluster")).json() == {
+            "cluster": None
+        }
+        r = await c.delete("/api/experimental/k3s/projects/web/cluster", headers=h)
+        assert r.status_code == 409
+    actions = [e["action"] for e in svc.store.audit_entries()]
+    assert "k3s.kubeconfig" in actions
+
+
+# --- the review's fixes (D102) ----------------------------------------------------------
+
+
+def test_scripts_take_no_shell_from_values():
+    with pytest.raises(ValueError, match="scope IDs"):
+        nodes.check_ip("fe80::1%eth0")
+    assert nodes.check_ip(" 2001:db8::1 ") == "2001:db8::1"
+    script = nodes.dns_script(["192.0.2.53", "2001:db8::53"])
+    assert "printf '[Resolve]\\nDNS=%s\\nDomains=~.\\n' '192.0.2.53 2001:db8::53'" in script
+    assert f"> {nodes.RESOLV_FILE}" in script and "'nameserver 192.0.2.53" in script
+    # with its own DNS, the pods' CoreDNS gets those servers only
+    assert (
+        json.loads(nodes.server_config("a", "t", [], own_dns=True))["resolv-conf"]
+        == nodes.RESOLV_FILE
+    )
+    assert "resolv-conf" not in json.loads(nodes.server_config("a", "t", []))
+    assert "server: https://[2001:db8::1]:6443" in nodes.kubeconfig(
+        "server: https://127.0.0.1:6443", "2001:db8::1"
+    )
+    with pytest.raises(ValueError):
+        nodes.kubeconfig("server: x", "\\1")
+    install = nodes.install_script("v1.37.2+k3s1")
+    assert "aarch64) arch=arm64; bin=k3s-arm64" in install and "sha256sum-$arch.txt" in install
+    assert "install.sh" not in install and "ExecStart=/usr/local/bin/k3s server" in install
+    assert "trap 'rm -f " + nodes.CSI_TOKEN_FILE in nodes.CSI_SCRIPT
+
+
+async def test_shares_default_volumes_refused():
+    ops = FakeOps()
+    ops.config.pop("features.storage.volumes")
+    k, _ = k3s_with(ops)
+    with pytest.raises(Problem, match="features.storage.volumes is off"):
+        await k.create("web", spec(1), "admin")
+
+
+async def test_made_restricted_meanwhile():
+    ops = FakeOps()
+    k, _ = k3s_with(ops)
+    real = ops.project_config
+    calls = 0
+
+    async def flips(project):
+        nonlocal calls
+        calls += 1
+        out = await real(project)
+        return {**out, "restricted": "true"} if calls > 1 else out
+
+    ops.project_config = flips
+    await k.create("web", spec(1), "admin")
+    await finish(k)
+    row = k.row("web")
+    assert row["state"] == "failed" and "is restricted" in row["error"]
+    assert ops.vms == {} and not row["lowlevel_set"]
+
+
+async def test_a_failed_vm_waits_for_the_others():
+    ops = FakeOps()
+    done = []
+    real = ops.create_vm
+
+    async def create(project, body, target):
+        if body["name"] == "dev-1":
+            raise LXDError("no room on m1")
+        await asyncio.sleep(0.01)
+        await real(project, body, target)
+        done.append(body["name"])
+
+    ops.create_vm = create
+    k, _ = k3s_with(ops)
+    await k.create("web", spec(3), "admin")
+    await finish(k)
+    assert k.row("web")["error"] == "no room on m1"
+    assert sorted(done) == ["dev-2", "dev-3"]  # finished before it was marked failed
+    await k.delete("web", keep_volumes=True, user="admin")
+    await finish(k)
+    assert ops.vms == {}  # so delete found and removed them
+
+
+async def test_volumes_kept_when_the_cluster_cant_list_them():
+    ops = FakeOps()
+    k, store = k3s_with(ops)
+    await k.create("web", spec(1), "admin")
+    await finish(k)
+    real = ops.exec
+
+    async def no_pv(project, name, script, timeout=900):
+        if "get pv" in script:
+            return 1, "", "connection refused"
+        return await real(project, name, script, timeout)
+
+    ops.exec = no_pv
+    await k.delete("web", keep_volumes=False, user="admin")
+    await finish(k)
+    assert len(ops.volumes) == 3
+    assert "k3s.volumes-kept" in [e["action"] for e in store.audit_entries()]
+
+
+async def test_two_creates_at_once_and_odd_json():
+    ops = FakeOps()
+    k, _ = k3s_with(ops)
+
+    async def no_check(project, spec):  # the other passed its check first
+        return []
+
+    k.check = no_check
+    k._insert("web", spec(1), "admin", 0)
+    with pytest.raises(Problem, match="has a cluster already"):
+        await k.create("web", spec(1), "admin")
+
+    async def odd(project, name, script, timeout=900):
+        return 0, json.dumps({"items": 5}), ""
+
+    ops.exec = odd
+    assert await k._kube_nodes(ops, "web", "dev-1") == {}
+
+
+@respx.mock
+async def test_versions_offline(svc):
+    from mcui.experimental.k3s import api as k3s_api
+
+    k3s_api._channels.update(at=None, data={})
+    app = create_app(services=svc, static_dir=None)
+    route = respx.get("https://update.k3s.io/v1-release/channels").mock(
+        side_effect=httpx.ConnectError("offline")
+    )
+    async with client(app) as c:
+        await login(c, "viewer", "viewerpw")
+        for _ in range(3):
+            v = (await c.get("/api/experimental/k3s/versions")).json()
+            assert v == {
+                "default": nodes.DEFAULT_VERSION,
+                "channels": {"stable": nodes.DEFAULT_VERSION},
+            }
+    assert route.call_count == 1  # not again on every form load (D102 review)
+    k3s_api._channels.update(at=None, data={})

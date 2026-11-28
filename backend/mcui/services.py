@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 from dataclasses import dataclass, field
+from typing import Any
 
 import httpx
 
@@ -55,6 +56,8 @@ class Services:
     oidc_http: httpx.AsyncClient = field(
         default_factory=lambda: httpx.AsyncClient(timeout=15, follow_redirects=False)
     )
+    # experimental features' own state, by feature name (D101)
+    experimental: dict[str, Any] = field(default_factory=dict)
     _housekeeping: asyncio.Task[None] | None = None
     _alerting: asyncio.Task[None] | None = None
 

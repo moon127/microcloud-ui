@@ -199,6 +199,20 @@ async def test_unrestricted_project_turns_read_only(scoped):
 
 
 @respx.mock
+async def test_restricted_but_low_level_allowed_is_read_only(scoped):
+    """raw.qemu and the like reach the host, restricted or not (D81; D102 review)."""
+    for key in ("restricted.virtual-machines.lowlevel", "restricted.containers.lowlevel"):
+        respx.get(f"{EP1}/1.0/projects/web").mock(
+            return_value=lxd_ok({"config": {"restricted": "true", key: "allow"}})
+        )
+        async with client(scoped) as c:
+            h = {CSRF_HEADER: await login(c, "pat", "patpw")}
+            r = await c.put("/api/instances/web/c1/state", json={"action": "start"}, headers=h)
+            assert r.status_code == 403 and "low-level instance options" in r.text, key
+        scoped.state.restricted_cache.clear()
+
+
+@respx.mock
 async def test_is_restricted_passes_other_errors_on():
     import ssl
 

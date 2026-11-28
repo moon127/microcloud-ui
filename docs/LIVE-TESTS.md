@@ -230,6 +230,8 @@ real providers:
 | O4 | Keycloak or Authelia in a throwaway VM, generic provider, allowed domain | Signs in; an address outside the domain is refused |
 | O5 | Switch password sign-in off (with a provider set up), naming one local account | Others are refused a password; the break-glass account and the named one sign in |
 
+Kubernetes clusters with k3s (experimental, D102): its live tests are in [`docs/experimental/k3s.md`](experimental/k3s.md#live-tests). <!-- experimental: k3s -->
+
 ## Already verified live by the session (for reference)
 
 Sandbox `mcui-test` (D41): instance create (local and remote images), start/stop/

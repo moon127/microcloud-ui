@@ -1,4 +1,5 @@
 import type { ComponentType, LazyExoticComponent } from "react";
+import k3s from "./k3s"; // experimental: k3s
 
 /** An experimental feature's pages (D101). Each lives in its own folder,
  * src/experimental/<name>/, whose index exports one of these; nothing outside that folder
@@ -16,6 +17,7 @@ export interface ExperimentalFeature {
 // one line per feature, each marked so scripts/experimental.py can take it out
 export const FEATURES: ExperimentalFeature[] = [
   // example, // experimental: example
+  k3s, // experimental: k3s
 ];
 
 /** The listed features the server has switched on. */

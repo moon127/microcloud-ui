@@ -1,0 +1,306 @@
+import { useState } from "react";
+import { useParams } from "react-router";
+import { useActions } from "../../actions";
+import { useAccess } from "../../access";
+import Confirm from "../../Confirm";
+import { useApi } from "../../useApi";
+import {
+  createCluster,
+  deleteCluster,
+  fetchCluster,
+  fetchOptions,
+  fetchVersions,
+  kubeconfigUrl,
+  STATE,
+  type Cluster,
+  type NewCluster,
+  type Options,
+} from "./api";
+
+/** A project's k3s cluster, or the form to make one (D102). */
+export default function ClusterPage() {
+  const { project = "" } = useParams();
+  const { version } = useActions();
+  const access = useAccess();
+  const [tick, setTick] = useState(0);
+  const [moving, setMoving] = useState(true);
+  // quick while it's being made or deleted; else every half-minute (D102 review)
+  const cluster = useApi(
+    `k3s:cluster:${project}:${version}:${tick}`,
+    () =>
+      fetchCluster(project).then((r) => {
+        setMoving(r.cluster?.state === "creating" || r.cluster?.state === "deleting");
+        return r;
+      }),
+    moving ? 4000 : 30_000,
+  );
+  // the previous project's, while this one's loads (D102 review)
+  const stale = !!cluster.data?.cluster && cluster.data.cluster.project !== project;
+  const c = stale ? undefined : cluster.data?.cluster;
+  return (
+    <>
+      <h1>
+        Kubernetes in {project} <span className="experimental-badge">experimental</span>
+      </h1>
+      {cluster.error && <p role="alert">{cluster.error}</p>}
+      {cluster.data && !stale && !c && (access.can(project, "manage") ? (
+        <CreateForm project={project} onMade={() => setTick((t) => t + 1)} />
+      ) : (
+        <p>No cluster in {project}.</p>
+      ))}
+      {c && <ClusterView c={c} onDeleted={() => setTick((t) => t + 1)} />}
+    </>
+  );
+}
+
+function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
+  const access = useAccess();
+  const { run } = useActions();
+  const [deleting, setDeleting] = useState(false);
+  const [keep, setKeep] = useState(true);
+  const manage = access.can(c.project, "manage");
+  const busy = c.state === "creating" || c.state === "deleting";
+  return (
+    <section aria-label="Cluster">
+      <p>
+        <strong>{c.name}</strong>: {c.nodes === 3 ? "three nodes (high availability)" : "one node (development)"}, k3s{" "}
+        {c.version}, {c.cpu} CPU / {c.memory_gib} GiB / {c.disk_gib} GiB each, on {c.pool} and {c.network}.{" "}
+        <strong>{STATE[c.state]}</strong>
+        {busy && c.step && <>: {c.step}…</>}
+      </p>
+      {c.nodes === 1 && <p className="muted">One node: no high availability. If it's lost, so is the cluster (its volumes stay in Ceph).</p>}
+      {c.error && <p role="alert">{c.error}</p>}
+      {c.note && <p role="status">{c.note}</p>}
+      {c.state === "ready" && (
+        <p>
+          API: <code>https://{c.api_address || c.nodes_live?.[0]?.address || "?"}:6443</code>
+          {!c.api_address && <span className="muted"> (a node's address: reachable only from its network)</span>}
+          {manage && c.kubeconfig_set && (
+            <>
+              {" "}
+              <a className="button" href={kubeconfigUrl(c.project)} download>
+                Download kubeconfig
+              </a>
+            </>
+          )}
+        </p>
+      )}
+      {!!c.nodes_live?.length && (
+        <div className="scroll">
+          <table aria-label="Nodes">
+            <thead>
+              <tr>
+                <th>Node</th>
+                <th>VM</th>
+                <th>Member</th>
+                <th>Address</th>
+                <th>Kubernetes</th>
+                <th>Roles</th>
+              </tr>
+            </thead>
+            <tbody>
+              {c.nodes_live.map((n) => (
+                <tr key={n.name}>
+                  <td>{n.name}</td>
+                  <td>{n.status}</td>
+                  <td>{n.location ?? ""}</td>
+                  <td>{n.address}</td>
+                  <td>{n.ready === "yes" ? `Ready, ${n.version}` : n.ready === "no" ? "not Ready" : "—"}</td>
+                  <td>{n.roles}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {manage && !busy && (
+        <p>
+          <button type="button" className="danger" onClick={() => setDeleting(true)}>
+            Delete the cluster
+          </button>
+        </p>
+      )}
+      {deleting && (
+        <Confirm
+          title={`Delete cluster ${c.name}?`}
+          confirmLabel="Delete"
+          danger
+          onCancel={() => setDeleting(false)}
+          onConfirm={() => {
+            setDeleting(false);
+            void run(`Delete cluster ${c.name}`, () => deleteCluster(c.project, keep).then(onDeleted));
+          }}
+        >
+          <p>Its VMs{c.api_address ? ", the API's load balancer" : ""} and the CSI driver's identity go.</p>
+          <label>
+            <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep its volumes (LXD
+            custom volumes named csi-…, in {c.project})
+          </label>
+        </Confirm>
+      )}
+    </section>
+  );
+}
+
+/** For those who may make one: its options tell of cluster-wide pools (D102 review). */
+function CreateForm({ project, onMade }: { project: string; onMade: () => void }) {
+  const options = useApi(`k3s:options:${project}`, () => fetchOptions(project));
+  const versions = useApi("k3s:versions", fetchVersions);
+  if (options.error) return <p role="alert">{options.error}</p>;
+  if (!options.data || !versions.data) return <p role="status">Loading…</p>;
+  if (options.data.restricted)
+    return (
+      <p role="alert">
+        {project} is a restricted project. A cluster&apos;s volumes need an LXD fix first: until then, clusters go in
+        unrestricted projects only (see the k3s guide).
+      </p>
+    );
+  return <Form project={project} o={options.data} channels={versions.data.channels} dflt={versions.data.default} onMade={onMade} />;
+}
+
+function Form({
+  project,
+  o,
+  channels,
+  dflt,
+  onMade,
+}: {
+  project: string;
+  o: Options;
+  channels: Record<string, string>;
+  dflt: string;
+  onMade: () => void;
+}) {
+  const { run } = useActions();
+  const pools = o.pools.filter((p) => p.driver !== "cephfs");
+  const [f, setF] = useState<NewCluster>({
+    name: "dev",
+    nodes: 1,
+    preset: "small",
+    pool: pools[0]?.name ?? "",
+    network: (o.networks.find((n) => n.type === "ovn") ?? o.networks[0])?.name ?? "",
+    version: dflt,
+    dns: [],
+    api_address: "",
+  });
+  const [dns, setDns] = useState("");
+  const set = (patch: Partial<NewCluster>) => setF({ ...f, ...patch });
+  const ovn = o.networks.find((n) => n.name === f.network)?.type === "ovn";
+  const versions = [...new Set(Object.values(channels))].sort().reverse();
+  const tooFew = f.nodes === 3 && o.members > 0 && o.members < 3;
+  return (
+    <form
+      aria-label="Make a cluster"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const body = { ...f, dns: dns.split(/[\s,]+/).filter(Boolean), api_address: ovn ? f.api_address : "" };
+        void run(`Make cluster ${f.name}`, () => createCluster(project, body).then(onMade));
+      }}
+    >
+      <p className="muted">No cluster in {project} yet. Making one takes a few minutes; you can watch it here.</p>
+      <label className="field">
+        Name
+        <input
+          value={f.name}
+          required
+          onChange={(e) => set({ name: e.target.value })}
+          pattern="[a-z][a-z0-9\-]{0,22}[a-z0-9]"
+          title="2 to 24 lower-case letters, digits and -"
+        />
+      </label>
+      <fieldset>
+        <legend>Shape</legend>
+        <label>
+          <input type="radio" name="shape" checked={f.nodes === 1} onChange={() => set({ nodes: 1 })} /> Development: one node (no
+          high availability)
+        </label>
+        <label>
+          <input type="radio" name="shape" checked={f.nodes === 3} onChange={() => set({ nodes: 3 })} /> High availability: three
+          nodes, one per member
+        </label>
+        {tooFew && <p role="alert">Three nodes need three cluster members online; {o.members} are.</p>}
+      </fieldset>
+      <label className="field">
+        Node size
+        <select
+          value={f.preset}
+          onChange={(e) => {
+            const preset = e.target.value as NewCluster["preset"];
+            // custom starts from the smallest preset, not empty fields
+            const from = o.presets.small ?? { cpu: 2, memory_gib: 4, disk_gib: 20 };
+            set(preset === "custom" ? { preset, cpu: f.cpu ?? from.cpu, memory_gib: f.memory_gib ?? from.memory_gib, disk_gib: f.disk_gib ?? from.disk_gib } : { preset });
+          }}
+        >
+          {Object.entries(o.presets).map(([k, v]) => (
+            <option key={k} value={k}>
+              {k[0].toUpperCase() + k.slice(1)}: {v.cpu} CPU, {v.memory_gib} GiB, {v.disk_gib} GiB disk
+            </option>
+          ))}
+          <option value="custom">Custom</option>
+        </select>
+      </label>
+      {f.preset === "custom" && (
+        <p className="actions">
+          <label>
+            CPU <input type="number" min={2} max={64} className="narrow" value={f.cpu ?? ""} required onChange={(e) => set({ cpu: Number(e.target.value) })} />
+          </label>
+          <label>
+            Memory (GiB){" "}
+            <input type="number" min={3} max={512} className="narrow" value={f.memory_gib ?? ""} required onChange={(e) => set({ memory_gib: Number(e.target.value) })} />
+          </label>
+          <label>
+            Disk (GiB){" "}
+            <input type="number" min={20} max={4096} className="narrow" value={f.disk_gib ?? ""} required onChange={(e) => set({ disk_gib: Number(e.target.value) })} />
+          </label>
+        </p>
+      )}
+      <label className="field">
+        Root disks on
+        <select value={f.pool} onChange={(e) => set({ pool: e.target.value })}>
+          {pools.map((p) => (
+            <option key={p.name} value={p.name}>
+              {p.name} ({p.driver})
+            </option>
+          ))}
+        </select>
+      </label>
+      {pools.find((p) => p.name === f.pool)?.driver === "ceph" && (
+        <p className="muted">etcd on Ceph works, but it&apos;s sensitive to latency: a local pool is faster where there is one.</p>
+      )}
+      <label className="field">
+        Network
+        <select value={f.network} onChange={(e) => set({ network: e.target.value })}>
+          {o.networks.map((n) => (
+            <option key={n.name} value={n.name}>
+              {n.name} ({n.type})
+            </option>
+          ))}
+        </select>
+      </label>
+      {ovn && (
+        <label className="field">
+          The API&apos;s address (an OVN load balancer on the uplink; empty: none, the API on a node&apos;s address)
+          <input value={f.api_address} placeholder="e.g. 192.0.2.20" onChange={(e) => set({ api_address: e.target.value })} />
+        </label>
+      )}
+      <label className="field">
+        k3s version
+        <select value={f.version} onChange={(e) => set({ version: e.target.value })}>
+          {versions.map((v) => (
+            <option key={v} value={v}>
+              {v}
+              {v === dflt ? " (stable)" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        The nodes&apos; DNS servers (optional; empty: the network&apos;s own)
+        <input value={dns} placeholder="e.g. 1.1.1.1" onChange={(e) => setDns(e.target.value)} />
+      </label>
+      <button type="submit" className="primary" disabled={!f.pool || !f.network || tooFew}>
+        Make the cluster
+      </button>
+    </form>
+  );
+}

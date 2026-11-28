@@ -23,6 +23,8 @@ export const PAGES: {
   full?: boolean;
   /** taken as this demo user (default: the admin) */
   user?: string;
+  /** experimental features switched on for this shot only (D101) */
+  experimental?: string[];
   prepare?: (p: Page) => Promise<void>;
 }[] = [
   { file: "overview.png", path: "/?range=86400", wait: "Hosts", full: true },
@@ -226,6 +228,7 @@ export const PAGES: {
   // users and project access (D81)
   { file: "users.png", path: "/users", wait: "ops-oncall" },
   { file: "audit.png", path: "/audit", wait: "before-upgrade" },
+  { file: "k3s-cluster.png", path: "/kubernetes/lab", wait: "apps-3", experimental: ["k3s"] }, // experimental: k3s
   // what a project user sees: ops-oncall, operator in web and lab
   { file: "project-user.png", path: "/?range=86400", wait: "web-1", full: true, user: "ops-oncall" },
   { file: "project-user-instance.png", path: "/instances/web/web-1?range=86400", wait: "Console", user: "ops-oncall" },
@@ -238,6 +241,7 @@ async function main() {
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
   const missing = new Set<string>();
   let anonymous = false;
+  let experimental: string[] = [];
   try {
     const ctx = await browser.newContext({ viewport: { width: 1680, height: 1000 }, colorScheme: LIGHT ? "light" : "dark", timezoneId: "UTC", locale: "en-GB" });
     await ctx.addInitScript(`{ const t = ${NOW * 1000}; Date.now = () => t; }`);
@@ -245,7 +249,8 @@ async function main() {
       const req = route.request();
       if (anonymous && new URL(req.url()).pathname === "/api/auth/me")
         return route.fulfill({ status: 401, json: { detail: "not logged in" } });
-      const body = answer(req.method(), new URL(req.url()));
+      let body = answer(req.method(), new URL(req.url()));
+      if (new URL(req.url()).pathname === "/api/health") body = { ...(body as object), experimental };
       if (body === undefined) {
         missing.add(new URL(req.url()).pathname);
         return route.fulfill({ status: 404, json: { detail: "not in the demo" } });
@@ -256,6 +261,7 @@ async function main() {
     for (const page of PAGES.filter((p) => !ONLY || ONLY.includes(p.file.replace(/\.png$/, "")))) {
       signIn(page.user ?? "admin");
       anonymous = page.anonymous ?? false;
+      experimental = page.experimental ?? [];
       const tab = await ctx.newPage();
       await tab.goto(base.replace(/\/$/, "") + page.path, { waitUntil: "networkidle" });
       if (page.wait) await tab.getByText(page.wait).first().waitFor();

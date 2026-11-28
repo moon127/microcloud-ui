@@ -185,6 +185,7 @@ async def _restricted(request: HTTPConnection, lxd: LXDClient, project: str) -> 
 
 
 project_restricted = _restricted  # for websockets, which have no dependencies
+LOWLEVEL_KEYS = ("restricted.containers.lowlevel", "restricted.virtual-machines.lowlevel")
 
 
 async def _authorize(
@@ -203,6 +204,15 @@ async def _authorize(
         raise HTTPException(
             status_code=403,
             detail=f"project {project} is no longer restricted, so it's read-only for now",
+        )
+    # restricted, but with low-level options allowed: raw.qemu, raw.lxc and the like reach
+    # the host all the same (D81; found in the D102 review, where a k3s cluster sets one)
+    config = await _config(request, lxd, project)
+    if "allow" in (config.get(k) for k in LOWLEVEL_KEYS):
+        raise HTTPException(
+            status_code=403,
+            detail=f"project {project} allows low-level instance options, so it's read-only "
+            "for now",
         )
     path = request.url.path
     for prefix, feature, kind in FEATURE_BY_PREFIX:

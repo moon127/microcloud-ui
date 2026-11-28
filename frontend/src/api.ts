@@ -352,6 +352,14 @@ export async function api<T>(path: string, init: RequestInit = {}, fetchFn: type
     try {
       const body = (await res.json()) as { detail?: unknown };
       if (typeof body.detail === "string") detail = body.detail;
+      // a refused request's fields (FastAPI's 422): say which and why, not "HTTP 422"
+      else if (Array.isArray(body.detail) && body.detail.length && body.detail.every((d) => d && typeof d === "object" && "msg" in d))
+        detail = body.detail
+          .map((d: { loc?: unknown[]; msg?: string }) => {
+            const where = (d.loc ?? []).filter((l) => l !== "body").join(".");
+            return where ? `${where}: ${d.msg || "invalid"}` : d.msg || "invalid";
+          })
+          .join("; ");
     } catch {
       // not JSON: keep the status text
     }

@@ -173,6 +173,9 @@ def test_remove_takes_it_out_whole(tmp_path):
         (root / folder).mkdir(parents=True)
     (root / "backend/mcui/experimental/zzfixture/__init__.py").write_text("router = None\n")
     (root / "docs/experimental/zzfixture.md").write_text("# Zz\n")
+    (root / "docs/screenshots").mkdir()
+    (root / "docs/screenshots/zzfixture-page.png").write_bytes(b"png")
+    (root / "docs/screenshots/zzfixturex-page.png").write_bytes(b"png")
     (root / "backend/mcui/experimental/__init__.py").write_text(
         "_LISTED = [\n"
         '    Feature("zzfixture", "Fixture"),  # experimental: zzfixture\n'
@@ -195,6 +198,8 @@ def test_remove_takes_it_out_whole(tmp_path):
         and "docs/experimental/zzfixture.md" in changed
     )
     assert not (root / "frontend/src/experimental/zzfixture").exists()
+    assert not (root / "docs/screenshots/zzfixture-page.png").exists()
+    assert (root / "docs/screenshots/zzfixturex-page.png").exists()  # another feature's
     reg = (root / "backend/mcui/experimental/__init__.py").read_text()
     assert '"zzfixturex"' in reg and 'Feature("zzfixture"' not in reg
     assert '# withdrawn features go here\n    "zzfixture",' in reg
@@ -211,7 +216,7 @@ def test_remove_takes_it_out_whole(tmp_path):
 
 def test_script_commands(capsys):
     assert script.main(["list"]) == 0
-    assert capsys.readouterr().out.strip() == "(none)"
+    assert capsys.readouterr().out.split() == (list(experimental.FEATURES) or ["(none)"])
     # (not "remove" here: it would act on this checkout; test_remove_takes_it_out_whole
     # runs it on a copy)
     assert script.main(["what"]) == 2

@@ -1,0 +1,218 @@
+"""The LXD calls behind k3s clusters (D102), against a mocked LXD API."""
+
+import json
+import ssl
+
+import httpx
+import pytest
+import respx
+
+from mcui.experimental.k3s.ops import Ops, csi_identity
+from mcui.lxd.client import LXDClient, LXDError
+from tests.conftest import EP1, lxd_err, lxd_ok
+
+INST = f"{EP1}/1.0/instances/dev-1"
+
+
+def op(metadata=None, status="Success", err=""):
+    return {"id": "op1", "status": status, "err": err, "metadata": metadata}
+
+
+def async_resp():
+    return httpx.Response(202, json={"type": "async", "metadata": op(status="Running")})
+
+
+def wait_with(metadata=None, status="Success", err=""):
+    return respx.get(f"{EP1}/1.0/operations/op1/wait").mock(
+        return_value=lxd_ok(op(metadata, status, err))
+    )
+
+
+@pytest.fixture
+def ops():
+    return Ops(LXDClient([EP1], verify=ssl.create_default_context()))
+
+
+@respx.mock
+async def test_project_and_cluster(ops):
+    respx.get(f"{EP1}/1.0/projects/web").mock(
+        return_value=lxd_ok({"config": {"limits.cpu": "4"}, "description": "d"})
+    )
+    put = respx.put(f"{EP1}/1.0/projects/web").mock(return_value=lxd_ok(None))
+    assert await ops.project_config("web") == {"limits.cpu": "4"}
+    await ops.set_project_key("web", "x", "1")
+    assert json.loads(put.calls.last.request.content) == {
+        "config": {"limits.cpu": "4", "x": "1"},
+        "description": "d",
+    }
+    await ops.set_project_key("web", "limits.cpu", None)
+    assert json.loads(put.calls.last.request.content)["config"] == {}
+    respx.get(f"{EP1}/1.0/cluster/members").mock(
+        return_value=lxd_ok(
+            [{"server_name": "m1", "status": "Online"}, {"server_name": "m2", "status": "Offline"}]
+        )
+    )
+    assert await ops.members() == ["m1"]
+    respx.get(f"{EP1}/1.0/cluster/members").mock(return_value=lxd_err("not clustered", 400))
+    assert await ops.members() == []
+    respx.get(f"{EP1}/1.0/storage-pools").mock(
+        return_value=lxd_ok([{"name": "remote", "driver": "ceph"}])
+    )
+    assert await ops.pools() == [("remote", "ceph")]
+    respx.get(f"{EP1}/1.0/networks").mock(
+        return_value=lxd_ok(
+            [
+                {"name": "ovn1", "type": "ovn", "managed": True},
+                {"name": "eth0", "type": "physical", "managed": False},
+            ]
+        )
+    )
+    assert await ops.networks("web") == [("ovn1", "ovn")]
+
+
+@respx.mock
+async def test_vms(ops):
+    create = respx.post(f"{EP1}/1.0/instances").mock(return_value=async_resp())
+    wait_with()
+    await ops.create_vm("web", {"name": "dev-1"}, "m2")
+    assert create.calls.last.request.url.params["target"] == "m2"
+    await ops.create_vm("web", {"name": "dev-1"}, None)
+    assert "target" not in create.calls.last.request.url.params
+    respx.put(f"{INST}/state").mock(return_value=lxd_err("already stopped", 400))
+    gone = respx.delete(INST).mock(return_value=async_resp())
+    await ops.delete_vm("web", "dev-1")
+    assert gone.called
+    respx.get(f"{INST}/state").mock(
+        return_value=lxd_ok(
+            {
+                "network": {
+                    "lo": {
+                        "addresses": [{"family": "inet", "scope": "local", "address": "127.0.0.1"}]
+                    },
+                    "enp5s0": {
+                        "addresses": [
+                            {"family": "inet6", "scope": "global", "address": "2001:db8::5"},
+                            {"family": "inet", "scope": "global", "address": "192.0.2.5"},
+                        ]
+                    },
+                }
+            }
+        )
+    )
+    assert await ops.address("web", "dev-1") == "192.0.2.5"
+    respx.get(f"{INST}/state").mock(return_value=lxd_ok({"network": None}))
+    assert await ops.address("web", "dev-1") is None
+    respx.get(f"{EP1}/1.0/instances").mock(
+        return_value=lxd_ok(
+            [
+                {"name": "dev-1", "config": {"user.mcui.k3s": "dev"}},
+                {"name": "other", "config": {}},
+            ]
+        )
+    )
+    assert [i["name"] for i in await ops.nodes("web", "dev")] == ["dev-1"]
+
+
+@respx.mock
+async def test_exec_push_pull(ops):
+    respx.post(f"{INST}/exec").mock(return_value=async_resp())
+    out = "/1.0/instances/dev-1/logs/exec-output/o.stdout"
+    wait_with({"output": {"1": out}, "return": 3})
+    respx.get(f"{EP1}{out}").mock(return_value=httpx.Response(200, text="x" * 300_000))
+    deleted = respx.delete(f"{EP1}{out}").mock(return_value=lxd_ok(None))
+    rc, stdout, stderr = await ops.exec("web", "dev-1", "echo hi")
+    assert rc == 3 and len(stdout) == 256 * 1024 and stderr == "" and deleted.called
+    body = json.loads(respx.calls[0].request.content)
+    assert body["command"] == ["bash", "-c", "echo hi"] and body["environment"] == {}
+    pushed = respx.post(f"{INST}/files").mock(return_value=lxd_ok(None))
+    await ops.push("web", "dev-1", "/etc/x", "secret", "0600")
+    req = pushed.calls.last.request
+    assert req.content == b"secret" and req.headers["x-lxd-mode"] == "0600"
+    assert req.url.params["path"] == "/etc/x"
+    respx.post(f"{INST}/files").mock(return_value=lxd_err("no", 404))
+    with pytest.raises(LXDError, match="writing /etc/x"):
+        await ops.push("web", "dev-1", "/etc/x", "s", "0600")
+    respx.get(f"{INST}/files").mock(return_value=httpx.Response(200, text="kube"))
+    assert await ops.pull("web", "dev-1", "/k") == "kube"
+    respx.get(f"{INST}/files").mock(return_value=lxd_err("no", 404))
+    with pytest.raises(LXDError, match="reading /k"):
+        await ops.pull("web", "dev-1", "/k")
+
+
+@respx.mock
+async def test_wait_agent(ops, monkeypatch):
+    import mcui.experimental.k3s.ops as mod
+
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr(mod.asyncio, "sleep", no_sleep)
+    respx.post(f"{INST}/exec").mock(
+        side_effect=[lxd_err("VM agent isn't running", 400), async_resp()]
+    )
+    wait_with({"output": {}, "return": 0})
+    await ops.wait_agent("web", "dev-1")
+    respx.post(f"{INST}/exec").mock(return_value=lxd_err("VM agent isn't running", 400))
+    with pytest.raises(LXDError, match="didn't come up"):
+        await ops.wait_agent("web", "dev-1", timeout=0)
+
+
+@respx.mock
+async def test_csi_identity_volumes_and_lb(ops):
+    name = csi_identity("web")
+    assert name == "mcui-k3s-web"
+    respx.delete(f"{EP1}/1.0/auth/identities/bearer/{name}").mock(
+        return_value=lxd_err("not found", 404)
+    )
+    respx.delete(f"{EP1}/1.0/auth/groups/{name}").mock(return_value=lxd_err("not found", 404))
+    group = respx.post(f"{EP1}/1.0/auth/groups").mock(return_value=lxd_ok(None))
+    ident = respx.post(f"{EP1}/1.0/auth/identities/bearer").mock(return_value=lxd_ok(None))
+    respx.post(f"{EP1}/1.0/auth/identities/bearer/{name}/token").mock(
+        return_value=lxd_ok({"token": "T"})
+    )
+    assert await ops.csi_token("web") == "T"
+    g = json.loads(group.calls.last.request.content)
+    assert {p["entitlement"] for p in g["permissions"]} == {
+        "can_view",
+        "storage_volume_manager",
+        "can_edit_instances",
+    }
+    assert {p["url"] for p in g["permissions"]} == {"/1.0/projects/web"}
+    assert json.loads(ident.calls.last.request.content) == {
+        "type": "DevLXD token bearer",
+        "name": name,
+        "groups": [name],
+    }
+    respx.delete(f"{EP1}/1.0/auth/groups/{name}").mock(return_value=lxd_err("boom", 500))
+    with pytest.raises(LXDError):
+        await ops.delete_csi_identity("web")
+    respx.get(f"{EP1}/1.0/storage-pools").mock(
+        return_value=lxd_ok(
+            [{"name": "remote", "driver": "ceph"}, {"name": "local", "driver": "zfs"}]
+        )
+    )
+    respx.get(f"{EP1}/1.0/storage-pools/remote/volumes/custom").mock(
+        return_value=lxd_ok([{"name": "csi-1"}, {"name": "data"}])
+    )
+    assert await ops.csi_volumes("web") == [("remote", "csi-1")]
+    gone = respx.delete(f"{EP1}/1.0/storage-pools/remote/volumes/custom/csi-1").mock(
+        return_value=lxd_ok(None)
+    )
+    await ops.delete_volume("web", "remote", "csi-1")
+    assert gone.called
+    lb = respx.post(f"{EP1}/1.0/networks/ovn1/load-balancers").mock(return_value=lxd_ok(None))
+    await ops.create_lb("web", "ovn1", "192.0.2.200", {"dev-1": "192.0.2.10"}, 6443)
+    b = json.loads(lb.calls.last.request.content)
+    assert b["backends"] == [
+        {"name": "dev-1", "target_address": "192.0.2.10", "target_port": "6443"}
+    ]
+    assert b["ports"] == [{"protocol": "tcp", "listen_port": "6443", "target_backend": ["dev-1"]}]
+    respx.delete(f"{EP1}/1.0/networks/ovn1/load-balancers/192.0.2.200").mock(
+        return_value=lxd_err("not found", 404)
+    )
+    await ops.delete_lb("web", "ovn1", "192.0.2.200")
+    respx.delete(f"{EP1}/1.0/networks/ovn1/load-balancers/192.0.2.200").mock(
+        return_value=lxd_err("boom", 500)
+    )
+    with pytest.raises(LXDError):
+        await ops.delete_lb("web", "ovn1", "192.0.2.200")

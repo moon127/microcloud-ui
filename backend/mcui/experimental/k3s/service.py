@@ -1,0 +1,537 @@
+"""k3s clusters (D102): one per LXD project, made and removed in the background.
+
+Making one: the project's low-level key (LXD's volatile-key check, see the guide), the
+node VMs (spread over members), their DNS if asked, the API's load balancer, k3s on the
+first node then the others, the LXD CSI driver with a DevLXD identity for this project
+only, and the kubeconfig. Each step is shown as it runs; a failure stops there and says
+why, and the cluster can then be deleted (which cleans up whatever was made).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import secrets
+import sqlite3
+import time
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass, field
+from typing import Any
+
+from mcui import experimental
+from mcui.experimental.k3s import nodes
+from mcui.experimental.k3s.nodes import Size
+from mcui.experimental.k3s.ops import Ops
+from mcui.lxd.client import LXDError
+
+log = logging.getLogger(__name__)
+
+TABLES = [
+    """CREATE TABLE exp_k3s_clusters (
+        project TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        nodes INTEGER NOT NULL,
+        cpu INTEGER NOT NULL,
+        memory_gib INTEGER NOT NULL,
+        disk_gib INTEGER NOT NULL,
+        pool TEXT NOT NULL,
+        network TEXT NOT NULL,
+        version TEXT NOT NULL,
+        dns TEXT NOT NULL DEFAULT '',
+        api_address TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL,
+        step TEXT NOT NULL DEFAULT '',
+        error TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        token TEXT NOT NULL DEFAULT '',
+        kubeconfig TEXT NOT NULL DEFAULT '',
+        lowlevel_set INTEGER NOT NULL DEFAULT 0,
+        node_names TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    )"""
+]
+SECRET_COLUMNS = ("token", "kubeconfig")
+LOWLEVEL = "restricted.virtual-machines.lowlevel"
+RESTRICTED_REFUSAL = (
+    "project {project} is restricted. A k3s cluster's volumes need an LXD fix first: "
+    "LXD refuses the key a volume attach writes unless low-level options are allowed, "
+    "which in a restricted project would open a way to the host (see the k3s guide). "
+    "Use an unrestricted project for now."
+)
+API_PORT = 6443
+
+
+class Problem(Exception):
+    """Why a cluster can't be made (or a step failed): said to the user as it is."""
+
+
+@dataclass
+class Spec:
+    name: str
+    nodes: int
+    size: Size
+    pool: str
+    network: str
+    version: str
+    dns: list[str] = field(default_factory=list)
+    api_address: str = ""
+
+
+class K3s:
+    def __init__(
+        self,
+        store: Any,
+        ops: Callable[[], Ops | None],
+        clock: Callable[[], float] = time.time,
+        poll: float = 5.0,
+        deadlines: dict[str, float] | None = None,
+    ) -> None:
+        self.store = store
+        self.ops = ops
+        self.clock = clock
+        self.poll = poll
+        self.deadlines = {"ready": 900.0, "csi": 900.0, **(deadlines or {})}
+        self.tasks: dict[str, asyncio.Task[None]] = {}
+        self._status: dict[str, tuple[float, dict[str, Any]]] = {}
+        experimental.tables(self.db, "k3s", TABLES)
+        # a job a restart cut short can't be resumed: say so, so it can be deleted
+        self.db.execute(
+            "UPDATE exp_k3s_clusters SET state = 'failed', "
+            "error = 'interrupted by a restart: delete it and make it again' "
+            "WHERE state IN ('creating', 'deleting')"
+        )
+
+    @property
+    def db(self) -> Any:
+        return self.store.db
+
+    def _ops(self) -> Ops:
+        ops = self.ops()
+        if ops is None:
+            raise Problem("LXD is not configured")
+        return ops
+
+    # --- records ----------------------------------------------------------------------
+
+    def row(self, project: str, *, with_secrets: bool = False) -> dict[str, Any] | None:
+        cur = self.db.execute("SELECT * FROM exp_k3s_clusters WHERE project = ?", (project,))
+        r = cur.fetchone()
+        if r is None:
+            return None
+        out = dict(zip([c[0] for c in cur.description], r, strict=True))
+        out["dns"] = [d for d in out["dns"].split(",") if d]
+        out["node_names"] = [n for n in out["node_names"].split(",") if n]
+        if not with_secrets:
+            for c in SECRET_COLUMNS:
+                out[c + "_set"] = bool(out.pop(c))
+        return out
+
+    def rows(self) -> list[dict[str, Any]]:
+        cur = self.db.execute("SELECT project FROM exp_k3s_clusters ORDER BY project")
+        return [r for (p,) in cur.fetchall() if (r := self.row(p)) is not None]
+
+    def _set(self, project: str, **values: Any) -> None:
+        values["updated_at"] = self.clock()
+        cols = ", ".join(f"{k} = ?" for k in values)
+        self.db.execute(
+            f"UPDATE exp_k3s_clusters SET {cols} WHERE project = ?",  # noqa: S608 - our keys
+            (*values.values(), project),
+        )
+
+    # --- making one -------------------------------------------------------------------
+
+    async def check(self, project: str, spec: Spec) -> list[str]:
+        """Refuse what can't work, before anything is made; returns the members to use."""
+        ops = self._ops()
+        if not nodes.NAME.match(spec.name):
+            raise Problem("a name is 2 to 24 lower-case letters, digits and -")
+        if spec.nodes not in (1, 3):
+            raise Problem("a cluster has one node (development) or three (high availability)")
+        try:
+            nodes.check_version(spec.version)
+            nodes.check_dns(spec.dns)
+        except ValueError as e:
+            raise Problem(str(e)) from e
+        if self.row(project) is not None:
+            raise Problem(f"project {project} has a cluster already: one per project")
+        config = await ops.project_config(project)
+        if config.get("restricted") == "true":
+            raise Problem(RESTRICTED_REFUSAL.format(project=project))
+        if config.get("features.storage.volumes") != "true":
+            # else its volumes would be default's, shared with other projects (D102 review)
+            raise Problem(
+                f"project {project} shares the default project's storage volumes "
+                "(features.storage.volumes is off): a cluster needs its own"
+            )
+        pools = dict(await ops.pools())
+        if spec.pool not in pools:
+            raise Problem(f"no storage pool {spec.pool}")
+        nets = dict(await ops.networks(project))
+        if spec.network not in nets:
+            raise Problem(f"no network {spec.network} in project {project}")
+        if spec.api_address:
+            try:
+                spec.api_address = nodes.check_ip(spec.api_address)
+            except ValueError as e:
+                raise Problem(f"{spec.api_address} isn't an address") from e
+            if nets[spec.network] != "ovn":
+                raise Problem("the API's address needs an OVN network (a load balancer)")
+        members = await ops.members()
+        if spec.nodes == 3 and members and len(members) < 3:
+            raise Problem(
+                f"high availability needs three cluster members online; {len(members)} are"
+            )
+        return members
+
+    async def create(self, project: str, spec: Spec, user: str) -> dict[str, Any]:
+        members = await self.check(project, spec)
+        now = self.clock()
+        try:
+            self._insert(project, spec, user, now)
+        except sqlite3.IntegrityError as e:  # two at once: the other got there first
+            raise Problem(f"project {project} has a cluster already: one per project") from e
+        self.store.audit(
+            user,
+            "k3s.create",
+            project,
+            detail={"name": spec.name, "nodes": spec.nodes, "version": spec.version},
+        )
+        self._start(project, self._build(project, members), "create")
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        return row
+
+    def _insert(self, project: str, spec: Spec, user: str, now: float) -> None:
+        self.db.execute(
+            "INSERT INTO exp_k3s_clusters (project, name, nodes, cpu, memory_gib, disk_gib, "
+            "pool, network, version, dns, api_address, state, step, token, node_names, "
+            "created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                project,
+                spec.name,
+                spec.nodes,
+                spec.size.cpu,
+                spec.size.memory_gib,
+                spec.size.disk_gib,
+                spec.pool,
+                spec.network,
+                spec.version,
+                ",".join(spec.dns),
+                spec.api_address,
+                "creating",
+                "starting",
+                secrets.token_hex(32),
+                # the nodes it makes, by name: only these are its (a user.* tag can be set
+                # by anyone who edits the project, D102 review)
+                ",".join(nodes.node_name(spec.name, i + 1) for i in range(spec.nodes)),
+                user,
+                now,
+                now,
+            ),
+        )
+
+    def _start(self, project: str, job: Awaitable[None], what: str) -> None:
+        async def run() -> None:
+            try:
+                await job
+            except Exception as e:  # noqa: BLE001 - every failure is shown on the cluster
+                log.warning("k3s %s in %s failed: %s", what, project, e)
+                if self.row(project) is not None:
+                    self._set(project, state="failed", error=str(e)[:2000])
+
+        self.tasks[project] = asyncio.create_task(run())
+
+    async def _build(self, project: str, members: list[str]) -> None:
+        ops = self._ops()
+        row = self.row(project, with_secrets=True)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        size = nodes.Size(row["cpu"], row["memory_gib"], row["disk_gib"])
+        names = [nodes.node_name(row["name"], i + 1) for i in range(row["nodes"])]
+
+        def step(text: str) -> None:
+            self._set(project, step=text)
+
+        step("allowing the CSI driver's volume attach (LXD's volatile-key check)")
+        config = await ops.project_config(project)
+        if config.get("restricted") == "true":  # made restricted since the check
+            raise Problem(RESTRICTED_REFUSAL.format(project=project))
+        if config.get(LOWLEVEL) != "allow":
+            await ops.set_project_key(project, LOWLEVEL, "allow")
+            self._set(project, lowlevel_set=1)
+
+        step(f"making {len(names)} VM{'s' if len(names) > 1 else ''}")
+        targets: list[str | None] = [
+            members[i % len(members)] if members else None for i in range(len(names))
+        ]
+        if len(names) == 1:
+            targets = [None]  # LXD's own pick
+        await _all(
+            ops.create_vm(
+                project, nodes.vm(row["name"], i + 1, size, row["pool"], row["network"]), t
+            )
+            for i, t in enumerate(targets)
+        )
+
+        step("waiting for the VMs to boot")
+        await _all(ops.wait_agent(project, n) for n in names)
+        addrs: dict[str, str] = {}
+        for n in names:
+            a = await ops.address(project, n)
+            if not a:
+                raise Problem(f"{n} has no IPv4 address")
+            addrs[n] = a
+
+        if row["dns"]:
+            step("setting the nodes' DNS")
+            for n in names:
+                await self._run(ops, project, n, nodes.dns_script(row["dns"]), "setting DNS")
+
+        if row["api_address"]:
+            step(f"the API's load balancer on {row['api_address']}")
+            await ops.create_lb(project, row["network"], row["api_address"], addrs, API_PORT)
+
+        sans = [a for a in [row["api_address"], *addrs.values()] if a]
+        first = names[0]
+        for n in names:
+            step(f"installing k3s {row['version']} on {n}")
+            join = None if n == first else addrs[first]
+            await self._run(ops, project, n, "mkdir -p /etc/rancher/k3s", "preparing k3s")
+            await ops.push(
+                project,
+                n,
+                nodes.CONFIG_FILE,
+                nodes.server_config(n, row["token"], sans, join, own_dns=bool(row["dns"])),
+                "0600",
+            )
+            await self._run(
+                ops, project, n, nodes.install_script(row["version"]), "installing k3s", 1200
+            )
+            if n == first:
+                await self._wait_ready(ops, project, first, [first])
+
+        step("waiting for every node to be Ready")
+        await self._wait_ready(ops, project, first, names)
+
+        step("installing the LXD CSI driver (Ceph volumes)")
+        token = await ops.csi_token(project)
+        await ops.push(project, first, nodes.CSI_TOKEN_FILE, token, "0600")
+        del token
+        await ops.push(
+            project, first, "/root/.mcui-csi.json", nodes.csi_manifests(await ops.pools()), "0600"
+        )
+        await self._run(ops, project, first, nodes.CSI_SCRIPT, "installing the CSI driver")
+        note = ""
+        if not await self._wait_csi(ops, project, first):
+            note = (
+                "The CSI driver isn't running yet (its images may still be downloading): "
+                "volumes will work once it is."
+            )
+
+        step("fetching the kubeconfig")
+        raw = await ops.pull(project, first, "/etc/rancher/k3s/k3s.yaml")
+        server = row["api_address"] or addrs[first]
+        self._set(
+            project, kubeconfig=nodes.kubeconfig(raw, server), state="ready", step="", note=note
+        )
+
+    async def _run(
+        self, ops: Ops, project: str, node: str, script: str, what: str, timeout: float = 900
+    ) -> str:
+        rc, out, err = await ops.exec(project, node, script, timeout)
+        if rc != 0:
+            tail = (err or out).strip()[-600:]
+            raise Problem(f"{what} on {node} failed (exit {rc}): {tail}")
+        return out
+
+    async def _kube_nodes(
+        self, ops: Ops, project: str, node: str, timeout: float = 120
+    ) -> dict[str, dict[str, str]]:
+        rc, out, _ = await ops.exec(project, node, "k3s kubectl get nodes -o json", timeout)
+        if rc != 0:
+            return {}
+        try:
+            return nodes.ready_nodes(out)
+        except (ValueError, KeyError, AttributeError, TypeError):  # odd JSON: not Ready
+            return {}
+
+    async def _ours(self, ops: Ops, project: str, row: dict[str, Any]) -> list[dict[str, Any]]:
+        """The cluster's node VMs: the names it made, still tagged as its."""
+        return [i for i in await ops.nodes(project, row["name"]) if i["name"] in row["node_names"]]
+
+    async def _volumes(self, ops: Ops, project: str, row: dict[str, Any]) -> set[str] | None:
+        """The LXD volumes of the cluster's PersistentVolumes (the driver names a PV
+        pvc-<uuid>'s volume csi-<uuid without dashes>), or None if the cluster can't say."""
+        running = [
+            i["name"] for i in await self._ours(ops, project, row) if i.get("status") == "Running"
+        ]
+        if not running:
+            return None
+        rc, out, _ = await ops.exec(project, running[0], "k3s kubectl get pv -o json", 60)
+        if rc != 0:
+            return None
+        try:
+            items = json.loads(out).get("items", [])
+            return {
+                "csi-" + str(pv["metadata"]["name"]).removeprefix("pvc-").replace("-", "")
+                for pv in items
+                if (pv.get("spec", {}).get("csi") or {}).get("driver") == "lxd.csi.canonical.com"
+            }
+        except (ValueError, KeyError, AttributeError, TypeError):
+            return None
+
+    async def _wait_ready(self, ops: Ops, project: str, via: str, names: list[str]) -> None:
+        end = self.clock() + self.deadlines["ready"]
+        while True:
+            seen = await self._kube_nodes(ops, project, via)
+            if all(seen.get(n, {}).get("ready") == "yes" for n in names):
+                return
+            if self.clock() > end:
+                waiting = [n for n in names if seen.get(n, {}).get("ready") != "yes"]
+                raise Problem(f"not Ready in time: {', '.join(waiting)}")
+            await asyncio.sleep(self.poll)
+
+    async def _wait_csi(self, ops: Ops, project: str, via: str) -> bool:
+        end = self.clock() + self.deadlines["csi"]
+        while True:
+            rc, out, _ = await ops.exec(
+                project, via, "k3s kubectl -n lxd-csi get pods -o json", 120
+            )
+            if rc == 0:
+                try:
+                    pods = json.loads(out).get("items", [])
+                except ValueError:
+                    pods = []
+                if pods and all(p.get("status", {}).get("phase") == "Running" for p in pods):
+                    return True
+            if self.clock() > end:
+                return False
+            await asyncio.sleep(self.poll)
+
+    # --- removing one -----------------------------------------------------------------
+
+    async def delete(self, project: str, keep_volumes: bool, user: str) -> None:
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        if (
+            row["state"] in ("creating", "deleting")
+            and project in self.tasks
+            and not self.tasks[project].done()
+        ):
+            raise Problem(f"the cluster is {row['state']}: wait for it to finish")
+        self._set(project, state="deleting", step="starting", error="")
+        self.store.audit(
+            user, "k3s.delete", project, detail={"name": row["name"], "keep_volumes": keep_volumes}
+        )
+        self._start(project, self._remove(project, keep_volumes), "delete")
+
+    async def _remove(self, project: str, keep_volumes: bool) -> None:
+        ops = self._ops()
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+
+        def step(text: str) -> None:
+            self._set(project, step=text)
+
+        theirs: set[str] | None = set()
+        if not keep_volumes:
+            # only its own PersistentVolumes' volumes, asked before its nodes go: never
+            # every csi-* in the project, which may hold a kept one (D102 review)
+            step("listing the cluster's volumes")
+            theirs = await self._volumes(ops, project, row)
+        if row["api_address"]:
+            step("removing the API's load balancer")
+            await ops.delete_lb(project, row["network"], row["api_address"])
+        step("deleting the node VMs")
+        for inst in await self._ours(ops, project, row):
+            await ops.delete_vm(project, inst["name"])
+        step("removing the CSI driver's identity")
+        await ops.delete_csi_identity(project)
+        if theirs is None:
+            log.warning("k3s in %s: volumes kept, the cluster couldn't list them", project)
+            self.store.audit(None, "k3s.volumes-kept", project, detail={"why": "not listed"})
+        elif theirs:
+            step("deleting the cluster's volumes")
+            for pool, vol in await ops.csi_volumes(project):
+                if vol in theirs:
+                    await ops.delete_volume(project, pool, vol)
+        if row["lowlevel_set"]:
+            step("putting the project's low-level setting back")
+            await ops.set_project_key(project, LOWLEVEL, None)
+        self.db.execute("DELETE FROM exp_k3s_clusters WHERE project = ?", (project,))
+        self._status.pop(project, None)
+
+    # --- looking at one ---------------------------------------------------------------
+
+    async def status(self, project: str) -> dict[str, Any] | None:
+        row = self.row(project)
+        if row is None:
+            return None
+        hit = self._status.get(project)
+        if hit and self.clock() - hit[0] < 15:
+            live = hit[1]
+        else:
+            live = await self._live(project, row)
+            self._status[project] = (self.clock(), live)
+        return {**row, **live}
+
+    async def _live(self, project: str, row: dict[str, Any]) -> dict[str, Any]:
+        ops = self.ops()
+        if ops is None:
+            return {"nodes_live": []}
+        try:
+            insts = await self._ours(ops, project, row)
+        except LXDError as e:
+            return {"nodes_live": [], "live_error": str(e)}
+        kube: dict[str, dict[str, str]] = {}
+        running = [i["name"] for i in insts if i.get("status") == "Running"]
+        if running and row["state"] == "ready":
+            # short: a page waits on it (D102 review)
+            kube = await self._kube_nodes(ops, project, running[0], timeout=20)
+        out = []
+        for i in sorted(insts, key=lambda i: str(i["name"])):
+            k = kube.get(i["name"], {})
+            out.append(
+                {
+                    "name": i["name"],
+                    "status": i.get("status"),
+                    "location": i.get("location"),
+                    "address": _ipv4(i),
+                    "ready": k.get("ready", ""),
+                    "version": k.get("version", ""),
+                    "roles": k.get("roles", ""),
+                }
+            )
+        return {"nodes_live": out}
+
+    def kubeconfig(self, project: str) -> str:
+        row = self.row(project, with_secrets=True)
+        if row is None or not row["kubeconfig"]:
+            raise Problem("no kubeconfig yet: the cluster isn't ready")
+        return str(row["kubeconfig"])
+
+
+def _ipv4(inst: dict[str, Any]) -> str:
+    net = ((inst.get("state") or {}).get("network")) or {}
+    for name, data in net.items():
+        if name == "lo":
+            continue
+        for a in data.get("addresses") or []:
+            if a.get("family") == "inet" and a.get("scope") == "global":
+                return str(a["address"])
+    return ""
+
+
+async def _all(jobs: Iterable[Awaitable[None]]) -> None:
+    """Run ``jobs`` together and wait for every one, then raise the first failure: a
+    failed VM mustn't leave its siblings still being made unseen (D102 review)."""
+    results = await asyncio.gather(*jobs, return_exceptions=True)
+    for r in results:
+        if isinstance(r, BaseException):
+            raise r

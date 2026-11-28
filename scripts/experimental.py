@@ -82,7 +82,10 @@ def remove(name: str, root: Path = ROOT) -> list[str]:
         if (root / folder).is_dir():
             shutil.rmtree(root / folder)
             changed.append(folder + "/")
-    for doc in (root / "docs/experimental").glob(f"{name}.md"):
+    for doc in [
+        *(root / "docs/experimental").glob(f"{name}.md"),
+        *(root / "docs/screenshots").glob(f"{name}-*.png"),  # its screenshots
+    ]:
         doc.unlink()
         changed.append(str(doc.relative_to(root)))
     mark = marker(name)

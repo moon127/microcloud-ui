@@ -34,6 +34,7 @@ its code but none of its API.
 | Backend tests | `backend/tests/experimental/<name>/` |
 | Pages | `frontend/src/experimental/<name>/` (its `index.ts` exports an `ExperimentalFeature`; pages and their tests beside it) |
 | Guide | `docs/experimental/<name>.md` |
+| Screenshots | `docs/screenshots/<name>-*.png`, from the demo with `experimental: ["<name>"]` on the shot in `frontend/screenshots/shoot.ts` (the feature on for that shot only); its demo data in its own folder |
 | Its tables | `exp_<name>_*`, created by `experimental.tables(db, "<name>", steps)` in `setup` |
 
 `<name>` is lower-case letters and digits, with no `_`: it's the package name, the table
@@ -53,7 +54,9 @@ as single lines (a multi-line block can't be marked):
 - `# experimental: <name>` (Python, TOML, YAML, Makefile)
 - `// experimental: <name>` (TypeScript, JavaScript)
 - `{/* experimental: <name> */}` (inside JSX)
-- `<!-- experimental: <name> -->` (Markdown)
+- `<!-- experimental: <name> -->` (Markdown: at the **end** of the line, so a list item
+  stays one. Table rows can't carry a marker; keep a feature's tables, such as its live
+  tests, in its own guide, with one marked line pointing there)
 
 It looks in `backend/mcui`, `backend/tests`, `backend/pyproject.toml`, `frontend/src`,
 `frontend/screenshots`, `frontend/eslint.config.js`, `frontend/vite.config.ts`, `docs`,
