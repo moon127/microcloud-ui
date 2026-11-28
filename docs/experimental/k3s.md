@@ -80,10 +80,13 @@ OVN network), then removed with everything it made:
 - **Image pulls need patience:** pulls from `registry.k8s.io` failed and then succeeded
   on retry. The app waits for system pods with a generous deadline, and reports
   "still pulling images" rather than failing.
-- **The test network's DNS server stops answering for 20–30 seconds at a time** (1.1.1.1
-  answered throughout). That alone kept Docker Hub pulls failing, since each needs four
-  lookups. It's the owner's network, not k3s. A cluster could offer **extra DNS servers
-  for the nodes** as an option, but not by default.
+- **The test network's DNS:** from inside OVN, about three in four queries to the DNS
+  server the uplink names (the site's gateway) timed out, while a public resolver answered
+  every one. From a cluster member on the uplink VLAN, the same gateway answered every
+  query. So it's the path between OVN and the gateway's own DNS service: possibly the
+  return route to the OVN network, learned over BGP. The owner is looking into it; the
+  app's answer is the **node DNS servers** option (decision 8). That alone kept Docker Hub
+  pulls failing, since each needs four lookups.
 
 ## Part 1: clusters
 
@@ -321,6 +324,16 @@ pushes to edge with the feature switched off.
    few `legacy-infra` uplink addresses used for its load balancers, and the CSI driver's
    DevLXD identity and group created by us (deleted afterwards).
 6. **K1 and K2 first** (clusters, upgrades), then the apps UI.
+7. **Unrestricted projects only, for now** (after the spike): because of the LXD bug
+   below, volumes can attach only where `restricted.virtual-machines.lowlevel=allow`
+   costs nothing, which is a project that isn't restricted. The app refuses a cluster in
+   a restricted project and says why, until LXD is fixed. A project left unrestricted
+   lets its admins reach the host (privileged containers, `raw.*` options), so it should
+   be one whose admins you'd trust with that, as `docs/USERS.md` warns.
+8. **Node DNS servers:** an option when creating a cluster, empty by default (the
+   network's own DNS). Set, it replaces the nodes' DNS (systemd-resolved), which k3s's
+   image pulls and the pods' CoreDNS both follow. Wanted during development because of the
+   test network's DNS (below).
 
 ## Sources
 
