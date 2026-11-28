@@ -87,8 +87,8 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
   Telegram, ntfy, webhooks, SMTP (D95) and its OAuth2 (D96) done; testing is rolled up
   before the stable release (owner, 2026-11-28). **Phase 11** (11a break-glass account and
   two-factor with authenticator apps and security keys, D99; 11b OIDC sign-in, D98) is
-  built (owner's go-ahead 2026-11-28); real providers and keys are on LIVE-TESTS. 0.4.0 is
-  released. The rest of Phase 8
+  built (owner's go-ahead 2026-11-28); real providers and keys are on LIVE-TESTS. 0.5.0 is
+  released (Phase 11 and the instance's name, D100). The rest of Phase 8
   (metric-store evaluation, export, quota history) waits for the owner. Don't start it
   unprompted.
 

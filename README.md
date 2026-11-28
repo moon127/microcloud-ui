@@ -146,7 +146,7 @@ make hooks                             # optional: lint + tests run before every
 ```
 
 **After pulling changes that add dependencies** (for example `webauthn` and `cryptography`
-for security keys, 0.4.1), run `make install` again: it reinstalls the backend into
+for security keys, 0.5.0), run `make install` again: it reinstalls the backend into
 `.venv` from `backend/pyproject.toml` and the frontend from `package-lock.json`. Check with
 `.venv/bin/pip show webauthn cryptography`; a missing one shows as "No module named …"
 when `make serve` starts.

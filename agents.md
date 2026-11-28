@@ -342,6 +342,14 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   (one line, for phone previews), and a batch of only clearances shows ✅, not ⚠️; titles
   shrink with the room left and an overlong link is dropped, so escaping can't push a
   Telegram message past its limit (an old gap the review found; last resort: the headline).
+- **0.5.0 released 2026-11-28** (owner's call): Phase 11 (two-factor, security keys and
+  passkeys, the break-glass account, OIDC sign-in; D98, D99), the instance's name (D100),
+  Telegram's one-line headline and the bell following acknowledgements. A minor version,
+  not 0.4.1: new features, schema 2 to 5 (no going back to 0.4.x: back up first), new
+  dependencies, and alert text now led by `[name]`. Released with LIVE-TESTS T1 in part
+  (an authenticator app on the break-glass account) and N3 (Telegram) done; the rest of
+  T1–T7 (keys) and O1–O5 (real providers) the owner left for another day. `main` is
+  0.5.1.dev0.
 - **Phase 11 (owner's go-ahead 2026-11-28, all of it):** 11a step 1 built 2026-11-28
   (D99): the break-glass account, authenticator-app two-factor, recovery codes, the
   requirement setting, admin resets, the break-glass alert. Fixture and app tests (RFC

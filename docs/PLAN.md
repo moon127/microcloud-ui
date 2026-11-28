@@ -742,8 +742,8 @@ batching, critical reminders every 4 h, retries, log, Send test, failing-channel
 refresh token kept), and a generic token endpoint.
 
 **Phase 11: Signing in: a break-glass account, two-factor for local accounts, and OIDC
-(AU-4; proposed 2026-11-28, D98, D99, after 0.4.0).** *A plan to discuss; nothing built
-yet.* In two parts, each reviewed, documented and shot: **11a** the break-glass account
+(AU-4; D98, D99; owner's go-ahead 2026-11-28).** *Built and released in 0.5.0
+(2026-11-28); real providers and keys are on LIVE-TESTS.* In two parts, each reviewed, documented and shot: **11a** the break-glass account
 and two-factor sign-in for local accounts (it protects today's users and doesn't depend
 on OIDC), then **11b** OIDC.
 

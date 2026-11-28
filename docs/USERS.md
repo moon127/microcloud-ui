@@ -204,7 +204,7 @@ can't, for example, choose which member an instance runs on.
 - **Grants go with their project**: renaming a project moves its grants, deleting it
   removes them, so a later project with the old name starts with none.
 
-## Two-factor sign-in (0.4.1, D99)
+## Two-factor sign-in (0.5.0, D99)
 
 Local accounts can sign in with a code from an authenticator app as well as their
 password: Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Aegis, or
@@ -241,7 +241,7 @@ is confirmed), **New recovery codes** (the old ones stop working), **Turn two-fa
 one; it signs you out everywhere). **Copy them** needs the page on https (or localhost);
 otherwise write the codes down.
 
-**Security keys and passkeys** (0.4.1): a YubiKey or other FIDO2 key, Windows Hello,
+**Security keys and passkeys** (0.5.0): a YubiKey or other FIDO2 key, Windows Hello,
 Touch ID, or a passkey on your phone, instead of (or as well as) an authenticator app.
 On **Your account → Security keys and passkeys → Add a security key or passkey**, give it
 a name and touch the key (or unlock) when the browser asks. If it's your first second
@@ -278,7 +278,7 @@ it's required). Resetting someone's two-factor or setting their password asks fo
 admin's own password, and code if they have two-factor, first. On the host, `mcui user
 reset-2fa NAME` does the same, for when no admin can sign in.
 
-## Single sign-on with OpenID Connect (0.4.1, D98)
+## Single sign-on with OpenID Connect (0.5.0, D98)
 
 People can sign in with their organisation's account instead of a password here: Google
 Workspace, Microsoft Entra ID, or any OpenID Connect provider. This is signing in to the
@@ -361,7 +361,7 @@ lasts `session_hours`). Deleting someone on Users signs them out, but they can s
 again as a new, empty account while the provider lets them: block them at the provider
 (or by the rule here).
 
-## The break-glass account (0.4.1, D99)
+## The break-glass account (0.5.0, D99)
 
 The first cluster admin, the one made on the host with `mcui user add NAME --role admin`
 when the app is set up, is the **break-glass account**: the local admin for when other
