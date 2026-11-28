@@ -336,7 +336,8 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   agents: Cancel no longer closes recovery codes unseen, one step at a time, distinct
   Remove names, stale labels in the docs). **The instance's name (D100)** built the
   same day on the owner's go: Settings → General, in every message sent out, the header,
-  sign-in page, tab title and new authenticator entries.
+  sign-in page, tab title and new authenticator entries. Owner live the same day: a named
+  instance's break-glass alert arrived in Telegram with the name, as intended.
 - **Phase 11 (owner's go-ahead 2026-11-28, all of it):** 11a step 1 built 2026-11-28
   (D99): the break-glass account, authenticator-app two-factor, recovery codes, the
   requirement setting, admin resets, the break-glass alert. Fixture and app tests (RFC
