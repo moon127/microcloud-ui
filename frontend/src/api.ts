@@ -18,6 +18,8 @@ export interface User {
   /** the one local cluster admin that can't be removed or demoted in the app (D99) */
   break_glass?: boolean;
   two_factor?: boolean;
+  /** signs in through this OIDC provider (D98); null: a local account */
+  provider?: string | null;
 }
 
 // --- alerts (Phase 8a, D91) -----------------------------------------------------------
@@ -439,10 +441,57 @@ export interface SignInSettings {
   require_2fa: Require2fa;
   break_glass: string | null;
   without_2fa: string[];
+  /** with OIDC (D98): password sign-in off for all but break-glass and these */
+  password_signin?: "on" | "off";
+  password_users?: string[];
 }
 export const fetchSignInSettings = () => api<SignInSettings>("/api/settings/sign-in");
-export const updateSignInSettings = (require_2fa: Require2fa) =>
-  send<SignInSettings>("PUT", "/api/settings/sign-in", { require_2fa });
+export const updateSignInSettings = (
+  change: Require2fa | { require_2fa?: Require2fa; password_signin?: "on" | "off"; password_users?: string[] },
+) => send<SignInSettings>("PUT", "/api/settings/sign-in", typeof change === "string" ? { require_2fa: change } : change);
+
+// --- OIDC sign-in (D98) ------------------------------------------------------------------
+
+export type ProviderKind = "google" | "entra" | "generic";
+export const fetchSignInProviders = () => api<{ id: number; name: string; kind: ProviderKind }[]>("/api/auth/providers");
+export interface OidcProvider {
+  id: number;
+  name: string;
+  kind: ProviderKind;
+  enabled: boolean;
+  client_id: string;
+  issuer: string;
+  tenant: string;
+  domains: string[];
+  emails: string[];
+  anyone: boolean;
+  secret_set: boolean;
+  users: number;
+  /** its own callback address: <redirect_uri><slug> */
+  slug: string;
+}
+export interface OidcProviderIn {
+  name: string;
+  kind: ProviderKind;
+  client_id: string;
+  /** left out on an edit: keep the saved one */
+  client_secret?: string;
+  issuer?: string;
+  tenant?: string;
+  domains: string[];
+  emails: string[];
+  anyone: boolean;
+  enabled: boolean;
+  /** a new provider's callback address part (made in the form) */
+  slug?: string;
+}
+export const fetchOidcProviders = () =>
+  api<{ redirect_uri: string; warning?: string | null; providers: OidcProvider[] }>("/api/settings/sign-in/providers");
+export const saveOidcProvider = (id: number | null, body: OidcProviderIn) =>
+  id === null
+    ? send<OidcProvider>("POST", "/api/settings/sign-in/providers", body)
+    : send<OidcProvider>("PUT", `/api/settings/sign-in/providers/${id}`, body);
+export const deleteOidcProvider = (id: number) => send<void>("DELETE", `/api/settings/sign-in/providers/${id}`);
 
 export async function logout(): Promise<void> {
   await api<void>("/api/auth/logout", { method: "POST" });

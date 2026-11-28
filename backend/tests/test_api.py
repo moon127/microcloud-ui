@@ -51,6 +51,7 @@ async def test_login_me_logout(app, services):
             "host_devices": [],
             "break_glass": True,
             "two_factor": False,
+            "provider": None,
         }
         cookie = r.headers["set-cookie"]
         assert "HttpOnly" in cookie and "SameSite=strict" in cookie and "Secure" not in cookie
@@ -64,6 +65,7 @@ async def test_login_me_logout(app, services):
                 "host_devices": [],
                 "break_glass": True,
                 "two_factor": False,
+                "provider": None,
             },
             "csrf": csrf,
             "needs_2fa": False,
@@ -122,6 +124,7 @@ async def test_user_management(app, services):
             "host_devices": [],
             "break_glass": False,
             "two_factor": False,
+            "provider": None,
         }
         dup = await c.post("/api/users", json={"username": "carol", "password": "pw"}, headers=h)
         assert dup.status_code == 409
@@ -209,6 +212,7 @@ async def test_project_user_signs_in(app, services):
             "host_devices": [],
             "break_glass": False,
             "two_factor": False,
+            "provider": None,
         }
 
 

@@ -1,0 +1,28 @@
+# Dex, a real OpenID provider, for the sign-in test in CI (D98; ci.yml job oidc-dex).
+# Test users only: nothing here is a real credential.
+issuer: https://localhost:5556/dex
+storage:
+  type: memory
+web:
+  https: 0.0.0.0:5556
+  tlsCert: /certs/dex.crt
+  tlsKey: /certs/dex.key
+oauth2:
+  skipApprovalScreen: true
+enablePasswordDB: true
+staticPasswords:
+  # the password is "password" (bcrypt, Dex's own example)
+  - email: ann@example.org
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: ann
+    userID: 08a8684b-db88-4b73-90a9-3cd1661f5466
+  - email: eve@elsewhere.example
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: eve
+    userID: 7b3c2c9a-55a0-4d0e-9f53-8c6c55f52c11
+staticClients:
+  - id: mcui
+    name: microcloud-ui
+    secret: dex-test-secret
+    redirectURIs:
+      - http://test/api/auth/oidc/callback/dexci0001

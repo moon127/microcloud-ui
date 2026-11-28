@@ -153,3 +153,9 @@ ul.codes {
   max-width: 24rem;
   padding-left: 1.2rem;
 }
+
+/* single sign-on buttons above the password form (D98) */
+.providers {
+  display: grid;
+  gap: 0.5rem;
+}

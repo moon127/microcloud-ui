@@ -273,6 +273,89 @@ it's required). Resetting someone's two-factor or setting their password asks fo
 admin's own password, and code if they have two-factor, first. On the host, `mcui user
 reset-2fa NAME` does the same, for when no admin can sign in.
 
+## Single sign-on with OpenID Connect (0.4.1, D98)
+
+People can sign in with their organisation's account instead of a password here: Google
+Workspace, Microsoft Entra ID, or any OpenID Connect provider. This is signing in to the
+app only: the app still talks to LXD with its own certificate.
+
+![The sign-in page with two providers](screenshots/sign-in.png)
+
+**Setting it up (a cluster admin):** **Settings → Sign-in → Add a sign-in provider**. The
+form shows the provider's own **redirect URI** (`public_url`, then
+`/api/auth/oidc/callback/` and a code made for it): register that with the provider, then
+save. Each provider has its own, so a code meant for one can't be used at another. Set
+`[server] public_url` first: Google takes only https, a name rather than an IP address,
+under a real public domain (not `.lan`, `.local` or `.internal`; a private DNS name under
+your own domain is fine, as it's the browser that goes there); Entra takes https or
+`http://localhost`. Settings warns when the address won't do.
+
+![Adding a provider](screenshots/sign-in-provider.png)
+
+- **Google Workspace** (as SSO into other apps at work): in the Google Cloud console, a
+  project in your Workspace organisation → **Google Auth Platform → Audience: Internal**
+  (only your organisation's accounts get past Google; no review, no warning) →
+  **Clients → Create client → Web application**, with the redirect URI. In the app: kind
+  Google Workspace, the client ID and secret, and your **Workspace's primary domain**: the
+  app checks the hosted domain (`hd`) Google puts in each sign-in, which is the primary
+  domain even for people whose address is on an alias or secondary domain, so a personal
+  Gmail account is refused even if the audience were set wrongly. For a personal setup, list addresses
+  instead of domains (the audience then has to be External, with you as a test user).
+- **Microsoft Entra ID:** Entra admin center → **App registrations → New registration**,
+  single tenant, redirect URI (Web) as above → **Certificates & secrets → New client
+  secret**. In the app: kind Microsoft Entra ID, the **tenant** (directory ID, or its
+  domain; never `common` or `organizations`, which would let any Microsoft tenant in), the
+  client (application) ID and secret. Everyone in that tenant may sign in, its B2B guests
+  too; to narrow it, set **Assignment required** on the Enterprise application and assign
+  people or groups. Client secrets expire (at most 24 months): sign-ins then fail with
+  "didn't work", and the audit log says `invalid_client`.
+- **Others** (Okta, Auth0, Keycloak, Authentik, Authelia, Zitadel, Dex, JumpCloud, Ping,
+  OneLogin, AWS Cognito, GitLab and the like): a confidential client ("web" app) with the
+  redirect URI and the scopes `openid email profile`. In the app: kind "Another OpenID
+  Connect provider", its **issuer URL** (the one its
+  `/.well-known/openid-configuration` names), the client ID and secret, and who may sign
+  in: email domains or addresses (the provider must mark the address verified), or
+  **anyone the provider signs in**, when its own assignment of users to the app decides.
+  (Keycloak and some others mark addresses unverified unless set otherwise: such people
+  are refused under a domain or address rule, and the audit log says so.)
+
+**Signing in:** the sign-in page shows a button per provider. The browser goes to the
+provider and back; a new person gets an account named by their (verified) email address,
+or by the provider and a code when it gives none, with **no access**, until a cluster admin gives them a role or project grants on **Users** (shown
+"via" their provider). Their password and two-factor are the provider's; the app's
+two-factor requirement doesn't apply to them. A person is known by the provider's
+permanent ID for them, not by email address, so a changed or reused address doesn't
+move an account. If a sign-in comes back without a session, the page says why in plain
+words; the audit log has the detail.
+
+**Passwords:** local accounts stay, and a cluster admin can still add them. With a
+provider set up, **Settings → Sign-in → Switch password sign-in off** leaves only the
+break-glass account and the local accounts named there signing in with a password.
+
+**What's checked:** the authorization code flow with PKCE, `state` and `nonce`; the
+sign-in is tied to the browser that started it (a link to the provider sent to someone
+else doesn't finish in their browser); the ID token's signature against the provider's
+published keys, its issuer (Entra: your tenant's), audience, expiry and nonce. Tested in
+CI against a real provider (Dex) on every build; Google Workspace, Entra, Keycloak and
+Authelia are on the owner's checklist (LIVE-TESTS O1–O5); the others are standards-based
+and should work.
+
+**Changing a provider** (switching it off, editing its rules or issuer) signs its people
+out: they sign in again under the new settings. Pointing it at another issuer doesn't
+carry accounts over: a person is known by issuer and ID. **Removing** a provider signs its
+people out and keeps their accounts, but adding it back gives them new, empty ones: to
+stop sign-ins for a while, switch it off instead.
+
+**Cluster admins from a provider** can do everything except what asks for an admin's own
+password again (resetting someone's two-factor, setting a password): that needs a local
+cluster admin, or the host (`mcui user passwd`, `mcui user reset-2fa`).
+
+**Not yet:** mapping the provider's groups to roles (grants are set on Users), signing out
+at the provider, and ending someone's sessions when the provider drops them (a session
+lasts `session_hours`). Deleting someone on Users signs them out, but they can sign in
+again as a new, empty account while the provider lets them: block them at the provider
+(or by the rule here).
+
 ## The break-glass account (0.4.1, D99)
 
 The first cluster admin, the one made on the host with `mcui user add NAME --role admin`

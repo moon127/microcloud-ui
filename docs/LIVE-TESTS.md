@@ -218,6 +218,18 @@ tests; these need a real phone or key:
 | T7 | Remove the key (password); with two-factor required and it your only factor | Refused until another key or an app is added |
 | T5 | Sign in as the break-glass account | An alert "The break-glass account … signed in", sent to your channels; gone after an hour |
 
+**Single sign-on (D98).** Dex signs in through the app in CI on every build; these need
+real providers:
+
+| # | Steps | Expect |
+|---|---|---|
+| O1 | Google Workspace (or Cloud Identity Free): an Internal OAuth client, its primary domain in the app → Sign in with it | Signed in with no access; a cluster admin grants a role on Users; your personal Gmail is stopped by Google itself ("org_internal") |
+| O1b | The same with the audience External (you as a test user) and the domain in the app | Your personal Gmail gets past Google and is refused by the app ("isn't allowed here") |
+| O2 | A personal Google account listed by address (External audience, you as a test user) | Signs in |
+| O3 | Entra: a free tenant, an app registration, the tenant by domain → sign in | Signed in; an account from another tenant is stopped by Microsoft (AADSTS50020) unless invited as a guest |
+| O4 | Keycloak or Authelia in a throwaway VM, generic provider, allowed domain | Signs in; an address outside the domain is refused |
+| O5 | Switch password sign-in off (with a provider set up), naming one local account | Others are refused a password; the break-glass account and the named one sign in |
+
 ## Already verified live by the session (for reference)
 
 Sandbox `mcui-test` (D41): instance create (local and remote images), start/stop/

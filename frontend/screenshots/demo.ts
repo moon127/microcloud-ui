@@ -511,7 +511,7 @@ export const REGISTRIES: ImageRegistry[] = [
 export const USERS: User[] = [
   { username: "admin", role: "admin", grants: {}, break_glass: true, two_factor: true },
   { username: "auditor", role: "viewer", grants: {}, two_factor: true },
-  { username: "dana", role: "project", grants: { web: "admin" } },
+  { username: "dana", role: "project", grants: { web: "admin" }, provider: "Example Ltd (Google)" },
   { username: "ops-oncall", role: "project", grants: { web: "operator", lab: "operator" } },
   { username: "student", role: "project", grants: { lab: "viewer" } },
 ];
@@ -1029,7 +1029,25 @@ export function answer(method: string, url: URL): unknown {
             ],
           }
         : { enabled: false, recovery_left: 0, required: true, totp: false, keys: [] },
-    "/api/settings/sign-in": { require_2fa: "admins", break_glass: "admin", without_2fa: ["dana", "ops-oncall", "student"] },
+    "/api/settings/sign-in": {
+      require_2fa: "admins",
+      break_glass: "admin",
+      without_2fa: ["auditor"],
+      password_signin: "off",
+      password_users: ["auditor"],
+    },
+    // single sign-on (D98): a Workspace and an Entra tenant
+    "/api/auth/providers": [
+      { id: 1, name: "Example Ltd (Google)", kind: "google" },
+      { id: 2, name: "Example Ltd (Microsoft)", kind: "entra" },
+    ],
+    "/api/settings/sign-in/providers": {
+      redirect_uri: "https://mcui.example.org/api/auth/oidc/callback",
+      providers: [
+        { id: 1, name: "Example Ltd (Google)", kind: "google", enabled: true, client_id: "1234-demo.apps.googleusercontent.com", issuer: "", tenant: "", domains: ["example.org"], emails: [], anyone: false, secret_set: true, users: 3 },
+        { id: 2, name: "Example Ltd (Microsoft)", kind: "entra", enabled: true, client_id: "00000000-0000-0000-0000-000000000000", issuer: "", tenant: "example.org", domains: [], emails: [], anyone: false, secret_set: true, users: 2 },
+      ],
+    },
     "/api/health": { status: "ok", version: "0.1.5", lxd_configured: true },
     "/api/server": SERVER,
     "/api/metrics/live":

@@ -21,6 +21,10 @@ PUBLIC = {
     ("POST", "/api/auth/login"),
     ("POST", "/api/auth/login/second"),  # a ticket from the right password (D99)
     ("POST", "/api/auth/login/key"),
+    # OIDC sign-in (D98): the buttons, and the flow's two ends (bound to the browser)
+    ("GET", "/api/auth/providers"),
+    ("GET", "/api/auth/oidc/{provider_id}/start"),
+    ("GET", "/api/auth/oidc/callback/{slug}"),
     ("GET", "/api/health"),
 }
 # only "signed in": about the user themselves, or what every page and the create wizard

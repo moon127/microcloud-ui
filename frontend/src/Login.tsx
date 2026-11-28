@@ -1,8 +1,56 @@
-import { useState, type FormEvent } from "react";
-import { login, loginKeyOptions, loginSecond, type Me, type SecondStep } from "./api";
+import { useEffect, useState, type FormEvent } from "react";
+import { fetchSignInProviders, login, loginKeyOptions, loginSecond, type Me, type SecondStep } from "./api";
 import { getKey, keyError, keysSupported, keysUnsupportedReason } from "./webauthn";
 
+// why an OIDC sign-in came back without a session (D98): plain words, not the provider's
+const OIDC_REASONS: Record<string, string> = {
+  busy: "Too many sign-ins are under way: wait a few minutes.",
+  expired: "The sign-in took too long, or was started in another browser: try again.",
+  refused: "The provider said no, or this account isn't allowed here.",
+  failed: "That sign-in didn't work: try again, or ask a cluster admin.",
+};
+
+/** Sign-in buttons for the providers a cluster admin set up (D98). */
+function Providers() {
+  const [providers, setProviders] = useState<{ id: number; name: string }[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetchSignInProviders().then(
+      (p) => live && setProviders(p),
+      () => undefined, // none, or the server is away: the password form still works
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!providers.length) return null;
+  return (
+    <div className="providers">
+      {providers.map((p) => (
+        <button key={p.id} type="button" className="primary" onClick={() => window.location.assign(`/api/auth/oidc/${p.id}/start`)}>
+          Sign in with {p.name}
+        </button>
+      ))}
+      <p className="muted">or with a username and password:</p>
+    </div>
+  );
+}
+
+/** The reason an OIDC sign-in came back, read once and taken out of the address (so it
+ * isn't shown again after a later sign-out, D98 review). */
+function takeReason(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  const why = params.get("sign_in");
+  if (why) {
+    params.delete("sign_in");
+    const rest = params.toString();
+    window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+  }
+  return why;
+}
+
 export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
+  const [why] = useState(takeReason);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [ticket, setTicket] = useState<string | null>(null);
@@ -107,6 +155,8 @@ export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   return (
     <form className="login" onSubmit={submit} aria-label="Sign in">
       <h1>microcloud-ui</h1>
+      {why && OIDC_REASONS[why] && <p role="alert">{OIDC_REASONS[why]}</p>}
+      <Providers />
       <label>
         Username
         <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />

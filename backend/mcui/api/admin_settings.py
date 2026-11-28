@@ -121,7 +121,10 @@ async def rebuild_browser(session: AdminDep, services: ServicesDep) -> dict[str,
 
 
 class SignInChange(BaseModel):
-    require_2fa: Literal["off", "admins", "all"]
+    require_2fa: Literal["off", "admins", "all"] | None = None
+    # with OIDC (D98): password sign-in off for all but the break-glass account and these
+    password_signin: Literal["on", "off"] | None = None
+    password_users: list[str] | None = Field(default=None, max_length=200)
 
 
 def _sign_in_view(services: Services) -> dict[str, Any]:
@@ -129,10 +132,14 @@ def _sign_in_view(services: Services) -> dict[str, Any]:
 
     store = services.store
     users = store.list_users()
+    from mcui.api.auth import LOCAL_USERS_KEY, SIGNIN_MODE_KEY
+
     return {
         "require_2fa": store.get_setting(REQUIRE_KEY) or "off",
         "break_glass": store.break_glass(),
-        "without_2fa": sorted(u.username for u in users if not u.two_factor),
+        "without_2fa": sorted(u.username for u in users if not u.two_factor and not u.provider),
+        "password_signin": store.get_setting(SIGNIN_MODE_KEY) or "on",
+        "password_users": store.get_setting(LOCAL_USERS_KEY) or [],
     }
 
 
@@ -147,12 +154,27 @@ async def change_sign_in(
 ) -> dict[str, Any]:
     """Who must sign in with two-factor: nobody, cluster admins, or every local account.
     Someone required to who hasn't set it up is asked to at their next sign-in."""
-    from mcui.api.auth import REQUIRE_KEY
+    from mcui.api.auth import LOCAL_USERS_KEY, REQUIRE_KEY, SIGNIN_MODE_KEY
 
-    services.store.set_setting(REQUIRE_KEY, None if body.require_2fa == "off" else body.require_2fa)
-    # sessions open now follow it too: the admin's own carries on until it signs in again
-    services.store.apply_requirement(body.require_2fa, keep=session.token)
-    services.store.audit(
-        session.user.username, "settings.sign-in", None, detail={"require_2fa": body.require_2fa}
-    )
+    store = services.store
+    detail: dict[str, Any] = {}
+    if body.require_2fa is not None:
+        store.set_setting(REQUIRE_KEY, None if body.require_2fa == "off" else body.require_2fa)
+        # sessions open now follow it too: the admin's own carries on until it signs in again
+        store.apply_requirement(body.require_2fa, keep=session.token)
+        detail["require_2fa"] = body.require_2fa
+    if body.password_users is not None:
+        local = {u.username for u in store.list_users() if not u.provider}
+        unknown = sorted(set(body.password_users) - local)
+        if unknown:
+            raise HTTPException(400, f"not local accounts: {', '.join(unknown)}")
+        store.set_setting(LOCAL_USERS_KEY, sorted(set(body.password_users)) or None)
+        detail["password_users"] = sorted(set(body.password_users))
+    mode = body.password_signin
+    if mode is not None:
+        if mode == "off" and not store.oidc_providers():
+            raise HTTPException(409, "set up a sign-in provider first: nobody else could sign in")
+        store.set_setting(SIGNIN_MODE_KEY, "off" if mode == "off" else None)
+        detail["password_signin"] = mode
+    store.audit(session.user.username, "settings.sign-in", None, detail=detail)
     return _sign_in_view(services)

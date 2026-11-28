@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import sqlite3
 import time
@@ -79,6 +80,34 @@ CREATE TABLE IF NOT EXISTS webauthn_keys (
     last_used_at REAL,
     rp_id TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS oidc_providers (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    config TEXT NOT NULL,
+    client_secret TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS identities (
+    provider_id INTEGER NOT NULL REFERENCES oidc_providers(id) ON DELETE CASCADE,
+    issuer TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (provider_id, issuer, subject)
+);
+CREATE TABLE IF NOT EXISTS oidc_pending (
+    state_hash TEXT PRIMARY KEY,
+    provider_id INTEGER NOT NULL,
+    nonce TEXT NOT NULL,
+    verifier TEXT NOT NULL,
+    binding_hash TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    address TEXT NOT NULL DEFAULT '',
+    expires_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS webauthn_challenges (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     purpose TEXT NOT NULL,
@@ -102,7 +131,7 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT NOT NULL
 );
 """
-SCHEMA_VERSION = 4  # 4: security keys (D99 step 2), new tables only
+SCHEMA_VERSION = 5  # 4: security keys (D99 step 2); 5: OIDC (D98); new tables only
 
 # 0 -> 1 (D81): the users.role CHECK gains 'project'. SQLite can't alter a CHECK, so the
 # table is rebuilt; sessions reference it, so foreign keys are off meanwhile.
@@ -143,7 +172,11 @@ HAS_2FA = (
     "(EXISTS (SELECT 1 FROM two_factor t WHERE t.user_id = :uid AND t.totp_secret IS NOT NULL) "
     "OR EXISTS (SELECT 1 FROM webauthn_keys k WHERE k.user_id = :uid))"
 )
+PENDING_PER_ADDRESS, PENDING_TOTAL = 20, 2000  # OIDC sign-ins under way (D98)
+FROM_PROVIDER = "EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id)"
 CHALLENGE_SECONDS = 300
+# no argon2 hash matches this: a user from a provider has no password (D98)
+OIDC_PASSWORD = "!oidc"  # noqa: S105 - a marker, not a password
 TICKET_SECONDS = 300  # to give the second factor after the password
 TICKET_ATTEMPTS = 5
 
@@ -164,6 +197,8 @@ class User:
     # the one local cluster admin that can't be removed or demoted in the app (D99)
     break_glass: bool = False
     two_factor: bool = False
+    # signs in through this OIDC provider (D98); None: a local account
+    provider: str | None = None
 
     @property
     def is_admin(self) -> bool:
@@ -284,6 +319,13 @@ class Store:
             raise AuthError(f"no such user {username!r}")
         if not user.is_admin:
             raise AuthError("the break-glass account must be a cluster admin")
+        row = self.db.execute("SELECT password_hash FROM users WHERE id = ?", (user.id,)).fetchone()
+        if user.provider or row["password_hash"] == OIDC_PASSWORD:
+            # one from a provider (or left without one) has no password to break glass with
+            raise AuthError(
+                "the break-glass account must be a local account with a password "
+                "(set one with mcui user passwd first)"
+            )
         self.db.execute("BEGIN")
         self.db.execute("UPDATE users SET break_glass = 0")
         self.db.execute("UPDATE users SET break_glass = 1 WHERE id = ?", (user.id,))
@@ -298,7 +340,21 @@ class Store:
         host = frozenset(g["project"] for g in rows if g["host_devices"])
         two = self.db.execute(f"SELECT {HAS_2FA}", {"uid": row["id"]}).fetchone()[0]
         glass = bool(row["break_glass"])
-        return User(row["id"], row["username"], row["role"], grants, host, glass, bool(two))
+        via = self.db.execute(
+            "SELECT p.name FROM identities i JOIN oidc_providers p ON p.id = i.provider_id "
+            "WHERE i.user_id = ? LIMIT 1",
+            (row["id"],),
+        ).fetchone()
+        return User(
+            row["id"],
+            row["username"],
+            row["role"],
+            grants,
+            host,
+            glass,
+            bool(two),
+            str(via[0]) if via else None,
+        )
 
     def get_user(self, username: str) -> User | None:
         row = self.db.execute(
@@ -317,6 +373,10 @@ class Store:
         session and half-finished sign-in of the user ends."""
         if not password:
             raise AuthError("password is required")
+        found = self.get_user(username)
+        if found is not None and found.provider:
+            # a password would let them past the provider, and its rules (D98 review)
+            raise AuthError(f"{username} signs in through {found.provider}: no password here")
         cur = self.db.execute(
             "UPDATE users SET password_hash = ? WHERE username = ?",
             (hashed or self.hasher.hash(password), username),
@@ -410,7 +470,9 @@ class Store:
             "SELECT id, username, role, break_glass, password_hash FROM users WHERE username = ?",
             (username,),
         ).fetchone()
-        return row, (row["password_hash"] if row else self._dummy_hash)
+        # no hash to check (a provider's user): the dummy's work, so the time doesn't tell
+        stored = row["password_hash"] if row else ""
+        return row, (stored if stored.startswith("$argon2") else self._dummy_hash)
 
     def verify(self, stored: str, password: str) -> bool:
         """The argon2 check alone: no database, so it may run in another thread."""
@@ -453,7 +515,8 @@ class Store:
             "all": "1",
             "admins": "u.role = 'admin'",
         }.get(mode, "0")
-        without = "NOT " + HAS_2FA.replace(":uid", "u.id")
+        # a provider's users: two-factor is the provider's (D98)
+        without = f"NOT {HAS_2FA.replace(':uid', 'u.id')} AND NOT {FROM_PROVIDER}"
         self.db.execute(
             f"UPDATE sessions SET needs_2fa = CASE WHEN user_id IN (SELECT u.id FROM users u "  # noqa: S608 - fixed SQL
             f"WHERE ({required}) AND {without}) THEN 1 ELSE 0 END WHERE token_hash != ?",
@@ -674,6 +737,153 @@ class Store:
         if row is None or row["expires_at"] <= self.clock():
             return None
         return bytes(row["challenge"])
+
+    # --- OIDC (D98) --------------------------------------------------------------
+
+    def oidc_providers(self) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            "SELECT id, name, kind, config, client_secret, enabled, created_at "
+            "FROM oidc_providers ORDER BY id"
+        ).fetchall()
+        return [
+            {**dict(r), "config": json.loads(r["config"]), "enabled": bool(r["enabled"])}
+            for r in rows
+        ]
+
+    def oidc_provider(self, provider_id: int) -> dict[str, Any] | None:
+        return next((p for p in self.oidc_providers() if p["id"] == provider_id), None)
+
+    def save_oidc_provider(
+        self,
+        provider_id: int | None,
+        name: str,
+        kind: str,
+        config: dict[str, Any],
+        client_secret: str,
+        enabled: bool,
+    ) -> int:
+        if provider_id is None:
+            cur = self.db.execute(
+                "INSERT INTO oidc_providers (name, kind, config, client_secret, enabled, "
+                "created_at) VALUES (?,?,?,?,?,?)",
+                (name, kind, json.dumps(config), client_secret, int(enabled), self.clock()),
+            )
+            return cast(int, cur.lastrowid)
+        self.db.execute(
+            "UPDATE oidc_providers SET name = ?, config = ?, client_secret = ?, enabled = ? "
+            "WHERE id = ?",
+            (name, json.dumps(config), client_secret, int(enabled), provider_id),
+        )
+        return provider_id
+
+    def delete_oidc_provider(self, provider_id: int) -> None:
+        """The provider goes, its people signed out; so do its links to them (who then can't
+        sign in: a cluster admin removes them, or gives them a password)."""
+        self.end_provider_sessions(provider_id)
+        self.db.execute("DELETE FROM oidc_providers WHERE id = ?", (provider_id,))
+
+    def add_pending(
+        self,
+        state: str,
+        provider_id: int,
+        nonce: str,
+        verifier: str,
+        binding: str,
+        redirect_uri: str,
+        address: str = "",
+    ) -> bool:
+        """A sign-in under way; ``False`` when too many are already, from this address or
+        in all (anyone can start one: D98 review)."""
+        now = self.clock()
+        self.db.execute("DELETE FROM oidc_pending WHERE expires_at <= ?", (now,))
+        mine = self.db.execute(
+            "SELECT COUNT(*) FROM oidc_pending WHERE address = ?", (address,)
+        ).fetchone()[0]
+        total = self.db.execute("SELECT COUNT(*) FROM oidc_pending").fetchone()[0]
+        if mine >= PENDING_PER_ADDRESS or total >= PENDING_TOTAL:
+            return False
+        self.db.execute(
+            "INSERT INTO oidc_pending (state_hash, provider_id, nonce, verifier, binding_hash, "
+            "redirect_uri, address, expires_at) VALUES (?,?,?,?,?,?,?,?)",
+            (
+                _hash_token(state),
+                provider_id,
+                nonce,
+                verifier,
+                _hash_token(binding),
+                redirect_uri,
+                address,
+                now + 600,
+            ),
+        )
+        return True
+
+    def take_pending(self, state: str, binding: str) -> dict[str, Any] | None:
+        """A sign-in under way, once, if it's this browser's (its binding cookie) and not
+        expired."""
+        row = self.db.execute(
+            "SELECT * FROM oidc_pending WHERE state_hash = ?", (_hash_token(state),)
+        ).fetchone()
+        if row is None:
+            return None
+        self.db.execute("DELETE FROM oidc_pending WHERE state_hash = ?", (_hash_token(state),))
+        if row["expires_at"] <= self.clock() or not hmac.compare_digest(
+            row["binding_hash"], _hash_token(binding)
+        ):
+            return None
+        return dict(row)
+
+    def identity_user(self, provider_id: int, issuer: str, subject: str) -> User | None:
+        """Who ``subject`` at ``issuer`` is: a subject is only unique within its issuer, so a
+        provider pointed at another issuer finds nobody old (D98 review)."""
+        row = self.db.execute(
+            "SELECT u.id, u.username, u.role, u.break_glass FROM identities i "
+            "JOIN users u ON u.id = i.user_id "
+            "WHERE i.provider_id = ? AND i.issuer = ? AND i.subject = ?",
+            (provider_id, issuer, subject),
+        ).fetchone()
+        return self._user(row) if row else None
+
+    def provider_users(self, provider_id: int) -> list[int]:
+        rows = self.db.execute(
+            "SELECT DISTINCT user_id FROM identities WHERE provider_id = ?", (provider_id,)
+        ).fetchall()
+        return [int(r[0]) for r in rows]
+
+    def end_provider_sessions(self, provider_id: int) -> int:
+        """Sign out everyone who signed in through the provider (removed, switched off, or
+        its rules changed: they sign in again under the new ones)."""
+        cur = self.db.execute(
+            "DELETE FROM sessions WHERE user_id IN "
+            "(SELECT user_id FROM identities WHERE provider_id = ?)",
+            (provider_id,),
+        )
+        return cur.rowcount
+
+    def add_oidc_user(
+        self, provider_id: int, issuer: str, subject: str, email: str | None, shown: str
+    ) -> User:
+        """A new person from a provider: a project user with no grants (no access until a
+        cluster admin gives some), and no usable password."""
+        # a name the Users page can address: no "/", spaces or control characters
+        base = re.sub(r"[^A-Za-z0-9._@+-]+", "-", shown or subject).strip("-")[:100] or "oidc"
+        name, n = base, 1
+        while self.get_user(name) is not None:
+            n += 1
+            name = f"{base}-{n}"
+        cur = self.db.execute(
+            "INSERT INTO users (username, password_hash, role, created_at) VALUES (?,?,?,?)",
+            (name, OIDC_PASSWORD, "project", self.clock()),
+        )
+        uid = cast(int, cur.lastrowid)
+        self.db.execute(
+            "INSERT INTO identities (provider_id, issuer, subject, user_id, email, created_at) "
+            "VALUES (?,?,?,?,?,?)",
+            (provider_id, issuer, subject, uid, email, self.clock()),
+        )
+        user = self.get_user(name)
+        assert user is not None  # noqa: S101 - just made
+        return user
 
     # --- the second step of signing in -----------------------------------------
 

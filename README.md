@@ -28,6 +28,9 @@ container image) is too. Checked live on a three-member MicroCloud 3.4 cluster; 
   [`docs/ALERTS.md`](docs/ALERTS.md)). Sent out to Slack, Mattermost, Discord, Teams,
   Telegram, ntfy, email (SMTP, with OAuth2 for Microsoft 365 and Google) or any webhook, for the cluster or per project, with reminders of
   critical alerts nobody has acknowledged (Phase 8b).
+- **Single sign-on:** Google Workspace, Microsoft Entra ID or any OpenID Connect provider,
+  with password sign-in off for all but a break-glass account if you choose; new people
+  arrive with no access until granted ([`docs/USERS.md`](docs/USERS.md#single-sign-on-with-openid-connect-041-d98)).
 - **Two-factor sign-in:** authenticator apps (Google or Microsoft Authenticator, 1Password,
   YubiKey through Yubico Authenticator), security keys and passkeys (YubiKey, Windows
   Hello, Touch ID, phones), and recovery codes for local accounts, required for

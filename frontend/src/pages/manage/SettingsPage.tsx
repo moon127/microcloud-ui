@@ -2,9 +2,15 @@ import { useState } from "react";
 import {
   fetchAlertSettings,
   fetchHostDeviceSettings,
+  deleteOidcProvider,
+  fetchOidcProviders,
   fetchSignInSettings,
+  saveOidcProvider,
   updateSignInSettings,
+  type OidcProvider,
+  type ProviderKind,
   type Require2fa,
+  type SignInSettings,
   updateAlertSettings,
   rebuildBrowserHelpers,
   updateHostDeviceSettings,
@@ -385,8 +391,279 @@ function SignIn() {
             sign-ins don&apos;t work: it can&apos;t be removed or demoted here, and each sign-in with it raises an alert. To
             make another admin the break-glass account, run <code>mcui user break-glass NAME</code> on the host.
           </p>
+          <Providers />
+          <PasswordSignIn s={s.data} />
         </>
       )}
     </section>
+  );
+}
+
+const KIND_LABEL: Record<ProviderKind, string> = {
+  google: "Google Workspace",
+  entra: "Microsoft Entra ID",
+  generic: "Another OpenID Connect provider",
+};
+const split = (v: string) =>
+  v
+    .split(/[\s,]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+/** Single sign-on providers (OIDC, D98). */
+function Providers() {
+  const { run, version } = useActions();
+  const list = useApi(`oidc:${version}`, fetchOidcProviders);
+  const [editing, setEditing] = useState<OidcProvider | "new" | null>(null);
+  const [removing, setRemoving] = useState<OidcProvider | null>(null);
+  return (
+    <>
+      <h3>Single sign-on (OpenID Connect)</h3>
+      <p className="muted">
+        People sign in with their organisation&apos;s account: Google Workspace, Microsoft Entra ID, or any OpenID Connect
+        provider (Okta, Keycloak, Authentik and the like). Someone new arrives with no access, until a cluster admin gives
+        them a role on Users. Their two-factor is the provider&apos;s.
+        {list.data && (
+          <>
+            {" "}
+            Each provider has its own redirect URI to register with it, shown in its form and below.
+          </>
+        )}
+      </p>
+      {list.data?.warning && <p role="alert">{list.data.warning}.</p>}
+      {list.error && <p role="alert">{list.error}</p>}
+      {list.data && list.data.providers.length > 0 && (
+        <ul aria-label="Sign-in providers">
+          {list.data.providers.map((p) => (
+            <li key={p.id}>
+              <strong>{p.name}</strong> <span className="muted">({KIND_LABEL[p.kind]}{p.enabled ? "" : ", off"}; {p.users} people)</span>{" "}
+              <code className="muted">{list.data?.redirect_uri}{p.slug}</code>{" "}
+              <button type="button" onClick={() => setEditing(p)}>
+                Edit
+              </button>{" "}
+              <button type="button" className="danger" onClick={() => setRemoving(p)}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p>
+        <button type="button" onClick={() => setEditing("new")}>
+          Add a sign-in provider
+        </button>
+      </p>
+      {editing && (
+        <ProviderDialog
+          provider={editing === "new" ? null : editing}
+          redirectBase={list.data?.redirect_uri ?? ""}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {removing && (
+        <Confirm
+          title={`Remove ${removing.name}?`}
+          confirmLabel="Remove"
+          danger
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => {
+            const p = removing;
+            setRemoving(null);
+            void run(`Remove sign-in provider ${p.name}`, () => deleteOidcProvider(p.id));
+          }}
+        >
+          <p>
+            Its {removing.users} people are signed out and can no longer sign in. Their accounts stay (with their roles),
+            but adding the provider back gives them new, empty accounts: to stop sign-ins for a while, switch it off
+            instead (Edit, then untick On).
+          </p>
+        </Confirm>
+      )}
+    </>
+  );
+}
+
+const newSlug = () => {
+  const b = new Uint8Array(8);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => (x % 36).toString(36)).join("") + "x";
+};
+
+function ProviderDialog({
+  provider,
+  redirectBase,
+  onClose,
+}: {
+  provider: OidcProvider | null;
+  redirectBase: string;
+  onClose: () => void;
+}) {
+  const [slug] = useState(() => provider?.slug ?? newSlug());
+  const { run } = useActions();
+  const [kind, setKind] = useState<ProviderKind>(provider?.kind ?? "google");
+  const [name, setName] = useState(provider?.name ?? "");
+  const [clientId, setClientId] = useState(provider?.client_id ?? "");
+  const [secret, setSecret] = useState("");
+  const [issuer, setIssuer] = useState(provider?.issuer ?? "");
+  const [tenant, setTenant] = useState(provider?.tenant ?? "");
+  const [domains, setDomains] = useState((provider?.domains ?? []).join(", "));
+  const [emails, setEmails] = useState((provider?.emails ?? []).join(", "));
+  const [anyone, setAnyone] = useState(provider?.anyone ?? false);
+  const [enabled, setEnabled] = useState(provider?.enabled ?? true);
+  const save = () =>
+    void run(provider ? `Save ${name}` : `Add ${name}`, () =>
+      saveOidcProvider(provider?.id ?? null, {
+        name: name.trim(),
+        kind,
+        client_id: clientId.trim(),
+        ...(secret ? { client_secret: secret } : {}),
+        issuer: kind === "generic" ? issuer.trim() : "",
+        tenant: kind === "entra" ? tenant.trim() : "",
+        domains: kind === "entra" ? [] : split(domains),
+        emails: kind === "entra" ? [] : split(emails),
+        anyone: kind === "generic" && anyone,
+        enabled,
+        ...(provider ? {} : { slug }),
+      }).then(() => undefined),
+    ).then((ok) => ok && onClose());
+  return (
+    <Confirm title={provider ? `Edit ${provider.name}` : "Add a sign-in provider"} confirmLabel="Save" onCancel={onClose} onConfirm={save}>
+      <div className="tall">
+        <label className="field">
+          Kind
+          <select value={kind} disabled={!!provider} onChange={(e) => setKind(e.target.value as ProviderKind)}>
+            {(Object.keys(KIND_LABEL) as ProviderKind[]).map((k) => (
+              <option key={k} value={k}>
+                {KIND_LABEL[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="muted">
+          Redirect URI to register with the provider: <code>{redirectBase + slug}</code>
+        </p>
+        <label className="field">
+          Name (on the sign-in button)
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Example Ltd" />
+        </label>
+        {kind === "generic" && (
+          <label className="field">
+            Issuer URL (https://…, the one its discovery document names)
+            <input value={issuer} onChange={(e) => setIssuer(e.target.value)} />
+          </label>
+        )}
+        {kind === "entra" && (
+          <label className="field">
+            Tenant: your directory (tenant) ID, or its domain (not common or organizations)
+            <input value={tenant} onChange={(e) => setTenant(e.target.value)} />
+          </label>
+        )}
+        <label className="field">
+          Client ID
+          <input value={clientId} autoComplete="off" onChange={(e) => setClientId(e.target.value)} />
+        </label>
+        <label className="field">
+          Client secret
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={secret}
+            placeholder={provider?.secret_set ? "saved: leave empty to keep" : ""}
+            onChange={(e) => setSecret(e.target.value)}
+          />
+        </label>
+        {kind !== "entra" && (
+          <>
+            <label className="field">
+              {kind === "google" ? "Your Workspace's primary domain (Google's hd; people from it sign in)" : "Allowed email domains"}
+              <input value={domains} onChange={(e) => setDomains(e.target.value)} placeholder="example.com" />
+            </label>
+            <label className="field">
+              Or these addresses (comma-separated)
+              <input value={emails} onChange={(e) => setEmails(e.target.value)} />
+            </label>
+          </>
+        )}
+        {kind === "entra" && <p className="muted">Anyone in that tenant may sign in; who gets access is up to you on Users.</p>}
+        {kind === "generic" && (
+          <label>
+            <input type="checkbox" checked={anyone} onChange={(e) => setAnyone(e.target.checked)} /> Anyone the provider signs
+            in (its own assignment of users to this app decides)
+          </label>
+        )}
+        <label>
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> On
+        </label>
+      </div>
+    </Confirm>
+  );
+}
+
+/** Password sign-in off, but for the break-glass account and named local accounts. */
+function PasswordSignIn({ s }: { s: SignInSettings }) {
+  const { run } = useActions();
+  const { user } = useAccess();
+  const [users, setUsers] = useState((s.password_users ?? []).join(", "));
+  const [confirm, setConfirm] = useState(false);
+  const off = s.password_signin === "off";
+  const named = split(users);
+  const meLocked = !user.provider && !user.break_glass && !named.includes(user.username);
+  return (
+    <>
+      <h3>Password sign-in</h3>
+      <p className="muted">
+        With single sign-on set up, passwords can be switched off: then only the break-glass account ({s.break_glass ?? "none"})
+        and the local accounts named here sign in with one. Now: {off ? "off" : "on, for every local account"}.
+      </p>
+      <label className="field">
+        Local accounts that still sign in with a password (comma-separated)
+        <input value={users} onChange={(e) => setUsers(e.target.value)} />
+      </label>
+      <p className="actions">
+        <button
+          type="button"
+          onClick={() => void run("Save password sign-in", () => updateSignInSettings({ password_users: split(users) }).then(() => undefined))}
+        >
+          Save the names
+        </button>
+        <button
+          type="button"
+          className={off ? "primary" : "danger"}
+          onClick={() =>
+            off
+              ? void run("Password sign-in on", () => updateSignInSettings({ password_signin: "on" }).then(() => undefined))
+              : setConfirm(true)
+          }
+        >
+          {off ? "Switch password sign-in on" : "Switch password sign-in off"}
+        </button>
+      </p>
+      {confirm && (
+        <Confirm
+          title="Switch password sign-in off?"
+          confirmLabel="Switch off"
+          danger
+          onCancel={() => setConfirm(false)}
+          onConfirm={() => {
+            setConfirm(false);
+            // the names as typed go with it, saved or not (D98 review)
+            void run("Password sign-in off", () =>
+              updateSignInSettings({ password_signin: "off", password_users: named }).then(() => undefined),
+            );
+          }}
+        >
+          <p>
+            Only the break-glass account ({s.break_glass ?? "none"})
+            {named.length ? ` and ${named.join(", ")}` : ""} will sign in with a password; every other local account is
+            refused one.
+          </p>
+          {meLocked && (
+            <p role="alert">
+              That includes you ({user.username}): sign in through a provider next time, or add your name above first.
+            </p>
+          )}
+        </Confirm>
+      )}
+    </>
   );
 }

@@ -86,6 +86,7 @@ export default function UsersPage() {
                 <tr key={u.username}>
                   <td>
                     {u.username}
+                    {u.provider && <span className="muted"> (via {u.provider})</span>}
                     {u.break_glass && (
                       <span className="muted" title="The local cluster admin for when other sign-ins don't work: can't be removed or demoted here">
                         {" "}
@@ -187,6 +188,14 @@ function CreateUser({ onClose }: { onClose: () => void }) {
 
 /** Your own password, and code if you have two-factor, asked again (D99). */
 function StepUpFields({ step, onChange }: { step: StepUp; onChange: (s: StepUp) => void }) {
+  const { user } = useAccess();
+  if (user.provider)
+    return (
+      <p role="alert">
+        This needs a cluster admin with a local account (or the host: <code>mcui user passwd</code> /{" "}
+        <code>reset-2fa</code>): you sign in through {user.provider}, so there&apos;s no password here to confirm with.
+      </p>
+    );
   return (
     <>
       <label className="field">
@@ -265,10 +274,13 @@ function EditUser({ user, onClose }: { user: User; onClose: () => void }) {
       {user.role === "project" && role !== "project" && (
         <p className="muted">With a global role their project grants no longer apply.</p>
       )}
+      {!user.provider && (
       <label className="field">
         New password (leave empty to keep it; changing it signs them out)
         <input type="password" value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />
       </label>
+      )}
+      {user.provider && <p className="muted">Signs in through {user.provider}: no password here.</p>}
       {password && <StepUpFields step={step} onChange={setStep} />}
     </Confirm>
   );

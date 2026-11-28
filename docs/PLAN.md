@@ -805,7 +805,7 @@ security keys and passkeys (WebAuthn, py_webauthn with PyCA cryptography).*
   (LIVE-TESTS); WebAuthn with a software authenticator in the browser tests, and the
   owner's YubiKey if they have one.
 
-*11b: OIDC.* People sign in to the app through an identity provider: Google Workspace and
+*11b ✅ 2026-11-28 (D98): built; Dex in CI.* *11b: OIDC.* People sign in to the app through an identity provider: Google Workspace and
 Microsoft Entra ID first, any standards-based OpenID Connect provider in general. This is
 about signing in to the app only: the app keeps talking to LXD with its certificate (LXD's
 own OIDC for its API is a separate thing).

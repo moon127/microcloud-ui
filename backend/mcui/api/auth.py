@@ -95,11 +95,24 @@ def _user(u: User) -> dict[str, Any]:
         "host_devices": sorted(u.host_devices),
         "break_glass": u.break_glass,
         "two_factor": u.two_factor,
+        "provider": u.provider,
     }
 
 
 def _me(s: Session) -> dict[str, Any]:
     return {"user": _user(s.user), "csrf": s.csrf, "needs_2fa": s.needs_2fa}
+
+
+SIGNIN_MODE_KEY = "auth.password_signin"  # "on" (default) or "off" (D98)
+LOCAL_USERS_KEY = "auth.password_users"  # who still may, with it off
+
+
+def password_allowed(store: Store, user: User) -> bool:
+    """With password sign-in off, only the break-glass account and the local accounts a
+    cluster admin names may still use one (D98)."""
+    if (store.get_setting(SIGNIN_MODE_KEY) or "on") == "on" or user.break_glass:
+        return True
+    return user.username in (store.get_setting(LOCAL_USERS_KEY) or [])
 
 
 def _methods(store: Store, user: User) -> list[str]:
@@ -143,7 +156,10 @@ def _verify_key(
 
 
 def required(store: Store, user: User) -> bool:
-    """Must ``user`` sign in with two-factor (Settings → Sign-in)?"""
+    """Must ``user`` sign in with two-factor (Settings → Sign-in)? Not one from a
+    provider: that's the provider's (D98)."""
+    if user.provider:
+        return False
     mode = store.get_setting(REQUIRE_KEY) or "off"
     return mode == "all" or (mode == "admins" and user.is_admin)
 
@@ -164,6 +180,19 @@ def _signed_in(
     services: Services, request: Request, response: Response, user: User, how: str | None
 ) -> dict[str, Any]:
     """The session, its cookie and the audit entry, once every factor is right."""
+    return _me(
+        signed_in_cookie(services, request, response, user, {"second_factor": how} if how else {})
+    )
+
+
+def signed_in_cookie(
+    services: Services,
+    request: Request,
+    response: Response,
+    user: User,
+    extra: dict[str, Any],
+) -> Session:
+    """A new session and its cookie, audited (local or OIDC sign-in, D98)."""
     store = services.store
     ttl = services.settings.server.session_hours * 3600
     needs = required(store, user) and not user.two_factor
@@ -177,13 +206,11 @@ def _signed_in(
         secure=services.settings.server.secure_cookies,
         path="/",
     )
-    detail: dict[str, Any] = {"address": _address(request)}
-    if how:
-        detail["second_factor"] = how
+    detail: dict[str, Any] = {"address": _address(request), **extra}
     if user.break_glass:
         detail["break_glass"] = True
     store.audit(user.username, "auth.login", detail=detail)
-    return _me(session)
+    return session
 
 
 @router.post("/auth/login")
@@ -211,6 +238,10 @@ async def login(
             ok=False,
             detail=None if known else {"username": "(unknown)"},
         )
+        raise HTTPException(status_code=401, detail="invalid username or password")
+    if not password_allowed(store, user):
+        # the same answer as a wrong password: a right one isn't confirmed (D98 review)
+        store.audit(user.username, "auth.login", ok=False, detail={"why": "password sign-in off"})
         raise HTTPException(status_code=401, detail="invalid username or password")
     if user.two_factor:
         # the password alone isn't enough: the failure count stays until the code is right
@@ -329,6 +360,8 @@ async def setup_two_factor(
 ) -> dict[str, Any]:
     """A new authenticator key (and its QR code's URI), until a first code confirms it.
     With two-factor on already, setting up a new app replaces the old one when confirmed."""
+    if session.user.provider:
+        raise HTTPException(status_code=409, detail="your provider looks after two-factor")
     secret = store.begin_totp(session.user)
     return {
         "secret": secret,
@@ -399,6 +432,8 @@ async def key_options(
     """What to ask the browser for, to add a security key or passkey."""
     store = services.store
     user = store.get_user(session.user.username) or session.user
+    if user.provider:
+        raise HTTPException(status_code=409, detail="your provider looks after two-factor")
     if user.two_factor:
         await _confirm_password(services, request, user, body.password)
         await _check_code(services, request, user, body.code, body.key)
@@ -607,6 +642,13 @@ async def _confirm_password(
 
 async def _step_up(services: Services, request: Request, admin: User, body: StepUp) -> None:
     """A cluster admin's own password, and code if they have two-factor, again (D99)."""
+    if admin.provider:
+        # no password here to ask for (D98 review)
+        raise HTTPException(
+            status_code=409,
+            detail="this needs a cluster admin with a local account (or the host: mcui user "
+            "passwd / reset-2fa); you sign in through " + admin.provider,
+        )
     await _confirm_password(services, request, admin, body.confirm_password)
     fresh = services.store.get_user(admin.username) or admin
     if fresh.two_factor:
@@ -673,6 +715,11 @@ async def change_user(
     user = _existing(store, username)
     changed: dict[str, Any] = {}
     if body.password is not None:
+        if user.provider:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{username} signs in through {user.provider}: no password here",
+            )
         # setting someone's password hands over their account: the admin proves it's them
         _not_break_glass(user, session.user)
         await _step_up(services, request, session.user, body)

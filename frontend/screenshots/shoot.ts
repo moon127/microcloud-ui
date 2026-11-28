@@ -191,6 +191,25 @@ export const PAGES: {
     user: "auditor",
   },
   {
+    file: "sign-in.png",
+    path: "/",
+    anonymous: true,
+    wait: "Sign in with Example Ltd (Google)",
+  },
+  {
+    file: "sign-in-provider.png",
+    path: "/settings#sign-in",
+    wait: "Single sign-on",
+    prepare: async (p) => {
+      await p.getByRole("button", { name: "Add a sign-in provider" }).click();
+      const d = p.getByRole("dialog");
+      await d.getByLabel(/Name/).fill("Example Ltd (Google)");
+      await d.getByLabel("Client ID").fill("1234-demo.apps.googleusercontent.com");
+      await d.getByLabel("Client secret").fill("demo-client-secret");
+      await d.getByLabel(/Workspace domains/).fill("example.org");
+    },
+  },
+  {
     file: "sign-in-code.png",
     path: "/",
     anonymous: true,
@@ -198,7 +217,7 @@ export const PAGES: {
     prepare: async (p) => {
       await p.getByLabel("Username").fill("admin");
       await p.getByLabel("Password").fill("demo-password");
-      await p.getByRole("button", { name: "Sign in" }).click();
+      await p.getByRole("button", { name: "Sign in", exact: true }).click();
       await p.getByLabel("The code from your authenticator app").fill("492039");
     },
   },

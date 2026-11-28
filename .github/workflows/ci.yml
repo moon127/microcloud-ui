@@ -28,6 +28,36 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: make install-frontend lint-frontend test-frontend build
+  oidc-dex:  # signing in through a real OpenID provider, Dex (D98)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Start Dex over https, with a certificate made here
+        run: |
+          mkdir -p /tmp/dex
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+            -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+            -keyout /tmp/dex/dex.key -out /tmp/dex/dex.crt 2>/dev/null
+          chmod 644 /tmp/dex/dex.key
+          docker run -d --name dex -p 5556:5556 -v /tmp/dex:/certs:ro \
+            -v "$PWD/backend/tests/dex/config.yaml:/etc/dex/config.yaml:ro" \
+            dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab \
+            dex serve /etc/dex/config.yaml
+          for i in $(seq 30); do
+            curl -sf --cacert /tmp/dex/dex.crt \
+              https://localhost:5556/dex/.well-known/openid-configuration >/dev/null && exit 0
+            sleep 1
+          done
+          docker logs dex; exit 1
+      - run: make install-backend
+      - name: Sign in through Dex
+        env:
+          DEX_ISSUER: https://localhost:5556/dex
+          DEX_CA: /tmp/dex/dex.crt
+        run: cd backend && ../.venv/bin/pytest -q tests/test_oidc_dex.py
   audit:  # known vulnerabilities in what ships; a release can't go out with one (D76)
     runs-on: ubuntu-latest
     steps:

@@ -19,14 +19,7 @@ import { useApi } from "../useApi";
 
 /** Your own password and two-factor sign-in (D99). */
 export default function AccountPage() {
-  const { user, onExpired } = useSession();
-  const [version, setVersion] = useState(0);
-  const status = useApi(`2fa:${version}`, fetchTwoFactor);
-  const [mode, setMode] = useState<"setup" | "codes" | "remove" | "app" | null>(null);
-  const refresh = () => {
-    setMode(null);
-    setVersion((v) => v + 1);
-  };
+  const { user } = useSession();
   return (
     <>
       <h1>Your account</h1>
@@ -41,6 +34,29 @@ export default function AccountPage() {
         )}
       </p>
 
+      {user.provider ? (
+        <p>
+          You sign in through <strong>{user.provider}</strong>: your password and two-factor sign-in are looked after there.
+        </p>
+      ) : (
+        <LocalAccount />
+      )}
+    </>
+  );
+}
+
+/** A local account's two-factor and password. */
+function LocalAccount() {
+  const { onExpired } = useSession();
+  const [version, setVersion] = useState(0);
+  const status = useApi(`2fa:${version}`, fetchTwoFactor);
+  const [mode, setMode] = useState<"setup" | "codes" | "remove" | "app" | null>(null);
+  const refresh = () => {
+    setMode(null);
+    setVersion((v) => v + 1);
+  };
+  return (
+    <>
       <h2>Two-factor sign-in</h2>
       {status.error && <p role="alert">{status.error}</p>}
       {status.data && (

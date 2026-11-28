@@ -255,6 +255,8 @@ async def test_required_two_factor_must_be_set_up_first(app, clocked):  # noqa: 
             "require_2fa": "admins",
             "break_glass": "admin",
             "without_2fa": ["admin", "viewer"],
+            "password_signin": "on",
+            "password_users": [],
         }
         # the viewer isn't required; the admin signs in to a session that can only set it up
         r = await c.post("/api/auth/login", json={"username": "admin", "password": "adminpw"})

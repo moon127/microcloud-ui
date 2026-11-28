@@ -7,6 +7,8 @@ import contextlib
 import logging
 from dataclasses import dataclass, field
 
+import httpx
+
 from mcui.alerts.service import AlertService
 from mcui.auth.limit import CodeLimiter, LoginLimiter
 from mcui.auth.store import Store
@@ -49,6 +51,10 @@ class Services:
     logins: LoginLimiter = field(default_factory=LoginLimiter)
     codes: CodeLimiter = field(default_factory=CodeLimiter)  # wrong two-factor codes (D99)
     hashing: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
+    # OIDC providers' discovery, keys and token endpoints (D98): no redirects followed
+    oidc_http: httpx.AsyncClient = field(
+        default_factory=lambda: httpx.AsyncClient(timeout=15, follow_redirects=False)
+    )
     _housekeeping: asyncio.Task[None] | None = None
     _alerting: asyncio.Task[None] | None = None
 
@@ -111,6 +117,7 @@ class Services:
             await self.remotes.aclose()
         if self.notifier is not None:
             await self.notifier.aclose()
+        await self.oidc_http.aclose()
         if self.metrics is not None:
             await self.metrics.aclose()
         self.store.close()
