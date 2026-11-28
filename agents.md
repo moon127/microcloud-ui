@@ -348,7 +348,14 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   separately versioned tables, dropping withdrawn tables, `scripts/experimental.py`, the
   lint and import checks, CI job `without-experimental`, `docs/EXPERIMENTAL.md`. First
   feature: **k3s** (D102, `docs/experimental/k3s.md`), agreed with the owner's answers;
-  K1 (clusters) under way.
+  K1 (clusters) under way. **Live spike 2026-11-28** in `mcui-test` (one node, then removed
+  with its image, volumes, DevLXD identity and group; limits restored): k3s, the LXD CSI
+  driver through k3s's Helm controller, Ceph RBD and CephFS claims all work. Needed
+  `migration.stateful=false` on nodes, and `restricted.virtual-machines.lowlevel=allow`
+  to get past an LXD bug in the volatile-key check (safe only in unrestricted projects).
+  The test network's DNS goes silent for 20–30 s at a time (Docker Hub pulls fail).
+  Waiting on the owner for: uplink addresses for the load-balancer test, and whether to
+  report the LXD bug upstream.
 - **0.5.0 released 2026-11-28** (owner's call; run 46181056929, image and four bundles): Phase 11 (two-factor, security keys and
   passkeys, the break-glass account, OIDC sign-in; D98, D99), the instance's name (D100),
   Telegram's one-line headline and the bell following acknowledgements. A minor version,

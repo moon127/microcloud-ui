@@ -37,6 +37,54 @@ The feature lets a project's admins:
 | Reaching apps | k3s's own ServiceLB puts services on the nodes' addresses, which on OVN are inside the network. A layer-2 announcer like MetalLB doesn't work on OVN, which only answers for addresses it knows. LXD OVN **network load balancers** take an address from the uplink and spread ports over instances. This app already manages them. | **The app acts as the cluster's load-balancer controller:** a Service of type LoadBalancer gets an OVN load balancer on an uplink address, and its address is written back to the Service. ServiceLB is switched off. |
 | Upgrades | k3s publishes release channels (`stable`, `latest`, `v1.33`…) at update.k3s.io. Upgrades go servers first, one minor version at a time, with an etcd snapshot before. The system-upgrade-controller can do it; so can a rolling replacement of the binary. | **The app drives the rolling upgrade itself,** so the UI can show each step: snapshot, then each node in turn (drain, install the new version, wait until it's Ready, uncordon). |
 
+## What a live spike showed (2026-11-28)
+
+One node built by hand in `mcui-test` (VM: 2 CPU, 4 GiB, 20 GiB on `remote`, NIC on an
+OVN network), then removed with everything it made:
+
+- **k3s:** pinned `v1.37.2+k3s1`, checked against the release's `sha256sum-amd64.txt`, and
+  installed with the install script from the same tag (`INSTALL_K3S_SKIP_DOWNLOAD`). Ready
+  seconds after starting, with embedded etcd (`cluster-init`) and `servicelb` off.
+- **The LXD CSI driver** installs through **k3s's own Helm controller** (a `HelmChart`
+  resource with `chart: oci://ghcr.io/canonical/charts/lxd-csi-driver`), so the app needs
+  no Helm. Pin the chart (`v0.0.8` today), not `v0`. Its token goes into the
+  `lxd-csi/lxd-csi-secret` Secret, straight from the LXD API to the cluster, never
+  printed. The DevLXD identity is made with `POST /1.0/auth/groups` (project
+  permissions `can_view`, `storage_volume_manager`, `can_edit_instances`),
+  `POST /1.0/auth/identities/bearer` (`type: "DevLXD token bearer"`) and
+  `POST /1.0/auth/identities/bearer/<name>/token`.
+- **Volumes work:**
+  - **Ceph RBD** (class `ceph`, `storagePool: remote`): one pod wrote, and read back.
+  - **CephFS** (class `cephfs`, `storagePool: remote-fs`): shared by two pods.
+  - Each claim is an LXD custom volume `csi-<id>` in the project, sized as asked and used
+    by the node. Deleting the claim deletes it.
+  - A CephFS claim's mount shows the whole filesystem's size, not its quota. Check whether
+    LXD enforces the quota.
+- **Two things the nodes need, found the hard way:**
+  1. **`migration.stateful=false`** at creation. MicroCloud sets
+     `instances.migration.stateful=true` server-wide, and LXD refuses shared-filesystem
+     disks on a stateful VM ("Shared filesystem are incompatible with
+     migration.stateful=true"); CSI volumes attach as such disks. It can't be changed
+     while the VM runs. Kubernetes moves pods itself, so nodes don't need live migration.
+  2. **An LXD bug** (6.10.2 and `main` today): attaching a volume through DevLXD sets
+     `volatile.<device>.devlxd.owner` on the instance, and LXD's restriction check on
+     `volatile.*` keys refuses it ("Setting … is forbidden") in **every** project. The
+     check's early exit tests `project.Config["restrict"]`, a key that doesn't exist,
+     instead of `restricted`. The only way past it is
+     `restricted.virtual-machines.lowlevel=allow`:
+     - in an **unrestricted** project that grants nothing new (low-level options are
+       already allowed there), so the app may set it;
+     - in a **restricted** project it would open `raw.qemu` and the like, a way to the
+       host, so the app must **refuse** to make a cluster there until LXD is fixed. It
+       says why.
+- **Image pulls need patience:** pulls from `registry.k8s.io` failed and then succeeded
+  on retry. The app waits for system pods with a generous deadline, and reports
+  "still pulling images" rather than failing.
+- **The test network's DNS server stops answering for 20–30 seconds at a time** (1.1.1.1
+  answered throughout). That alone kept Docker Hub pulls failing, since each needs four
+  lookups. It's the owner's network, not k3s. A cluster could offer **extra DNS servers
+  for the nodes** as an option, but not by default.
+
 ## Part 1: clusters
 
 ### Creating one
@@ -69,8 +117,9 @@ admins):
 
 What the app does:
 
-1. Makes the VMs: Ubuntu 24.04 cloud image, with cloud-init that installs a **pinned k3s
-   release**. The binary is downloaded from GitHub and checked against the release's
+1. Makes the VMs (with `migration.stateful=false` and
+   `security.devlxd.management.volumes=true`; see the spike above): Ubuntu 24.04 cloud
+   image, with cloud-init that installs a **pinned k3s release**. The binary is downloaded from GitHub and checked against the release's
    published `sha256sum`, not piped from `curl | sh`. Options:
    `--cluster-init --disable servicelb --tls-san <API address>`, and a
    server token the app generates and keeps write-only.
