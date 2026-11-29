@@ -61,6 +61,11 @@ class Stacks:
         self._clients: dict[str, tuple[str, Kube]] = {}
         self._closing: set[asyncio.Future[None]] = set()
         self._follows: dict[str, int] = {}  # followed logs open, per project
+        self.changed: Callable[[], None] | None = None  # an app's Services changed (K4a)
+
+    def client(self, project: str) -> Kube:
+        """The project's cluster's client (the load balancer controller's too)."""
+        return self._kube(project)
 
     def _kube(self, project: str) -> Kube:
         """The project's cluster's client, made once per kubeconfig."""
@@ -182,9 +187,28 @@ class Stacks:
                 except KubeError as e:
                     if e.status != 404:
                         raise
+            public: dict[str, Any] = {}
+            try:
+                pub = await k.get(f"{_ns(stack)}/services/{apps.public_name(name)}")
+            except KubeError as e:
+                if e.status != 404:
+                    raise
+                pub = None
+            owner = ((pub or {}).get("metadata") or {}).get("labels") or {}
+            if pub and owner.get("app.kubernetes.io/name") == name:
+                ingress = ((pub.get("status") or {}).get("loadBalancer") or {}).get("ingress")
+                public = {
+                    "service": apps.public_name(name),
+                    "address": str((ingress or [{}])[0].get("ip") or ""),
+                    "ports": [
+                        f"{p.get('port')}/{p.get('protocol', 'TCP')}"
+                        for p in (pub.get("spec") or {}).get("ports") or []
+                    ],
+                }
             return {
                 **_summary("Deployment", d),
                 "form": form,
+                "public": public,
                 "secret_keys_set": secret_keys,
                 "pods": sorted([_pod(p) for p in pods], key=lambda p: p["name"]),
                 # the Deployment's, its ReplicaSets' (name-<hash>) and pods'
@@ -395,6 +419,10 @@ class Stacks:
         anything is written, so a refusal changes nothing (D102 review). For an edit
         (``old``: the form it had), what it no longer needs is returned, to go once the
         Deployment no longer uses it (a volume is kept)."""
+        public = f"{_ns(spec.stack)}/services/{apps.public_name(spec.name)}"
+        if any(p.public for p in spec.ports) and not await _public_ours(k, public, spec.name):
+            # checked before anything is written (review)
+            raise KubeError(f"a Service {apps.public_name(spec.name)} isn't this app's", 409)
         ns = _ns(spec.stack)
         notes: list[str] = []
         after: list[tuple[str, str, dict[str, Any]]] = []
@@ -478,11 +506,14 @@ class Stacks:
         return users
 
     async def _service(self, k: Kube, spec: AppSpec) -> None:
-        path = f"{_ns(spec.stack)}/services/{spec.name}"
-        if svc := apps.service(spec):
-            await k.apply(path, svc)
-        else:
-            await k.delete(path)
+        await _put(k, f"{_ns(spec.stack)}/services/{spec.name}", apps.service(spec))
+        public = f"{_ns(spec.stack)}/services/{apps.public_name(spec.name)}"
+        if svc := apps.public_service(spec):
+            await k.apply(public, svc)
+        elif await _public_ours(k, public, spec.name):  # never another's of that name
+            await k.delete(public)
+        if self.changed:
+            self.changed()  # its address looked after now, not in a while (K4a)
 
     async def set_image(self, project: str, stack: str, name: str, image: str, user: str) -> None:
         """Only the image: a rolling update (Recreate with a ceph volume)."""
@@ -630,6 +661,9 @@ class Stacks:
             ns = _ns(stack)
             await k.delete(_deploy_path(stack, name))
             await k.delete(f"{ns}/services/{kube.name(name)}")
+            public = f"{ns}/services/{kube.name(apps.public_name(name), label=False)}"
+            if await _public_ours(k, public, name):
+                await k.delete(public)
             for suffix in ("env", "pull"):
                 await k.delete(f"{ns}/secrets/{kube.name(f'{name}-{suffix}', label=False)}")
             await k.delete(f"{ns}/configmaps/{kube.name(f'{name}-files', label=False)}")
@@ -648,6 +682,8 @@ class Stacks:
                         await k.delete(path)
 
         await self._call(project, go)
+        if self.changed:
+            self.changed()  # its address goes now (review)
         self.audit(
             user,
             "k3s.app.delete",
@@ -702,6 +738,26 @@ async def _adopt_softly(k: Kube, path: str, app: str) -> None:
         if e.status not in (409, 422):
             raise
         log.warning("k3s: taking over %s's fields: %s", app, e)
+
+
+async def _put(k: Kube, path: str, obj: dict[str, Any] | None) -> None:
+    if obj:
+        await k.apply(path, obj)
+    else:
+        await k.delete(path)
+
+
+async def _public_ours(k: Kube, path: str, app: str) -> bool:
+    """Is the Service at ``path`` (``<app>-public``) absent or this app's? A Service of that
+    name made otherwise, or another app's of that name, isn't taken over (review)."""
+    try:
+        svc = await k.get(path)
+    except KubeError as e:
+        if e.status == 404:
+            return True
+        raise
+    labels = (svc.get("metadata") or {}).get("labels") or {}
+    return bool(labels.get("app.kubernetes.io/name") == app)
 
 
 # generation stays in what's shown: changed since (its spec, not its status, which

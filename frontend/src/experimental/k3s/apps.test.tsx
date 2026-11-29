@@ -159,7 +159,8 @@ describe("k3s apps and stacks (D102, K3a)", () => {
           { name: "DB_PASSWORD", value: "", from_secret: "db-password" },
         ],
         secret_env: { TOKEN: "t0k" },
-        ports: [{ port: 8080, protocol: "TCP", name: "" }],
+        ports: [{ port: 8080, protocol: "TCP", name: "", public: false }],
+        address: "",
         volume: { size_gib: 5, mount_path: "/data", storage_class: "ceph", claim: "" },
         files: [],
         cpu: "",
@@ -452,5 +453,108 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     fireEvent.change(box, { target: { value: "My Stack" } });
     fireEvent.click(form.getByLabelText(/An existing one/));
     expect(box).toBeValid();
+  });
+
+  it("puts a port on a MicroCloud address and shows where it's reached (K4a)", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([DB]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: "203.0.113.17", why: "" });
+    const deploy = vi.spyOn(api, "deployApp").mockResolvedValue({ status: "deployed" });
+    renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    const form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: "kuma" } });
+    fireEvent.change(form.getByLabelText("Image"), { target: { value: "louislam/uptime-kuma:2" } });
+    fireEvent.click(form.getByRole("button", { name: "Add a port" }));
+    fireEvent.change(form.getByLabelText("Port 1"), { target: { value: "3001" } });
+    expect(form.queryByLabelText(/The address/)).toBeNull();
+    fireEvent.click(form.getByLabelText("Port 1 on a MicroCloud address"));
+    const address = await form.findByLabelText(/The address/);
+    expect(address).toHaveAttribute("placeholder", "203.0.113.17");
+    fireEvent.change(address, { target: { value: "203.0.113.20" } });
+    fireEvent.click(form.getByRole("button", { name: "Deploy" }));
+    await waitFor(() => expect(deploy).toHaveBeenCalled());
+    expect(deploy.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ ports: [{ port: 3001, protocol: "TCP", name: "", public: true }], address: "203.0.113.20" }),
+    );
+  });
+
+  it("says when there's no free address", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "uplink UP has no services pool" });
+    renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    const form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.click(form.getByRole("button", { name: "Add a port" }));
+    fireEvent.click(form.getByLabelText("Port 1 on a MicroCloud address"));
+    expect(await form.findByRole("note")).toHaveTextContent("No free address yet: uplink UP has no services pool");
+  });
+
+  it("shows an app's address, or why it has none, and the cluster's addresses", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue({ ...DETAIL, public: { service: "db-public", address: "203.0.113.17", ports: ["5432/TCP", "53/UDP"] } });
+    renderAt(<AppPage />, { url: "/kubernetes/lab/apps/shop/db", path: "/kubernetes/:project/apps/:stack/:app" });
+    const at = within(await screen.findByRole("region", { name: "Reached at" }));
+    expect(at.getByText("203.0.113.17:5432, 203.0.113.17:53 (UDP)")).toBeInTheDocument();
+  });
+
+  it("an app waiting for its address says why", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue({ ...DETAIL, public: { service: "db-public", address: "", ports: ["5432/TCP"], error: "203.0.113.20 is in use" } });
+    renderAt(<AppPage />, { url: "/kubernetes/lab/apps/shop/db", path: "/kubernetes/:project/apps/:stack/:app" });
+    expect(await screen.findByText("No MicroCloud address yet: 203.0.113.20 is in use.")).toBeInTheDocument();
+  });
+
+  it("lists the cluster's addresses", async () => {
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: CLUSTER });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([DB]);
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({
+      at: 1,
+      error: "",
+      services: [
+        { namespace: "shop", name: "db-public", ports: ["5432/tcp"], address: "203.0.113.17", error: "" },
+        { namespace: "shop", name: "cache", ports: ["6379/tcp"], address: "", error: "no node is ready to take its traffic" },
+      ],
+      next: "203.0.113.18",
+      why: "",
+    });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    const t = within(await screen.findByRole("table", { name: "Addresses" }));
+    expect(t.getByText("203.0.113.17")).toBeInTheDocument();
+    expect(t.getByText(/no node is ready/)).toBeInTheDocument();
+    expect(screen.getByText(/Next free address: 203.0.113.18/)).toBeInTheDocument();
+  });
+
+  it("an empty cluster says how to get an address", async () => {
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: CLUSTER });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 0, error: "LXDError: busy", services: [], next: null, why: "LXD is busy" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    const r = within(await screen.findByRole("region", { name: "Addresses" }));
+    expect(await r.findByText(/No app on a MicroCloud address yet/)).toBeInTheDocument();
+    expect(r.getByRole("alert")).toHaveTextContent("Not looked at just now: LXDError: busy");
+    expect(r.getByText(/No free address: LXD is busy/)).toBeInTheDocument();
+  });
+
+  it("edits an app's public ports and address", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([DB]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: "203.0.113.18", why: "" });
+    const form = { ...DETAIL.form!, ports: [{ port: 5432, protocol: "TCP" as const, name: "", public: true }], address: "203.0.113.17" };
+    vi.spyOn(api, "fetchApp").mockResolvedValue({ ...DETAIL, form });
+    const edit = vi.spyOn(api, "editApp").mockResolvedValue({ status: "updated", notes: [] });
+    renderAt(<EditPage />, { url: "/kubernetes/lab/apps/shop/db/edit", path: "/kubernetes/:project/apps/:stack/:app/edit" });
+    const f = within(await screen.findByRole("form", { name: "Edit db" }));
+    expect(f.getByLabelText("Port 1 on a MicroCloud address")).toBeChecked();
+    const address = f.getByLabelText(/keep the one it has/);
+    expect(address).toHaveValue("203.0.113.17");
+    for (const bad of ["01.2.3.4", "1.2.3", "256.1.1.1"]) {
+      fireEvent.change(address, { target: { value: bad } });
+      expect(address).toBeInvalid();
+    }
+    fireEvent.change(address, { target: { value: "203.0.113.20" } });
+    expect(address).toBeValid();
+    // no port public any more: no address sent
+    fireEvent.click(f.getByLabelText("Port 1 on a MicroCloud address"));
+    fireEvent.click(f.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(edit).toHaveBeenCalled());
+    expect(edit.mock.calls[0][3]).toEqual(expect.objectContaining({ ports: [{ port: 5432, protocol: "TCP", name: "", public: false }], address: "" }));
   });
 });

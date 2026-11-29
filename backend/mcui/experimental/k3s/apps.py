@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -36,6 +37,7 @@ class Port:
     port: int
     protocol: str = "TCP"
     name: str = ""
+    public: bool = False  # on a MicroCloud address too (K4a), not only inside the cluster
 
 
 @dataclass
@@ -90,9 +92,11 @@ class AppSpec:
     files: list[File] = field(default_factory=list)
     pull: str = ""  # "always" | "if-not-present"; "": by the tag (latest or none: always)
     registry: str = ""  # a private registry's host, its credentials held apart (K3b)
+    address: str = ""  # its public ports' address, in a services pool; "": the next free
 
 
 PULLS = ("", "always", "if-not-present")
+ADDRESS_ANNOTATION = "microcloud-ui/address"  # the address a LoadBalancer Service asks for
 REGISTRY = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$")
 MAX_FILES = 20
 # the form (files included) is kept in an annotation: all of an object's are at most
@@ -107,6 +111,8 @@ def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
     name(spec.name, "app name")
     if len(spec.name) > MAX_APP_NAME:
         raise ValueError(f"an app's name is at most {MAX_APP_NAME} characters")
+    if spec.name.endswith(PUBLIC):  # another app's public Service's name (review)
+        raise ValueError(f"an app's name can't end in {PUBLIC}")
     if spec.name == STACK_SECRET:
         raise ValueError(f"{STACK_SECRET} is the stack's own")
     if not IMAGE.match(spec.image) or ".." in spec.image:
@@ -133,6 +139,13 @@ def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
         ports.add((p.port, p.protocol))
         if p.name:
             name(p.name[:15], "port name")
+    if spec.address:
+        if not any(p.public for p in spec.ports):
+            raise ValueError("an address is for ports on a MicroCloud address: tick one")
+        try:
+            ipaddress.IPv4Address(spec.address)  # no leading zeros, as LXD's check (review)
+        except ValueError:
+            raise ValueError(f"{spec.address!r} isn't an IPv4 address") from None
     if v := spec.volume:
         if v.storage_class not in CLASSES:
             raise ValueError(f"storage: {' or '.join(CLASSES)}")
@@ -364,6 +377,46 @@ def service(spec: AppSpec) -> dict[str, Any] | None:
     }
 
 
+PUBLIC = "-public"
+
+
+def public_name(app: str) -> str:
+    return f"{app}{PUBLIC}"
+
+
+def public_service(spec: AppSpec) -> dict[str, Any] | None:
+    """Its public ports on a MicroCloud address (K4a): a LoadBalancer Service the app's
+    controller gives an OVN load balancer; None without any."""
+    ports = [p for p in spec.ports if p.public]
+    if not ports:
+        return None
+    meta: dict[str, Any] = {
+        "name": public_name(spec.name),
+        "namespace": spec.stack,
+        "labels": labels(spec),
+    }
+    if spec.address:
+        meta["annotations"] = {ADDRESS_ANNOTATION: spec.address}
+    return {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": meta,
+        "spec": {
+            "type": "LoadBalancer",
+            "selector": {"app.kubernetes.io/name": spec.name},
+            "ports": [
+                {
+                    "name": p.name or f"{p.protocol.lower()}-{p.port}",
+                    "port": p.port,
+                    "targetPort": p.port,
+                    "protocol": p.protocol,
+                }
+                for p in ports
+            ],
+        },
+    }
+
+
 def claim(spec: AppSpec) -> dict[str, Any] | None:
     """Its own claim; None without a volume, or with an existing claim."""
     if not spec.volume or spec.volume.claim:
@@ -470,4 +523,5 @@ def spec_of(stack: str, form: dict[str, Any]) -> AppSpec:
         files=[File(**f) for f in form.get("files") or []],
         pull=str(form.get("pull", "")),
         registry=str(form.get("registry", "")),
+        address=str(form.get("address", "")),
     )

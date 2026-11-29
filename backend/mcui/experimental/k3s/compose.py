@@ -152,9 +152,11 @@ def _service(service: str, spec: dict[str, Any], named: dict[str, str]) -> dict[
         notes.append(f"{', '.join(secret_like)} {verb} secret: made secret values (write-only)")
     ports, published = _ports(spec.get("ports"), spec.get("expose"), notes)
     if published:
+        shown = ", ".join(f"{p}/{q}" for p, q, public in ports if public)
         notes.append(
-            f"published on {', '.join(published)}: reaching it from outside comes with exposing"
-            " (K4); in the stack it's reached by name"
+            f"published ({', '.join(published)}): starts on a MicroCloud address at the "
+            f"container's port ({shown}), from the cluster's services pool; untick it to keep "
+            "it inside"
         )
     refuse: list[str] = []
     volume, files = _volumes(spec.get("volumes"), notes, refuse)
@@ -174,7 +176,10 @@ def _service(service: str, spec: dict[str, Any], named: dict[str, str]) -> dict[
         "replicas": replicas,
         "env": env,
         "secret_env": {},
-        "ports": [{"port": p, "protocol": proto, "name": ""} for p, proto in ports],
+        "ports": [
+            {"port": p, "protocol": proto, "name": "", "public": public}
+            for p, proto, public in ports
+        ],
         "volume": volume,
         "files": files,
         "cpu": _cpu(limits.get("cpus") or spec.get("cpus"), notes),
@@ -240,22 +245,26 @@ def _environment(raw: Any) -> tuple[list[dict[str, str]], list[str]]:
     return list(env.values()), notes
 
 
-def _ports(raw: Any, expose: Any, notes: list[str]) -> tuple[list[tuple[int, str]], list[str]]:
-    """The container's ports (what others in the stack reach), and the published ones."""
-    ports: list[tuple[int, str]] = []
+def _ports(
+    raw: Any, expose: Any, notes: list[str]
+) -> tuple[list[tuple[int, str, bool]], list[str]]:
+    """The container's ports (what others in the stack reach), each published or not, and
+    the published ports as the file gives them (the host's side)."""
+    ports: list[tuple[int, str, bool]] = []
     published: list[str] = []
     for item in _list(raw) + [str(e) for e in _list(expose)]:
+        pub = ""
         if isinstance(item, dict):
             target, proto = item.get("target"), str(item.get("protocol") or "tcp")
-            if item.get("published"):
-                published.append(str(item["published"]))
+            pub = str(item.get("published") or "")
         else:
             text = str(item)
             spec, _, proto = text.partition("/")
             parts = spec.split(":")
             target = parts[-1]
-            if len(parts) > 1 and parts[-2]:
-                published.append(parts[-2])
+            pub = parts[-2] if len(parts) > 1 else ""
+        if pub:
+            published.append(pub)
         proto = (proto or "tcp").upper()
         try:
             port = int(str(target).split("-")[0])
@@ -267,8 +276,12 @@ def _ports(raw: Any, expose: Any, notes: list[str]) -> tuple[list[tuple[int, str
             continue
         if "-" in str(target):
             notes.append(f"port range {target}: only {port} is taken")
-        if (port, proto) not in ports:
-            ports.append((port, proto))
+        known = {(p, q): i for i, (p, q, _) in enumerate(ports)}
+        if (port, proto) in known:  # published once is published
+            i = known[(port, proto)]
+            ports[i] = (port, proto, ports[i][2] or bool(pub))
+        else:
+            ports.append((port, proto, bool(pub)))
     return ports, published
 
 

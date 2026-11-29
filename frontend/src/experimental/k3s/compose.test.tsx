@@ -39,8 +39,14 @@ const SERVICES: api.ComposeService[] = [
   {
     service: "wordpress",
     name: "wordpress",
-    form: form({ name: "wordpress", image: "wordpress:6.7", env: [{ name: "WORDPRESS_DB_HOST", value: "db:3306", from_secret: "" }], files: [{ path: "/etc/php.ini", content: "" }] }),
-    notes: ["published on 8080: reaching it from outside comes with exposing (K4)"],
+    form: form({
+      name: "wordpress",
+      image: "wordpress:6.7",
+      env: [{ name: "WORDPRESS_DB_HOST", value: "db:3306", from_secret: "" }],
+      files: [{ path: "/etc/php.ini", content: "" }],
+      ports: [{ port: 80, protocol: "TCP", name: "", public: true }],
+    }),
+    notes: ["published (8080): starts on a MicroCloud address at the container's port (80/TCP), from the cluster's services pool; untick it to keep it inside"],
     refused: "",
     after: ["db"],
     secret_like: [],
@@ -68,7 +74,12 @@ describe("Compose files into a stack (D102, K3c)", () => {
     const builder = within(s.getByRole("group", { name: "Service builder" }));
     expect(builder.getByRole("alert")).toHaveTextContent("Can't be deployed here: it builds its image");
     expect(builder.getByRole("checkbox")).toBeDisabled();
-    expect(s.getByText(/published on 8080/)).toBeInTheDocument();
+    expect(s.getByText(/published \(8080\)/)).toBeInTheDocument();
+    // published: on a MicroCloud address, unless unticked (K4a)
+    const pub = s.getByLabelText("wordpress port 80/TCP on a MicroCloud address");
+    expect(pub).toBeChecked();
+    fireEvent.click(pub);
+    fireEvent.click(pub);
     expect(s.getByText("After db.")).toBeInTheDocument();
     // a variable made secret, a volume's size, a config file's content
     // a password-looking one starts secret (write-only)
@@ -90,7 +101,13 @@ describe("Compose files into a stack (D102, K3c)", () => {
         volume: expect.objectContaining({ size_gib: 20 }),
       }),
     );
-    expect(second).toEqual(expect.objectContaining({ name: "wordpress", files: [{ path: "/etc/php.ini", content: "upload_max_filesize = 64M" }] }));
+    expect(second).toEqual(
+      expect.objectContaining({
+        name: "wordpress",
+        files: [{ path: "/etc/php.ini", content: "upload_max_filesize = 64M" }],
+        ports: [{ port: 80, protocol: "TCP", name: "", public: true }],
+      }),
+    );
   });
 
   it("says why a file can't be read, and asks a viewer nothing", async () => {

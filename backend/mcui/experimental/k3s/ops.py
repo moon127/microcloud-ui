@@ -304,12 +304,35 @@ class Ops:
                 {"protocol": "tcp", "listen_port": str(port), "target_backend": list(backends)}
             ],
         }
+        await self.make_load_balancer(project, network, body)
+
+    # --- Services' load balancers (K4a) -------------------------------------------------
+
+    async def load_balancers(self, project: str, network: str) -> list[dict[str, Any]]:
+        got = await self.lxd.get(
+            f"/1.0/networks/{network}/load-balancers", project=project, recursion="1"
+        )
+        return [x for x in got or [] if isinstance(x, dict)]
+
+    async def make_load_balancer(self, project: str, network: str, body: dict[str, Any]) -> None:
+        """Made in an operation, which checks the address: waited for (D102 review)."""
         await operations.run(
             self.lxd,
             "POST",
             f"/1.0/networks/{network}/load-balancers",
             params={"project": project},
             json=body,
+        )
+
+    async def put_load_balancer(
+        self, project: str, network: str, listen: str, body: dict[str, Any]
+    ) -> None:
+        await operations.run(
+            self.lxd,
+            "PUT",
+            f"/1.0/networks/{network}/load-balancers/{listen}",
+            params={"project": project},
+            json={k: body[k] for k in ("description", "config", "backends", "ports")},
         )
 
     async def lb_targets(

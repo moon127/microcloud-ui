@@ -102,6 +102,13 @@ class Services:
             self.alerts.store.resolve_all()
         if self.browser is not None:
             self._housekeeping = asyncio.create_task(self._housekeep())
+        # experimental features with background work start and stop with the app (D101)
+        for name, feature in self.experimental.items():
+            if start := getattr(feature, "start", None):
+                try:
+                    await start()
+                except Exception as e:  # noqa: BLE001 - a feature never stops the app
+                    log.warning("experimental feature %s didn't start: %s", name, e)
 
     async def aclose(self) -> None:
         for task in (self._housekeeping, self._alerting):
@@ -109,6 +116,12 @@ class Services:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+        for name, feature in self.experimental.items():
+            if close := getattr(feature, "aclose", None):
+                try:
+                    await close()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("experimental feature %s didn't stop cleanly: %s", name, e)
         if self.collector is not None:
             await self.collector.stop()
         for c in {id(c): c for c in (self.lxd, self.metrics_lxd) if c is not None}.values():

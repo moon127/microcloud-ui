@@ -158,8 +158,50 @@ routers the next address there without checking load balancers.
   Update image and Scale drop what only the YAML set.
 - Edits, image changes and YAML are audited (`k3s.app.edit`, `.image`, `.yaml`).
 - StatefulSets (several replicas, each with its own volume) moved to K5: an app of one
-  replica on a `ceph` volume covers a database. Reaching apps from outside the cluster
-  is K4; until then, `kubectl port-forward` with the kubeconfig.
+  replica on a `ceph` volume covers a database.
+
+**MicroCloud addresses (K4a):** tick **On a MicroCloud address** for a port, and the app
+is reached from outside the cluster at an address of the cluster's **services** pool
+(cluster admins add one on the Kubernetes page, beside the API pools), on that same
+port. Leave **The address** empty for the next free one, or give one in a services pool
+the project may use. The app's page says where it's **Reached at** (or why it has no
+address yet), and the cluster's page lists every address under **Addresses**.
+
+![A cluster's apps and their addresses](../screenshots/k3s-cluster.png)
+
+- The app makes an OVN load balancer for the port's own Service (`<app>-public`, of type
+  LoadBalancer), to every Ready node's NodePort: Kubernetes takes it on from there to
+  wherever the pods are. Its address is written into the Service, so `kubectl get svc`
+  shows it.
+- The same goes for any Service of type LoadBalancer made with `kubectl` or Helm. Ask
+  for an address with the annotation `microcloud-ui/address: 203.0.113.20` (or
+  `spec.loadBalancerIP`); a Service with a `loadBalancerClass` is left to that class.
+- **What waits for microcloud-ui:** the load balancers are LXD's, and traffic never
+  goes through the app, so they keep working while it's stopped (pods restarting,
+  rollouts, nodes rebooting). Only changes wait for it: a new Service, changed ports,
+  a removed Service's load balancer, and nodes coming or going. It looks every 15 s, and
+  at once after a deploy, an edit or an app's delete; an upgrade takes each node out and
+  puts it back.
+- A load balancer is removed only when its Service is known to be gone: a cluster it
+  can't reach changes nothing. Deleting the cluster removes them all. Each is tagged in
+  LXD (`user.mcui.k3s.*`) with its cluster and Service; others on the network are never
+  touched.
+- TCP and UDP, IPv4 only; a Service needs its NodePorts (the default). With
+  `externalTrafficPolicy: Local`, only the nodes running its ready pods get its
+  traffic. k3s's own Traefik (`kube-system`) isn't given an address yet: web addresses
+  for it come with K4b. OVN's load balancers have no health checks: a node that's
+  stopped without the app knowing gets some new connections until the app sees it isn't
+  Ready.
+- **Anyone with the kubeconfig** (or a chart running in the cluster) can make
+  LoadBalancer Services, and each takes a pool address: a cluster has at most 32. Give a
+  cluster its own pool (a pool for one project) when others share the uplink.
+- An app's name can't end in `-public` (the name of another app's public Service), and
+  an app never takes over or deletes a `<app>-public` Service it didn't make.
+- An asked-for address is checked when you deploy or save: it must be in a services pool
+  the project may use. Changing it moves the app only once the new address is made; if
+  it can't be, the app keeps the old one and says why.
+- Compose files: a published port (`8080:80`) starts ticked, on the container's port
+  (80); untick it to keep the app inside the cluster.
 
 **Compose files (K3c):** **Import a Compose file** (on the cluster's page, beside Deploy
 an app) takes a `docker-compose.yml`, pasted or chosen, and shows each service as the app
@@ -244,8 +286,8 @@ made, by name, are deleted. The project must have its own storage volumes
   is fixed. Until then a project admin can see a cluster, and nothing more: making,
   upgrading and deleting one, and its kubeconfig, are for cluster admins.
 - **One cluster per project.** Nodes are VMs only.
-- **Not yet:** restoring a snapshot, adding nodes,
-  exposing apps (K4).
+- **Not yet:** restoring a snapshot, adding nodes, web addresses (K4b), network pools
+  (K4c).
 
 ## Live tests
 
@@ -263,6 +305,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K7 | Three nodes, Upgrade | Each node drained, upgraded and uncordoned in turn; the API answers throughout |
 | K8 | Deploy an app into a new stack: a database (postgres, a ceph volume, its password from a stack secret) and an app that uses it (another app's address, the same stack secret) | Both ready; the app's logs show it connected; the claim on the Volumes page as an LXD volume |
 | K11 | Import a Compose file with two services (an app and its database, a named volume, a password marked Secret) into a new stack | Both deployed, the database first; the app reaches it by name; the password write-only |
+| K12 | A services pool; deploy an app with a port on a MicroCloud address (empty: the next free one), then one asking for an address; `kubectl expose deployment … --type=LoadBalancer` | Each reached from the LAN on its address; `kubectl get svc` shows it; deleting the app or Service removes its load balancer (Networks → Load balancers) |
 | K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
@@ -547,7 +590,7 @@ Per port, one of:
 |---|---|
 | **Inside the cluster only** | A ClusterIP Service (the default). |
 | **On a MicroCloud address** | A Service of type LoadBalancer. The app makes an OVN load balancer on an uplink address (chosen or the next free one), with that port to every node's NodePort, and writes the address into the Service's status. Any TCP or UDP. |
-| **Web address (HTTP/HTTPS)** | An Ingress through k3s's Traefik. The cluster has one OVN load balancer for ports 80 and 443. You give a host name and point DNS at that address. TLS comes from a certificate you upload, or later from Let's Encrypt with cert-manager. |
+| **Web address (HTTP/HTTPS)** (K4b) | An Ingress through k3s's Traefik. The cluster has one OVN load balancer for ports 80 and 443. You give a host name and point DNS at that address. TLS comes from a certificate you upload, or later from Let's Encrypt with cert-manager. |
 
 The same controller handles LoadBalancer Services made with `kubectl` or Helm, so
 standard charts get real MicroCloud addresses. Removing the Service removes its load

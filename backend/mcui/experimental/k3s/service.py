@@ -10,6 +10,7 @@ why, and the cluster can then be deleted (which cleans up whatever was made).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import json
 import logging
@@ -24,7 +25,7 @@ import httpx
 
 from mcui import experimental
 from mcui.alerts.store import Alert
-from mcui.experimental.k3s import addresses, nodes
+from mcui.experimental.k3s import addresses, lbs, nodes
 from mcui.experimental.k3s.nodes import Size
 from mcui.experimental.k3s.ops import Ops
 from mcui.experimental.k3s.stacks import Stacks
@@ -131,6 +132,9 @@ class K3s:
         self._status: dict[str, tuple[float, dict[str, Any]]] = {}
         self._pick_lock = asyncio.Lock()
         self.stacks = Stacks(self._apps_kubeconfig, store.audit)
+        self.lbs = lbs.Controller(self)  # Services' MicroCloud addresses (K4a)
+        self.stacks.changed = self.lbs.kick
+        self._lbs_task: asyncio.Task[None] | None = None
         experimental.tables(self.db, "k3s", TABLES)
         # a job a restart cut short can't be resumed: say so, so it can be deleted
         self.db.execute(
@@ -149,6 +153,25 @@ class K3s:
     @property
     def db(self) -> Any:
         return self.store.db
+
+    async def start(self) -> None:
+        """With the app (Services.start): Services' load balancers looked after."""
+        self._lbs_task = asyncio.create_task(self.lbs.run())
+
+    async def aclose(self) -> None:
+        if self._lbs_task is not None:
+            self._lbs_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._lbs_task
+        await self.stacks.aclose()
+
+    async def _lbs_now(self, project: str) -> None:
+        """Services' load balancers brought up to date now (nodes in or out), never failing
+        what called it: the background pass tries again."""
+        try:
+            await self.lbs.sync(project)
+        except Exception as e:  # noqa: BLE001
+            log.warning("k3s addresses in %s: %s", project, e)
 
     def _ops(self) -> Ops:
         ops = self.ops()
@@ -590,6 +613,22 @@ class K3s:
                 return got, ""
         return None, f"uplink {uplink}'s {use} pools have no free address"
 
+    async def in_pool(self, project: str, network: str, use: str, address: str) -> str:
+        """'' if ``address`` is in one of ``use``'s pools the project may take from on the
+        network's uplink; else why not. An asked-for address stays inside what cluster
+        admins set aside (K4a)."""
+        try:
+            wanted = addresses.address(address)
+        except ValueError:
+            return f"{address!r} isn't an IPv4 address"
+        uplink = await self._ops().uplink_of(project, network)
+        for p in self.pools(uplink):
+            if p["use"] != use or p["project"] not in ("", project):
+                continue
+            if addresses.address(p["first"]) <= wanted <= addresses.address(p["last"]):
+                return ""
+        return f"{address} isn't in a {use} pool of uplink {uplink} for this project"
+
     async def _run(
         self, ops: Ops, project: str, node: str, script: str, what: str, timeout: float = 900
     ) -> str:
@@ -710,6 +749,8 @@ class K3s:
             # every csi-* in the project, which may hold a kept one (D102 review)
             step("listing the cluster's volumes")
             theirs = await self._volumes(ops, project, row)
+        step("removing its Services' load balancers")
+        await self.lbs.remove_all(ops, project, row["network"])
         if row["lb_address"]:  # only one it made (or was making)
             step("removing the API's load balancer")
             await ops.delete_lb(project, row["network"], row["lb_address"])
@@ -867,6 +908,7 @@ class K3s:
                         step(f"draining {n}")
                         drained = True
                         await self._run(ops, project, n, nodes.drain_script(n), f"draining {n}")
+                        await self._lbs_now(project)  # cordoned: out of Services' too
                     step(f"upgrading {n} to {version}")
                     await self._run(
                         ops,
@@ -881,6 +923,7 @@ class K3s:
                 finally:
                     if drained:  # uncordoned whatever happened (D102 review)
                         await self._uncordon(ops, project, n)
+                        await self._lbs_now(project)
                     if out_of_lb:  # and back in the load balancer
                         await self._lb_all(ops, project, row)
             if many and row["lb_address"]:  # one a restart cut short left out, too

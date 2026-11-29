@@ -11,6 +11,7 @@ beforeEach(() => {
   // the cluster page's Apps section (K3a; its own tests are in apps.test.tsx)
   vi.spyOn(api, "fetchApps").mockResolvedValue([]);
   vi.spyOn(api, "fetchStacks").mockResolvedValue([]);
+  vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 0, error: "", services: [], next: null, why: "" });
 });
 
 const OPTIONS: api.Options = {

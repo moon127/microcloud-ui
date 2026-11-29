@@ -84,6 +84,8 @@ class FakeOps:
         self.fail_lb_update = False
         self.cordoned: set[str] = set()
         self.ran: list[tuple[str, str]] = []  # (node, script)
+        self.svc_lbs: dict[str, dict] = {}  # Services' load balancers (K4a), by address
+        self.fail_lbs_list = False
 
     async def uplink_of(self, project, network):
         return "UP"
@@ -92,7 +94,8 @@ class FakeOps:
         return [("UP", dict(self.uplink_config))]
 
     async def used_addresses(self, uplink):
-        return self.used + [ip_network(lb[1]) for lb in self.lbs]
+        taken = [lb[1] for lb in self.lbs] + list(self.svc_lbs)
+        return self.used + [ip_network(a) for a in taken]
 
     async def project_config(self, project):
         return dict(self.config)
@@ -219,6 +222,23 @@ class FakeOps:
 
     async def delete_lb(self, project, network, listen):
         self.lbs = [lb for lb in self.lbs if lb[1] != listen]
+        self.svc_lbs.pop(listen, None)
+
+    async def load_balancers(self, project, network):
+        if self.fail_lbs_list:
+            raise LXDError("LXD is busy", 503)
+        return [{"listen_address": a, **b} for a, b in self.svc_lbs.items()]
+
+    async def make_load_balancer(self, project, network, body):
+        listen = body["listen_address"]
+        taken = listen in self.lb_taken or any(lb[1] == listen for lb in self.lbs)
+        if taken or listen in self.svc_lbs:
+            raise LXDError(f'Listen address "{listen}" overlaps with another network or NIC', 400)
+        self.svc_lbs[listen] = {k: v for k, v in body.items() if k != "listen_address"}
+
+    async def put_load_balancer(self, project, network, listen, body):
+        self.calls.append(("put-lb", listen))
+        self.svc_lbs[listen] = dict(body)
 
 
 def k3s_with(ops, **kw):

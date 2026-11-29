@@ -8,6 +8,7 @@ import {
   createCluster,
   deleteCluster,
   deleteStack,
+  fetchAddresses,
   fetchApps,
   fetchCluster,
   fetchStacks,
@@ -122,6 +123,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
         </div>
       )}
       {(c.state === "ready" || c.state === "upgrading") && <Apps project={c.project} />}
+      {(c.state === "ready" || c.state === "upgrading") && <Addresses project={c.project} />}
       {ups.length > 0 && (
         <section aria-label="Upgrades">
           <p>
@@ -389,6 +391,60 @@ function Form({
         Make the cluster
       </button>
     </form>
+  );
+}
+
+/** Its Services on MicroCloud addresses (K4a): OVN load balancers the app looks after. */
+function Addresses({ project }: { project: string }) {
+  const { version } = useActions();
+  const got = useApi(`k3s:addresses:${project}:${version}`, () => fetchAddresses(project), 30_000);
+  const a = got.data;
+  return (
+    <section aria-label="Addresses">
+      <h2>Addresses</h2>
+      {got.error && <p role="alert">{got.error}</p>}
+      {a?.error && <p role="alert">Not looked at just now: {a.error}</p>}
+      {a && a.services.length === 0 && (
+        <p className="muted">
+          No app on a MicroCloud address yet. Tick &ldquo;On a MicroCloud address&rdquo; for a port, or make a Service of type
+          LoadBalancer.
+        </p>
+      )}
+      {a && a.services.length > 0 && (
+        <div className="scroll">
+          <table aria-label="Addresses">
+            <thead>
+              <tr>
+                <th>Namespace</th>
+                <th>Service</th>
+                <th>Address</th>
+                <th>Ports</th>
+              </tr>
+            </thead>
+            <tbody>
+              {a.services.map((s) => (
+                <tr key={`${s.namespace}/${s.name}`}>
+                  <td>{s.namespace}</td>
+                  <td>{s.name}</td>
+                  <td>
+                    {s.address || "—"}
+                    {s.error && <span className="muted"> ({s.error})</span>}
+                  </td>
+                  <td>{s.ports.join(", ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {a && (
+        <p className="muted">
+          {a.next
+            ? `Next free address: ${a.next}, from the uplink's services pools (cluster admins: the Kubernetes page).`
+            : `No free address: ${a.why}.`}
+        </p>
+      )}
+    </section>
   );
 }
 

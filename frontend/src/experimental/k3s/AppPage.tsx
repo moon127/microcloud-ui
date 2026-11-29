@@ -170,6 +170,18 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           )}
         </Confirm>
       )}
+      {d.public?.service && (
+        <section aria-label="Reached at">
+          <h2>Reached at</h2>
+          {d.public.address ? (
+            <p>
+              {(d.public.ports ?? []).map((p) => `${d.public?.address}:${p.split("/")[0]}${p.endsWith("/UDP") ? " (UDP)" : ""}`).join(", ")}
+            </p>
+          ) : (
+            <p className="muted">No MicroCloud address yet{d.public.error ? `: ${d.public.error}` : ": it comes within a few seconds"}.</p>
+          )}
+        </section>
+      )}
       <h2>Pods</h2>
       {d.pods.length === 0 ? (
         <p className="muted">None running.</p>

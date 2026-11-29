@@ -219,6 +219,24 @@ function Import({ project, stacks }: { project: string; stacks: string[] }) {
                       </tbody>
                     </table>
                   )}
+                  {s.form.ports.length > 0 && (
+                    <p className="actions">
+                      Ports:{" "}
+                      {s.form.ports.map((p, i) => (
+                        <label key={`${p.port}/${p.protocol}`}>
+                          <input
+                            type="checkbox"
+                            aria-label={`${s.name} port ${p.port}/${p.protocol} on a MicroCloud address`}
+                            checked={!!p.public}
+                            onChange={(ev) =>
+                              change(s.name, (x) => ({ ...x, form: { ...x.form, ports: x.form.ports.map((y, j) => (j === i ? { ...y, public: ev.target.checked } : y)) } }))
+                            }
+                          />{" "}
+                          {p.port}/{p.protocol} on a MicroCloud address
+                        </label>
+                      ))}
+                    </p>
+                  )}
                   {s.form.volume && (
                     <p className="actions">
                       Volume at {s.form.volume.mount_path}:{" "}

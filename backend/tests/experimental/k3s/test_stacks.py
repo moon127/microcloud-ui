@@ -27,6 +27,8 @@ COLLECTIONS = {
     "persistentvolumeclaims",
     "pods",
     "events",
+    "nodes",
+    "endpointslices",
 }
 
 
@@ -42,7 +44,10 @@ class FakeK8s:
         self.down = False
         self.fail_apply = False
         self.json_patches: list[str] = []
-        self.stale = 0  # the next json-patches find the object changed (a controller's update)
+        self.stale = 0
+        self.status_patches: list[
+            str
+        ] = []  # the next json-patches find the object changed (a controller's update)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.down:
@@ -95,6 +100,10 @@ class FakeK8s:
                     else:
                         obj["metadata"]["managedFields"] = op["value"]
                 self.json_patches.append(path)
+            elif path.endswith("/status") and path[: -len("/status")] in self.objects:
+                _merge(self.objects[path[: -len("/status")]], body)  # a status subresource
+                self.status_patches.append(path)
+                return httpx.Response(200, json=self.objects[path[: -len("/status")]])
             else:  # merge patch
                 if path not in self.objects:
                     return httpx.Response(404, json={"message": "not found"})

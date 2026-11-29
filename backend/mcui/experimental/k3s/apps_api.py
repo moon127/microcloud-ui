@@ -22,6 +22,7 @@ from mcui.experimental.k3s.kube import KubeError
 from mcui.experimental.k3s.service import K3s
 from mcui.experimental.k3s.service import Problem as ClusterProblem
 from mcui.experimental.k3s.stacks import Problem
+from mcui.lxd.client import LXDError
 
 router = APIRouter(prefix="/projects/{project}")  # under the feature's /api/experimental/k3s
 
@@ -56,6 +57,7 @@ class PortIn(BaseModel):
     port: int = Field(ge=1, le=65535)
     protocol: Literal["TCP", "UDP"] = "TCP"
     name: str = Field(default="", max_length=15)
+    public: bool = False  # on a MicroCloud address too (K4a)
 
 
 class EnvIn(BaseModel):
@@ -101,6 +103,7 @@ class Deploy(BaseModel):
     registry: str = Field(default="", max_length=260)
     registry_username: str = Field(default="", max_length=256)  # write-only, with the
     registry_password: str = Field(default="", max_length=4096)  # registry's password
+    address: str = Field(default="", max_length=15)  # its public ports' (K4a); "": next free
 
     def auth(self) -> tuple[str, str] | None:
         if self.registry_username and self.registry_password:
@@ -119,7 +122,7 @@ class Deploy(BaseModel):
             replicas=self.replicas,
             env=[apps.Env(e.name, e.value, e.from_secret) for e in self.env],
             secret_env=sorted(self.secret_env),
-            ports=[apps.Port(p.port, p.protocol, p.name) for p in self.ports],
+            ports=[apps.Port(p.port, p.protocol, p.name, p.public) for p in self.ports],
             volume=apps.Volume(
                 self.volume.size_gib,
                 self.volume.mount_path,
@@ -138,6 +141,7 @@ class Deploy(BaseModel):
             files=[apps.File(f.path, f.content) for f in self.files],
             pull=self.pull,
             registry=self.registry.strip().lower(),
+            address=self.address.strip(),
         )
 
 
@@ -163,10 +167,26 @@ async def list_apps(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> lis
 async def deploy(
     project: ProjectName, body: Deploy, session: ProjectManageDep, k3s: K3sDep
 ) -> dict[str, str]:
+    await _address_ok(k3s, project, body)
     await _do(
         k3s.stacks.deploy(project, body.spec(), body.secret_env, session.user.username, body.auth())
     )
     return {"status": "deployed"}
+
+
+async def _address_ok(k3s: K3s, project: str, body: Deploy) -> None:
+    """An asked-for address in a services pool the project may use, said at once rather
+    than on the app's page later (review)."""
+    address = body.address.strip()
+    row = k3s.row(project)
+    if not address or row is None or not any(p.public for p in body.ports):
+        return
+    try:
+        why = await k3s.in_pool(project, row["network"], "services", address)
+    except (ClusterProblem, LXDError) as e:
+        why = str(e)
+    if why:
+        raise HTTPException(status_code=400, detail=why)
 
 
 @router.put("/apps/{stack}/{app}")
@@ -181,6 +201,7 @@ async def edit_app(
     """The same form, applied as a rolling update. Secret values left out are kept."""
     if (body.stack, body.name) != (stack, app):
         raise HTTPException(status_code=400, detail="an app's stack and name can't change")
+    await _address_ok(k3s, project, body)
     notes = await _do(
         k3s.stacks.update(project, body.spec(), body.secret_env, session.user.username, body.auth())
     )
@@ -232,7 +253,32 @@ async def put_yaml(
 async def get_app(
     project: ProjectName, stack: Stack, app: App, _: ProjectReadDep, k3s: K3sDep
 ) -> dict[str, Any]:
-    return await _do(k3s.stacks.app(project, stack, app))
+    got = await _do(k3s.stacks.app(project, stack, app))
+    if got.get("public"):  # why it has no address yet, if the controller said (K4a)
+        seen = k3s.lbs.state(project).services.get(f"{stack}/{got['public']['service']}")
+        got["public"]["error"] = (seen or {}).get("error", "")
+    return got
+
+
+@router.get("/addresses")
+async def service_addresses(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> dict[str, Any]:
+    """The cluster's Services on MicroCloud addresses, as the last pass found them, and
+    the services pools' next free address (K4a)."""
+    row = k3s.row(project)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"project {project} has no cluster")
+    state = k3s.lbs.state(project)
+    try:
+        nxt, why = await k3s.lbs.next_free(project, row["network"])
+    except (ClusterProblem, LXDError) as e:
+        nxt, why = None, str(e)
+    return {
+        "at": state.at,
+        "error": state.error,
+        "services": sorted(state.services.values(), key=lambda s: (s["namespace"], s["name"])),
+        "next": nxt,
+        "why": why,
+    }
 
 
 @router.get("/apps/{stack}/{app}/pods/{pod}/logs")

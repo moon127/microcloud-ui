@@ -7,6 +7,7 @@ import {
   deployApp,
   editApp,
   fetchApp,
+  fetchAddresses,
   fetchApps,
   fetchStacks,
   fetchStackSecrets,
@@ -21,6 +22,9 @@ import {
 
 const NAME = "[a-z]([a-z0-9\\-]{0,38}[a-z0-9])?";
 const NAME_TITLE = "lower-case letters, digits and -, starting with a letter; at most 40";
+// no leading zeros, as the server's check (review)
+const OCTET = "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])";
+const IPV4 = `(${OCTET}\\.){3}${OCTET}`;
 
 /** Deploy an app into a stack (D102, K3a): an app and its database, say. */
 export default function DeployPage() {
@@ -98,7 +102,12 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
   const [image, setImage] = useState(f?.image ?? "");
   const [replicas, setReplicas] = useState(f?.replicas ?? 1);
   const [env, setEnv] = useState<Row[]>(rowsOf(editing));
-  const [ports, setPorts] = useState<{ port: number; protocol: "TCP" | "UDP" }[]>(f?.ports.map((p) => ({ port: p.port, protocol: p.protocol })) ?? []);
+  const [ports, setPorts] = useState<{ port: number; protocol: "TCP" | "UDP"; public: boolean }[]>(
+    f?.ports.map((p) => ({ port: p.port, protocol: p.protocol, public: !!p.public })) ?? [],
+  );
+  const [address, setAddress] = useState(f?.address ?? "");
+  const anyPublic = ports.some((p) => p.public);
+  const addrs = useApi(`k3s:addresses:${project}`, () => fetchAddresses(project));
   const [vol, setVol] = useState<Vol | null>(f?.volume ? { ...f.volume, claim: f.volume.claim ?? "" } : null);
   const [files, setFiles] = useState(f?.files ?? []);
   const [cpu, setCpu] = useState(f?.cpu ?? "");
@@ -157,6 +166,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
         .map((r): EnvVar => (r.kind === "stack" ? { name: r.name, value: "", from_secret: r.value } : { name: r.name, value: r.value, from_secret: "" })),
       secret_env: Object.fromEntries(env.filter((r) => r.kind === "secret" && r.name).map((r) => [r.name, r.value])),
       ports: ports.map((p) => ({ ...p, name: "" })),
+      address: anyPublic ? address.trim() : "",
       volume: vol,
       files: files.filter((x) => x.path),
       cpu,
@@ -325,16 +335,45 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
               <option>TCP</option>
               <option>UDP</option>
             </select>
+            <label>
+              <input
+                type="checkbox"
+                aria-label={`Port ${i + 1} on a MicroCloud address`}
+                checked={p.public}
+                onChange={(e) => setPorts(ports.map((q, j) => (j === i ? { ...q, public: e.target.checked } : q)))}
+              />{" "}
+              On a MicroCloud address
+            </label>
             <button type="button" className="link" onClick={() => setPorts(ports.filter((_, j) => j !== i))}>
               Remove
             </button>
           </p>
         ))}
         <p className="actions">
-          <button type="button" onClick={() => setPorts([...ports, { port: 80, protocol: "TCP" }])}>
+          <button type="button" onClick={() => setPorts([...ports, { port: 80, protocol: "TCP", public: false }])}>
             Add a port
           </button>
         </p>
+        {anyPublic && (
+          <label className="field">
+            {editing
+              ? "The address (optional; empty: keep the one it has, or the next free one)"
+              : `The address (optional; empty: the next free one of the cluster's services pool${addrs.data?.next ? `, ${addrs.data.next}` : ""})`}
+            <input
+              value={address}
+              inputMode="decimal"
+              pattern={IPV4}
+              title="an IPv4 address in the cluster's services pool"
+              placeholder={addrs.data?.next ?? "e.g. 203.0.113.20"}
+              onChange={(e) => setAddress(e.target.value)}
+            />
+          </label>
+        )}
+        {anyPublic && addrs.data && !addrs.data.next && !address && (
+          <p className="muted" role="note">
+            No free address yet: {addrs.data.why}. It deploys anyway; its address comes once a pool has one.
+          </p>
+        )}
       </fieldset>
 
       <fieldset>

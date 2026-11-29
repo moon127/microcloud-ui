@@ -175,7 +175,8 @@ export interface AppForm {
   replicas: number;
   env: EnvVar[];
   secret_env: string[];
-  ports: { port: number; protocol: "TCP" | "UDP"; name: string }[];
+  /** public: on a MicroCloud address too, not only inside the cluster (K4a) */
+  ports: { port: number; protocol: "TCP" | "UDP"; name: string; public?: boolean }[];
   /** claim: an existing claim in the stack, instead of a new volume (K3b) */
   volume: { size_gib: number; mount_path: string; storage_class: "ceph" | "cephfs"; claim: string } | null;
   cpu: string;
@@ -189,6 +190,8 @@ export interface AppForm {
   pull?: "" | "always" | "if-not-present";
   /** a private registry's host; its credentials are write-only */
   registry?: string;
+  /** its public ports' address, in a services pool; "": the next free one (K4a) */
+  address?: string;
 }
 
 export interface AppDetail extends AppSummary {
@@ -197,7 +200,23 @@ export interface AppDetail extends AppSummary {
   secret_keys_set: string[];
   pods: PodRow[];
   events: EventRow[];
+  /** its public ports' Service and address (K4a); {} without any */
+  public?: { service?: string; address?: string; ports?: string[]; error?: string };
 }
+
+/** A cluster's Services on MicroCloud addresses, as the controller last found them (K4a). */
+export interface Addresses {
+  /** when it last looked (s); 0: not yet */
+  at: number;
+  /** why it couldn't look */
+  error: string;
+  services: { namespace: string; name: string; ports: string[]; address: string; error: string }[];
+  /** the services pools' next free address, or why there's none */
+  next: string | null;
+  why: string;
+}
+
+export const fetchAddresses = (project: string) => api<Addresses>(`${p(project)}/addresses`);
 
 /** What the deploy form sends: secret_env holds the values, once. */
 export interface NewApp extends Omit<AppForm, "secret_env"> {

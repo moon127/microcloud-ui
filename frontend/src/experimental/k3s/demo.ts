@@ -99,7 +99,7 @@ const WEB: AppDetail = {
       { name: "DB_PASSWORD", value: "", from_secret: "db-password" },
     ],
     secret_env: ["STRIPE_KEY"],
-    ports: [{ port: 8080, protocol: "TCP", name: "" }],
+    ports: [{ port: 8080, protocol: "TCP", name: "", public: true }],
     volume: { size_gib: 5, mount_path: "/srv/uploads", storage_class: "cephfs", claim: "" },
     files: [{ path: "/etc/shop/shop.toml", content: "currency = \"GBP\"\n" }],
     pull: "",
@@ -111,6 +111,7 @@ const WEB: AppDetail = {
     check: { kind: "http", port: 8080, path: "/healthz" },
   },
   secret_keys_set: ["STRIPE_KEY"],
+  public: { service: "web-public", address: "203.0.113.65", ports: ["8080/TCP"], error: "" },
   pods: [pod("web-5c9f8d7b6d-q4xzt", "apps-1"), pod("web-5c9f8d7b6d-w7rkm", "apps-3")],
   events: [
     { time: "2026-11-11T09:00:02Z", type: "Normal", reason: "Pulled", object: "web-5c9f8d7b6d-q4xzt", message: 'Container image "ghcr.io/example/shop:2.3" already present on machine', count: 1 },
@@ -176,11 +177,11 @@ const COMPOSE = {
           { name: "WORDPRESS_DB_HOST", value: "db:3306", from_secret: "" },
           { name: "WORDPRESS_DB_NAME", value: "wordpress", from_secret: "" },
         ],
-        ports: [{ port: 80, protocol: "TCP", name: "" }],
+        ports: [{ port: 80, protocol: "TCP", name: "", public: true }],
         volume: { size_gib: 5, mount_path: "/var/www/html", storage_class: "ceph", claim: "" },
         files: [{ path: "/usr/local/etc/php/conf.d/uploads.ini", content: "upload_max_filesize = 64M" }],
       },
-      notes: ["published on 8080: reaching it from outside comes with exposing (K4); in the stack it's reached by name"],
+      notes: ["published (8080): starts on a MicroCloud address at the container's port (80/TCP), from the cluster's services pool; untick it to keep it inside"],
       refused: "",
       after: ["db"],
       secret_like: [],
@@ -208,6 +209,17 @@ export const K3S_DEMO: Record<string, unknown> = {
   },
   "/api/experimental/k3s/projects/lab/apps/shop/web/pods/web-5c9f8d7b6d-q4xzt/logs": LOG,
   "/api/experimental/k3s/projects/lab/cluster": { cluster: LAB },
+  "/api/experimental/k3s/projects/lab/addresses": {
+    at: 1_762_800_000,
+    error: "",
+    services: [
+      { namespace: "shop", name: "web-public", ports: ["8080/TCP"], address: "203.0.113.65", error: "" },
+      { namespace: "wiki", name: "wiki-public", ports: ["3000/TCP"], address: "203.0.113.66", error: "" },
+      { namespace: "monitoring", name: "grafana", ports: ["80/TCP"], address: "203.0.113.1", error: "" },
+    ],
+    next: "203.0.113.67",
+    why: "",
+  },
 };
 
 /** Answers to POSTs the shots make (a Compose file read). */

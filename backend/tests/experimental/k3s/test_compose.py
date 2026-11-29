@@ -56,14 +56,18 @@ def test_a_wordpress_stack():
         "value": "${not interpolated}",  # $$ is a literal $
         "from_secret": "",
     }
-    assert db["form"]["ports"] == [{"port": 3306, "protocol": "TCP", "name": ""}]
+    assert db["form"]["ports"] == [{"port": 3306, "protocol": "TCP", "name": "", "public": False}]
     assert db["form"]["volume"]["mount_path"] == "/var/lib/mysql"
     assert db["form"]["check"] is None  # health checks are left to the user
     assert any("health check isn't taken" in n for n in db["notes"])
     assert any("look secret" in n or "looks secret" in n for n in db["notes"])
     w = wp["form"]
-    assert w["ports"] == [{"port": 80, "protocol": "TCP", "name": ""}]  # the container's
-    assert any("published on 8080" in n for n in wp["notes"])
+    # the container's, on a MicroCloud address: it was published (K4a)
+    assert w["ports"] == [{"port": 80, "protocol": "TCP", "name": "", "public": True}]
+    assert any(
+        "published (8080): starts on a MicroCloud address at the container's port (80/TCP)" in n
+        for n in wp["notes"]
+    )
     env = {e["name"]: e["value"] for e in w["env"]}
     assert env["WORDPRESS_DB_HOST"] == "db:3306" and env["WORDPRESS_DB_USER"] == "wp"
     assert env["WORDPRESS_DB_PASSWORD"] == ""
@@ -232,7 +236,9 @@ def test_odd_shapes_are_read_or_refused_never_a_crash():
         [s] = compose.read(f"services:\n  a:\n    image: x\n    {field}\n")
         assert isinstance(s["notes"], list)
     [s] = compose.read("services:\n  a:\n    image: x\n    ports: '80'\n    volumes: 'data:/d'\n")
-    assert s["form"]["ports"] == [{"port": 80, "protocol": "TCP", "name": ""}]  # not 8
+    assert s["form"]["ports"] == [
+        {"port": 80, "protocol": "TCP", "name": "", "public": False}
+    ]  # not 8
     assert s["form"]["volume"]["mount_path"] == "/d"  # not /
     [s] = compose.read("services:\n  a:\n    image: x\n    deploy: {replicas: true}\n")
     assert s["form"]["replicas"] == 1
@@ -268,4 +274,12 @@ def test_names_secrets_and_project_paths():
     assert any("mounted twice" in n for n in s["notes"])
     assert not s["refused"]
     [s] = compose.read("services:\n  a:\n    image: x\n    ports: ['127.0.0.1::80']\n")
-    assert not any("published on" in n for n in s["notes"])
+    assert not any("published (" in n for n in s["notes"])
+
+
+def test_expose_keeps_its_protocol():
+    [s] = compose.read("services:\n  a:\n    image: x\n    expose: ['4000/udp', 5000]\n")
+    assert s["form"]["ports"] == [
+        {"port": 4000, "protocol": "UDP", "name": "", "public": False},
+        {"port": 5000, "protocol": "TCP", "name": "", "public": False},
+    ]
