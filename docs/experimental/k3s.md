@@ -146,7 +146,7 @@ routers the next address there without checking load balancers.
   host needs both again).
 - **YAML:** **Show its YAML** shows the app's Deployment as the cluster has it (as JSON,
   which is YAML), to those who manage the project. Cluster admins can change it and
-  **Apply**: it's applied as it is (what's taken out goes), refused if the app changed
+  **Apply**: it's applied as it is (what's taken out goes), refused if its spec changed
   since it was shown. In stacks made here Pod Security still holds, but it refuses the
   pods, not the Deployment: a change it forbids is "applied" and its pods don't start
   (see the app's events). The form shows only what it set itself: saving the form,

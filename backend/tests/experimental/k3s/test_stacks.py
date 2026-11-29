@@ -510,9 +510,14 @@ async def test_image_and_yaml(k8s, stacks):
     k8s.objects[dep]["status"] = {"readyReplicas": 1}
     k8s.objects[dep]["metadata"]["managedFields"] = [{"manager": "x"}]
     k8s.objects[dep]["metadata"]["resourceVersion"] = "42"
+    k8s.objects[dep]["metadata"]["generation"] = 3
     y = await stacks.yaml("lab", "shop", "web")
     assert "status" not in y and "managedFields" not in y["metadata"]
-    assert y["metadata"]["resourceVersion"] == "42"  # an apply of a stale copy is refused
+    assert "resourceVersion" not in y["metadata"] and y["metadata"]["generation"] == 3
+    k8s.objects[dep]["metadata"]["generation"] = 4  # its spec changed meanwhile
+    with pytest.raises(Problem, match="changed since its YAML was shown"):
+        await stacks.set_yaml("lab", "shop", "web", y, "admin")
+    y = await stacks.yaml("lab", "shop", "web")
     y["spec"]["replicas"] = 3
     await stacks.set_yaml("lab", "shop", "web", y, "admin")
     assert k8s.objects[dep]["spec"]["replicas"] == 3

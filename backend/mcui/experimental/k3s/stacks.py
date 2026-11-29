@@ -521,9 +521,12 @@ class Stacks:
             raise Problem(f"this is for Deployment {name} in {stack} (apps/v1)", 400)
         body = _clean(obj)
         body["metadata"]["namespace"] = stack
+        seen = body["metadata"].pop("generation", None)
 
         async def go(k: Kube) -> None:
-            await k.get(_deploy_path(stack, name))  # it's there: YAML doesn't make apps
+            now = await k.get(_deploy_path(stack, name))  # there: YAML doesn't make apps
+            if seen is not None and (now.get("metadata") or {}).get("generation") != seen:
+                raise KubeError(f"{name} changed since its YAML was shown: show it again", 409)
             await k.apply(_deploy_path(stack, name), body)
 
         await self._call(project, go)
@@ -668,8 +671,9 @@ class Stacks:
         self.audit(user, "k3s.stack.delete", project, detail={"stack": stack, "volumes": names})
 
 
-# resourceVersion stays: an apply with it is refused if the app changed since (review)
-BOOKKEEPING = ("managedFields", "uid", "creationTimestamp", "generation")
+# generation stays in what's shown: changed since (its spec, not its status, which
+# changes all through a rollout) is refused when applied (review)
+BOOKKEEPING = ("managedFields", "resourceVersion", "uid", "creationTimestamp")
 
 
 def _clean(obj: dict[str, Any]) -> dict[str, Any]:
