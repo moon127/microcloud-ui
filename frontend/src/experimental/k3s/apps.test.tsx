@@ -377,4 +377,36 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     expect(screen.queryByRole("button", { name: "Update image" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Show its YAML" })).toBeNull();
   });
+
+  it("says what stops a deploy, opening the section it's in (owner, 2026-11-29)", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    const deploy = vi.spyOn(api, "deployApp").mockResolvedValue({ status: "deployed" });
+    renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    const form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: "uptime-kuma" } });
+    fireEvent.change(form.getByLabelText("Image"), { target: { value: "louislam/uptime-kuma:nightly" } });
+    fireEvent.change(form.getByLabelText("Private registry"), { target: { value: "docker.io" } });
+    const more = form.getByText(/More: command/).closest("details")!;
+    more.open = false; // closed again: its required fields can't show their own message
+    fireEvent.click(form.getByRole("button", { name: "Deploy" }));
+    const alert = await screen.findByText(/Not deployed. Fix these fields:/);
+    expect(alert.parentElement).toHaveTextContent("Username:");
+    expect(alert.parentElement).toHaveTextContent("Password or token:");
+    expect(more.open).toBe(true);
+    expect(deploy).not.toHaveBeenCalled();
+  });
+
+  it("every pattern compiles as Chrome compiles it (the v flag)", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    const form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.click(form.getByRole("button", { name: "Add a file" }));
+    fireEvent.change(form.getByLabelText("Health check"), { target: { value: "http" } });
+    const patterns = [...document.querySelectorAll<HTMLInputElement>("input[pattern]")].map((el) => el.pattern);
+    expect(patterns.length).toBeGreaterThanOrEqual(4);
+    for (const p of patterns) expect(() => new RegExp(`^(?:${p})$`, "v")).not.toThrow();
+    expect(new RegExp("^(?:/.*[^\\/])$", "v").test("/app/")).toBe(false);
+  });
 });

@@ -113,6 +113,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
     stack && !newStack ? fetchStackSecrets(project, stack) : Promise.resolve({ keys: [] as string[] }),
   );
   const [newSecret, setNewSecret] = useState({ key: "", value: "" });
+  const [problems, setProblems] = useState<string[]>([]);
   // the stack's apps others can reach: those with a port (a Service by their name)
   const others = apps.filter((a) => a.stack === stack && a.managed && a.ports.length > 0 && a.name !== editing?.name);
   // claims no app uses, and the one it has (one app per claim, D102 review)
@@ -175,6 +176,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
   return (
     <form
       aria-label={editing ? `Edit ${editing.name}` : "Deploy an app"}
+      onInput={() => problems.length && setProblems([])}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -328,7 +330,11 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
             checked={!!vol}
             onChange={(e) =>
               // ticked again while editing: the volume it had (D102 review)
-              setVol(e.target.checked ? (f?.volume ? { ...f.volume, claim: f.volume.claim ?? "" } : { size_gib: 5, mount_path: "/data", storage_class: "ceph", claim: "" }) : null)
+              {
+                const v = e.target.checked ? (f?.volume ? { ...f.volume, claim: f.volume.claim ?? "" } : { size_gib: 5, mount_path: "/data", storage_class: "ceph" as const, claim: "" }) : null;
+                setVol(v);
+                if (v && !v.claim && v.storage_class === "ceph") setReplicas((r) => Math.min(r, 1)); // one writer
+              }
             }
           />{" "}
           Keep data on a volume
@@ -387,7 +393,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
                 value={x.path}
                 required
                 placeholder="/etc/app/config.toml"
-                pattern="/.*[^/]"
+                pattern="/.*[^\/]"
                 title="a file's full path"
                 onChange={(e) => setFiles(files.map((y, j) => (j === i ? { ...y, path: e.target.value } : y)))}
               />
@@ -459,7 +465,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
         </label>
         <p className="actions">
           <label>
-            Private registry <input value={registry} placeholder="e.g. ghcr.io" onChange={(e) => setRegistry(e.target.value)} />
+            Private registry <input value={registry} autoComplete="off" placeholder="e.g. ghcr.io (Docker Hub needs none)" onChange={(e) => setRegistry(e.target.value)} />
           </label>
           {registry && (
             <>
@@ -482,9 +488,54 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
         </p>
       </details>
 
-      <button type="submit" className="primary" disabled={!stack || !name || !image}>
+      {problems.length > 0 && (
+        <div role="alert">
+          <p>Not {editing ? "saved" : "deployed"}. Fix these fields:</p>
+          <ul>
+            {problems.map((p, i) => (
+              <li key={i}>{p}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(!stack || !name || !image) && <p className="muted">Needs a stack, a name and an image.</p>}
+      <button
+        type="submit"
+        className="primary"
+        disabled={!stack || !name || !image}
+        onClick={(e) => {
+          // the browser says why only for a field it can show: one in a closed section
+          // stopped the form silently (owner, 2026-11-29); open it, and list them all
+          const form = e.currentTarget.form;
+          if (!form || form.checkValidity()) return setProblems([]);
+          const bad = [...form.querySelectorAll<HTMLInputElement>(":invalid")].filter((el) => el.tagName !== "FIELDSET");
+          bad.forEach((el) => {
+            const d = el.closest("details");
+            if (d) d.open = true;
+          });
+          setProblems(
+            bad.map((el) => {
+              const hint = el.validity.patternMismatch && el.title ? ` (${el.title})` : "";
+              return `${fieldName(el)}: ${el.validationMessage}${hint}`;
+            }),
+          );
+        }}
+      >
         {editing ? "Save" : "Deploy"}
       </button>
     </form>
   );
+}
+
+/** A field's name as the form shows it: its aria-label, or its label's text. */
+function fieldName(el: HTMLElement): string {
+  const own = el.getAttribute("aria-label");
+  if (own) return own;
+  const label = el.closest("label");
+  const text = [...(label?.childNodes ?? [])]
+    .filter((n) => n.nodeType === Node.TEXT_NODE)
+    .map((n) => n.textContent ?? "")
+    .join(" ")
+    .trim();
+  return text || el.getAttribute("placeholder") || "a field";
 }
