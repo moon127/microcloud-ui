@@ -183,6 +183,7 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
               </li>
             ))}
           </ul>
+          {d.certificate !== undefined && d.certificate !== "" && <p className="muted">Its certificate: {d.certificate}.</p>}
         </section>
       )}
       {d.public?.service && (

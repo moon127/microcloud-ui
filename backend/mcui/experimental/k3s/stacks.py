@@ -210,11 +210,16 @@ class Stacks:
                 for p in (form or {}).get("ports") or []
                 if p.get("host")
             ]
+            certificate = ""
+            if hosts and (form or {}).get("tls") in apps.ISSUERS:
+                certificate = await _certificate_state(k, stack, name)
             return {
                 **_summary("Deployment", d),
                 "form": form,
                 "public": public,
                 "web": hosts,
+                # its certificate from cert-manager: '' ready, else why not (K4b-2)
+                "certificate": certificate,
                 "secret_keys_set": secret_keys,
                 "pods": sorted([_pod(p) for p in pods], key=lambda p: p["name"]),
                 # the Deployment's, its ReplicaSets' (name-<hash>) and pods'
@@ -558,7 +563,7 @@ class Stacks:
         for n in apps.ingress_names(spec.name):
             path = f"/apis/networking.k8s.io/v1/namespaces/{kube.name(spec.stack)}/ingresses/{n}"
             await _put(k, path, made.get(n))
-        if spec.tls != "cluster":
+        if spec.tls not in apps.ISSUERS:
             # cert-manager's Certificate for it (made from the Ingress's annotation) isn't
             # removed with the annotation: it would renew over an uploaded one (review)
             await k.delete(_certificate_path(spec.stack, spec.name))
@@ -794,6 +799,62 @@ async def _adopt_softly(k: Kube, path: str, app: str) -> None:
         if e.status not in (409, 422):
             raise
         log.warning("k3s: taking over %s's fields: %s", app, e)
+
+
+async def _certificate_state(k: Kube, stack: str, app: str) -> str:
+    """'' when cert-manager's certificate for the app is ready, else the most telling
+    reason: the newest challenge's (a DNS update that failed, port 80 not reached), its
+    order's (a name Let's Encrypt refuses), or the certificate's own (K4b-2). Its own
+    requests only, followed by ownership, not name (review); never fails the page."""
+    try:
+        cert = await k.get(_certificate_path(stack, app))
+    except KubeError as e:
+        return "being requested" if e.status == 404 else f"not read: {e}"
+    ready = next(
+        (c for c in (cert.get("status") or {}).get("conditions") or [] if c.get("type") == "Ready"),
+        None,
+    )
+    if ready and ready.get("status") == "True":
+        return ""
+    ns = kube.name(stack)
+    try:
+        reqs = await k.get(f"/apis/cert-manager.io/v1/namespaces/{ns}/certificaterequests")
+        orders = await k.get(f"/apis/acme.cert-manager.io/v1/namespaces/{ns}/orders")
+        challenges = await k.get(f"/apis/acme.cert-manager.io/v1/namespaces/{ns}/challenges")
+    except KubeError:
+        reqs = orders = challenges = {}  # no ACME here (the cluster's CA only)
+    mine = {
+        r["metadata"]["name"]
+        for r in reqs.get("items") or []
+        if ((r.get("metadata") or {}).get("annotations") or {}).get(
+            "cert-manager.io/certificate-name"
+        )
+        == apps.tls_name(app)
+    }
+
+    def owned(items: list[dict[str, Any]], by: set[str]) -> list[dict[str, Any]]:
+        out = [
+            x
+            for x in items
+            if any(
+                o.get("name") in by for o in (x.get("metadata") or {}).get("ownerReferences") or []
+            )
+        ]
+        return sorted(out, key=lambda x: str((x.get("metadata") or {}).get("creationTimestamp")))
+
+    my_orders = owned(orders.get("items") or [], mine)
+    my_challenges = owned(challenges.get("items") or [], {o["metadata"]["name"] for o in my_orders})
+    for x in reversed(my_challenges):
+        st, sp = x.get("status") or {}, x.get("spec") or {}
+        if st.get("reason"):
+            head = f"{sp.get('type', '')} challenge for {sp.get('dnsName', '')}: "
+            return f"{head}{st.get('state') or 'pending'}, {st['reason']}"
+    if my_orders and (st := my_orders[-1].get("status") or {}).get("reason"):
+        return f"Let's Encrypt: {st.get('state') or 'pending'}, {st['reason']}"
+    reason = str((ready or {}).get("reason") or "")
+    if reason in ("DoesNotExist", "Issuing", "InProgress", ""):
+        return "being issued"
+    return str((ready or {}).get("message") or reason)
 
 
 def _certificate_path(stack: str, app: str) -> str:

@@ -105,7 +105,7 @@ class Deploy(BaseModel):
     registry_username: str = Field(default="", max_length=256)  # write-only, with the
     registry_password: str = Field(default="", max_length=4096)  # registry's password
     address: str = Field(default="", max_length=15)  # its public ports' (K4a); "": next free
-    tls: Literal["", "cluster", "upload"] = ""  # its host names' HTTPS (K4b)
+    tls: Literal["", "cluster", "upload", "letsencrypt"] = ""  # its host names' HTTPS
     tls_cert: str = Field(default="", max_length=65536)  # write-only, an uploaded certificate
     tls_key: str = Field(default="", max_length=16384)  # and its key; empty keeps the set
 
@@ -213,6 +213,19 @@ async def _address_ok(k3s: K3s, project: str, body: Deploy, new: bool = True) ->
                 status_code=400,
                 detail=f"the cluster's CA signs names under {domain} only",
             )
+        if body.tls == "letsencrypt":  # K4b-2: a way to prove each name
+            if not web.acme_on(row):
+                raise HTTPException(
+                    status_code=400, detail="the cluster has no Let's Encrypt set up"
+                )
+            zone = row["dns_zone"]
+            for h in hosts:
+                if not (zone and web.under(h, zone)) and not row["acme_http"]:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"{h}: Let's Encrypt can't check it: it isn't in the DNS zone"
+                        f"{f' {zone}' if zone else ''} and HTTP-01 is off",
+                    )
         taken = await _do(k3s.stacks.hosts(project))
         mine = {(body.stack, n) for n in apps.ingress_names(body.name)}
         for h in hosts:
@@ -298,6 +311,9 @@ async def get_app(
     project: ProjectName, stack: Stack, app: App, _: ProjectReadDep, k3s: K3sDep
 ) -> dict[str, Any]:
     got = await _do(k3s.stacks.app(project, stack, app))
+    acme = k3s.lbs.state(project).acme_state
+    if got.get("certificate") and (got.get("form") or {}).get("tls") == "letsencrypt" and acme:
+        got["certificate"] = f"the cluster's Let's Encrypt account: {acme}"  # the cause
     if got.get("public"):  # why it has no address yet, if the controller said (K4a)
         seen = k3s.lbs.state(project).services.get(f"{stack}/{got['public']['service']}")
         got["public"]["error"] = (seen or {}).get("error", "")

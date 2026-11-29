@@ -10,10 +10,12 @@ why, and the cluster can then be deleted (which cleans up whatever was made).
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import ipaddress
 import json
 import logging
+import re
 import secrets
 import sqlite3
 import time
@@ -84,8 +86,19 @@ TABLES = [
     # lives in); '' for uplink pools
     """ALTER TABLE exp_k3s_pools ADD COLUMN network TEXT NOT NULL DEFAULT '';
     ALTER TABLE exp_k3s_pools ADD COLUMN net_project TEXT NOT NULL DEFAULT ''""",
+    # Let's Encrypt (K4b-2): the ACME account's email and server (staging, production),
+    # HTTP-01 on, and DNS-01 through RFC2136 (a server, its zone, a TSIG key; the key's
+    # secret write-only)
+    """ALTER TABLE exp_k3s_clusters ADD COLUMN acme_email TEXT NOT NULL DEFAULT '';
+    ALTER TABLE exp_k3s_clusters ADD COLUMN acme_server TEXT NOT NULL DEFAULT 'staging';
+    ALTER TABLE exp_k3s_clusters ADD COLUMN acme_http INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_server TEXT NOT NULL DEFAULT '';
+    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_zone TEXT NOT NULL DEFAULT '';
+    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_key_name TEXT NOT NULL DEFAULT '';
+    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_key_alg TEXT NOT NULL DEFAULT 'hmac-sha256';
+    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_key_secret TEXT NOT NULL DEFAULT ''""",
 ]
-SECRET_COLUMNS = ("token", "kubeconfig")
+SECRET_COLUMNS = ("token", "kubeconfig", "dns_key_secret")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
 RESTRICTED_REFUSAL = (
     "project {project} is restricted. A k3s cluster's volumes need an LXD fix first: "
@@ -100,6 +113,48 @@ PICK_TRIES = 5  # something outside the app may take the one picked first
 IMAGE_RACE = "UNIQUE constraint failed: images"  # LXD's parallel pulls of one image
 USES = ("api", "services")  # what a pool is for: clusters' APIs; Services (K4)
 IN_USE = "overlaps with another network or NIC"  # LXD's refusal of an address in use
+
+
+@dataclass
+class Acme:
+    """Let's Encrypt settings as given (K4b-2)."""
+
+    email: str = ""
+    server: str = "staging"
+    http: bool = False
+    dns_server: str = ""
+    dns_zone: str = ""
+    dns_key_name: str = ""
+    dns_key_alg: str = "hmac-sha256"
+    dns_key_secret: str = ""  # write-only; empty keeps the one set
+
+
+def _dns_server(text: str) -> str:
+    """``host:port`` as cert-manager takes it ([v6]:port); '' for none. An address or a
+    name, port 53 unless given (review)."""
+    text = text.strip().lower()
+    if not text:
+        return ""
+    host, port = text, "53"
+    try:
+        ip = ipaddress.ip_address(text)  # a bare address, IPv6 too
+    except ValueError:
+        ip = None
+        m = re.fullmatch(r"\[([0-9a-f:.]+)\](?::(\d+))?|([^:\[\]]+)(?::(\d+))?", text)
+        if not m:
+            raise Problem(f"{text!r} isn't a DNS server (an address or name, :port)") from None
+        host, port = (
+            (m.group(1), m.group(2) or "53") if m.group(1) else (m.group(3), m.group(4) or "53")
+        )
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            if not web.domain_ok(host):
+                raise Problem(f"{text!r} isn't a DNS server (an address or name, :port)") from None
+    if not 1 <= int(port) <= 65535:
+        raise Problem(f"{text!r}: a port is 1 to 65535")
+    host = str(ip) if ip else host
+    return f"[{host}]:{port}" if ip and ip.version == 6 else f"{host}:{port}"
 
 
 class Problem(Exception):
@@ -677,6 +732,58 @@ class K3s:
         self._set(project, web=int(enabled), web_address=address, ca_domain=ca_domain)
         detail = {"web": enabled, "address": address, "ca_domain": ca_domain}
         self.store.audit(user, "k3s.web", project, detail=detail)
+        self.lbs.kick()
+
+    async def set_acme(self, project: str, acme: Acme, user: str) -> None:
+        """Let's Encrypt for the cluster (K4b-2): its account, HTTP-01, DNS-01 through
+        RFC2136. A TSIG secret left empty keeps the one set."""
+        row = self.row(project, with_secrets=True)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        email = acme.email.strip()
+        if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            raise Problem(f"{email!r} isn't an email address")
+        if acme.server not in web.ACME_SERVERS:
+            raise Problem(f"the server is {' or '.join(web.ACME_SERVERS)}")
+        zone = acme.dns_zone.strip().lower().rstrip(".")
+        key_name = acme.dns_key_name.strip().lower().rstrip(".")
+        server = _dns_server(acme.dns_server)  # Problem if it isn't one
+        # as pasted from a key file: spaces, newlines, quotes and its ';' (review)
+        given = re.sub(r"[\s\"';]", "", acme.dns_key_secret)
+        secret = given or (row["dns_key_secret"] if server else "")
+        if server:
+            if not web.domain_ok(zone):
+                raise Problem(f"{zone!r} isn't a zone (e.g. apps.example.com)")
+            if not re.fullmatch(r"[a-z0-9_]([a-z0-9_.-]{0,250}[a-z0-9_])?", key_name):
+                raise Problem(f"{key_name!r} isn't a TSIG key name")
+            if acme.dns_key_alg not in web.TSIG_ALGORITHMS:
+                raise Problem(f"the key's algorithm is {' or '.join(web.TSIG_ALGORITHMS)}")
+            if not secret:
+                raise Problem("the TSIG key's secret (base64, as in its key file) is needed")
+            try:
+                base64.b64decode(secret, validate=True)
+            except ValueError:
+                raise Problem("the TSIG key's secret isn't base64 (as in its key file)") from None
+        else:
+            zone = key_name = secret = ""
+        self._set(
+            project,
+            acme_email=email,
+            acme_server=acme.server,
+            acme_http=int(acme.http),
+            dns_server=server,
+            dns_zone=zone,
+            dns_key_name=key_name,
+            dns_key_alg=acme.dns_key_alg,
+            dns_key_secret=secret,
+        )
+        detail = {
+            "email": email,
+            "server": acme.server,
+            "http01": acme.http,
+            "dns01": f"{zone} via {server}" if server else "",
+        }
+        self.store.audit(user, "k3s.acme", project, detail=detail)  # never the secret
         self.lbs.kick()
 
     async def ca_certificate(self, project: str) -> str:
@@ -1304,10 +1411,13 @@ class K3s:
         self._refresh_channels()  # a page never waits on update.k3s.io (review)
         seen = self.lbs.state(project)
         web_state = {
+            "acme_state": seen.acme_state,
             "web_step": seen.web_step,
             "web_error": seen.web_error,
             # its settings applied and the CA made: its certificate can be downloaded
-            "web_ready": bool(row["web"]) and seen.web_key == web.key(row) and not seen.web_step,
+            "web_ready": bool(row["web"])
+            and seen.web_key == web.key(self.row(project, with_secrets=True) or row)
+            and not seen.web_step,
         }
         return {**row, **live, **web_state, "upgrades": self._offers(row, self.cached_channels())}
 

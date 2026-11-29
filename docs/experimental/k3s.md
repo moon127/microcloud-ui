@@ -251,9 +251,82 @@ Traefik picks the app by the name asked for.
 - With HTTPS, http on the same name is sent on to https (a permanent redirect).
 - `.internal` is reserved for private networks (ICANN, 2024), so `lab.internal` or
   `home.internal` won't clash with a real name; `home.arpa` is the other.
-- **Not yet (K4b-2):** Let's Encrypt, by HTTP-01 (a public name and a router forward of
-  port 80 to the web address) and DNS-01 through RFC2136 (a DNS server that takes
-  signed dynamic updates, such as bind9), wildcards included.
+
+**Let's Encrypt (K4b-2):** under the web address on the cluster's page, **Set up Let's
+Encrypt**, then pick **Let's Encrypt** as an app's HTTPS. cert-manager proves each name
+one of two ways, and renews the certificate on its own:
+
+![Let's Encrypt on the cluster's page](../screenshots/k3s-letsencrypt.png)
+
+- **HTTP-01:** Let's Encrypt fetches a file from `http://<name>/.well-known/...` on port
+  80. The name must be in **public** DNS, pointing at your public address, and your
+  router must forward that address's port 80 (and 443, to be reached) to the cluster's
+  web address. With a block of public addresses (a /29, say), forward one of them
+  one-to-one. cert-manager first fetches the file itself, from inside the cluster, so
+  the name must work from there too: your router looping back (hairpin NAT), or your
+  own DNS answering the name with the web address inside (split DNS). Without either
+  the challenge waits for ever. If the name has an AAAA record, Let's Encrypt tries
+  IPv6 first: it must reach the cluster too, or go.
+- **DNS-01 through RFC2136:** cert-manager writes a TXT record into a DNS zone you run,
+  with updates signed by a TSIG key; Let's Encrypt reads it from your public DNS. No
+  port is opened, so it also works for names only on the LAN. Names in the zone given
+  use DNS-01; any others use HTTP-01 if it's on, else they're refused when you deploy.
+  cert-manager checks the record is there by asking the DNS server you give (not the
+  zone's public nameservers, which the cluster may not reach); every public nameserver
+  of the zone must serve it too, as Let's Encrypt asks from several places.
+- **Staging first:** its certificates aren't trusted, but its limits are generous. Once a
+  name works there, switch to **Production** (trusted). Switching reissues every app's
+  Let's Encrypt certificate at once. Production's limits: 5 certificates a week for the
+  same set of names, 50 a week for one registered domain (all of `example.com`,
+  `apps.example.com` included), and 5 failed checks an hour for one name.
+- The account's email is optional (Let's Encrypt no longer sends expiry mail).
+- The app's page says where its certificate is: the account Let's Encrypt refused, a
+  challenge that failed (with Let's Encrypt's or the DNS server's reason), or ready.
+- The TSIG secret is write-only (stored by the app, and as a Secret in cert-manager's
+  namespace); editing, empty keeps it; clearing the DNS server forgets it and removes
+  it from the cluster. Changes are audited (`k3s.acme`), never the key.
+
+**A zone for DNS-01 with bind9** (an example: `apps.example.com`, delegated from
+`example.com`, on the bind9 that serves `example.com` publicly):
+
+1. Make a TSIG key, readable by bind only:
+
+   ```
+   tsig-keygen -a hmac-sha256 mcui-acme | sudo tee /etc/bind/mcui-acme.key >/dev/null
+   sudo chown root:bind /etc/bind/mcui-acme.key && sudo chmod 640 /etc/bind/mcui-acme.key
+   ```
+
+   and `include "/etc/bind/mcui-acme.key";` in `named.conf`. The `secret` in it is what
+   the form asks for (pasted as it is: quotes and `;` are dropped).
+2. A zone of its own, which only that key may change, and only its TXT records:
+
+   ```
+   zone "apps.example.com" {
+       type primary;                 # "type master;" before BIND 9.16
+       file "/var/lib/bind/apps.example.com.db";   # writable: bind keeps a journal
+       update-policy { grant mcui-acme. zonesub TXT; };
+   };
+   ```
+
+   with a zone file holding its SOA and NS records, and an A record for each app's
+   name (pointing at the web address, or your public address). Prefer one A record per
+   name to a wildcard `*.apps.example.com`: while a challenge's `_acme-challenge.wiki`
+   record exists, a wildcard stops answering for `wiki` (RFC 4592).
+3. Delegate it from the parent: `apps NS ns1.example.com.` in `example.com`'s zone (bump
+   its serial). If the nameserver's own name were inside `apps.example.com`, the
+   parent would also need its A record (glue).
+4. Check and load without a restart, so a mistake can't take `example.com` down:
+   `sudo named-checkconf && sudo rndc reload`.
+5. Let the cluster's nodes reach bind9 on port 53 (UDP and TCP), and give the form its
+   address (`192.0.2.53` or `192.0.2.53:53`), the zone, the key's name and its secret.
+6. Check from a laptop with the key file (not the secret on the command line):
+   `nsupdate -k mcui-acme.key`, adding then deleting a TXT
+   `_acme-challenge.test.apps.example.com`, and `dig TXT` it at a public resolver
+   between.
+
+The key can only write TXT records in this one zone, so a leaked key can't change
+anything else. (Narrower still: a separate zone just for challenges, with each name's
+`_acme-challenge` a CNAME into it, which cert-manager can follow; not set up here.)
 
 **Compose files (K3c):** **Import a Compose file** (on the cluster's page, beside Deploy
 an app) takes a `docker-compose.yml`, pasted or chosen, and shows each service as the app
@@ -359,6 +432,9 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K12 | A services pool; deploy an app with a port on a MicroCloud address (empty: the next free one), then one asking for an address; `kubectl expose deployment … --type=LoadBalancer` | Each reached from the LAN on its address; `kubectl get svc` shows it; deleting the app or Service removes its load balancer (Networks → Load balancers) |
 | K13 | Switch the web address on with a CA domain; deploy an app with a host name and HTTPS from the cluster's CA, one with plain http, one with a certificate of mine; trust the CA on a laptop | Traefik on an address; each answers by its name (http to https where it's on); the browser trusts the CA's; with the cluster's CA, a name outside its domain is refused |
 | K14 | A routed OVN network with DHCP ranges leaving room: add an API pool and a Services pool inside it; make a cluster on it with the API on the next free address; an app on a MicroCloud address | The API and the app on the network's own addresses, reached from the LAN; a pool overlapping DHCP refused |
+| K15 | Let's Encrypt **staging**, HTTP-01: a public name pointing at your public address, port 80 (and 443) forwarded to the web address; an app with that host name and Let's Encrypt | Its certificate issued (staging: untrusted issuer "(STAGING)"); renewals left to cert-manager |
+| K16 | Let's Encrypt **staging**, DNS-01: the bind9 zone and key above; an app with a name in the zone, LAN-only | The TXT record written and removed by cert-manager; the certificate issued with no port open |
+| K17 | Switch to **production** for one name | A trusted certificate |
 | K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 

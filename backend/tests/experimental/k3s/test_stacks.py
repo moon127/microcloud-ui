@@ -31,6 +31,9 @@ COLLECTIONS = {
     "endpointslices",
     "certificates",
     "ingresses",
+    "challenges",
+    "orders",
+    "certificaterequests",
 }
 
 
@@ -88,6 +91,8 @@ class FakeK8s:
                     if k in ("managedFields", "resourceVersion")
                 }
                 body.setdefault("metadata", {}).update(kept)  # the server keeps these
+                if "status" in self.objects.get(path, {}):  # and the status (a subresource)
+                    body["status"] = self.objects[path]["status"]
                 self.objects[path] = body
             elif ctype == "application/json-patch+json":  # adopt's managedFields rewrite
                 obj = self.objects[path]

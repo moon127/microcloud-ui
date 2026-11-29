@@ -9,6 +9,8 @@ import {
   deleteCluster,
   deleteStack,
   caUrl,
+  setAcme,
+  type AcmeSettings,
   fetchAddresses,
   fetchApps,
   fetchCluster,
@@ -503,11 +505,143 @@ function Web({ c, addrs }: { c: Cluster; addrs: ApiState<AddressList> }) {
           </p>
         </form>
       )}
+      {!!c.web && <LetsEncrypt c={c} manage={manage} />}
     </section>
   );
 }
 
 /** Its Services on MicroCloud addresses (K4a): OVN load balancers the app looks after. */
+/** Let's Encrypt for apps' host names (K4b-2): HTTP-01 through the web address (a public
+ * name and port 80 forwarded to it), DNS-01 through RFC2136 (a DNS server that takes
+ * TSIG-signed updates, e.g. bind9), LAN-only names too. */
+function LetsEncrypt({ c, manage }: { c: Cluster; manage: boolean }) {
+  const { run } = useActions();
+  const [editing, setEditing] = useState(false);
+  const blank = (): AcmeSettings => ({
+    email: c.acme_email ?? "",
+    server: c.acme_server ?? "staging",
+    http: !!c.acme_http,
+    dns_server: c.dns_server ?? "",
+    dns_zone: c.dns_zone ?? "",
+    dns_key_name: c.dns_key_name ?? "",
+    dns_key_alg: c.dns_key_alg ?? "hmac-sha256",
+    dns_key_secret: "",
+  });
+  const [f, setF] = useState<AcmeSettings>(blank);
+  const set = (patch: Partial<AcmeSettings>) => setF({ ...f, ...patch });
+  const on = !!c.acme_http || !!c.dns_zone; // a way to prove names (review)
+  return (
+    <div role="group" aria-label="Let's Encrypt">
+      <h3>Let&apos;s Encrypt</h3>
+      {!on ? (
+        <p className="muted">Not set up: apps&apos; host names can have certificates everyone trusts, checked by HTTP-01 or DNS-01.</p>
+      ) : (
+        <p>
+          {c.acme_server === "production" ? "Production" : "Staging (untrusted certificates, for trying it)"}
+          {c.acme_email ? `, account ${c.acme_email}` : ""}. {c.acme_http ? "HTTP-01 for names reaching the web address from the internet. " : ""}
+          {c.dns_zone ? `DNS-01 for names in ${c.dns_zone}, through ${c.dns_server} (key ${c.dns_key_name}). ` : ""}
+          {!c.acme_state ? (
+            <span className="muted">Its account is ready.</span>
+          ) : ["not set up yet", "registering with Let's Encrypt"].includes(c.acme_state) ? (
+            <span className="muted" role="status">
+              Its account: {c.acme_state}…
+            </span>
+          ) : (
+            <span role="alert">Its account: {c.acme_state}</span>
+          )}
+        </p>
+      )}
+      {manage && !editing && (
+        <p className="actions">
+          <button
+            type="button"
+            onClick={() => {
+              setF(blank());
+              setEditing(true);
+            }}
+          >
+            {on ? "Change Let's Encrypt" : "Set up Let's Encrypt"}
+          </button>
+        </p>
+      )}
+      {editing && (
+        <form
+          aria-label="Let's Encrypt settings"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run("Set Let's Encrypt", () => setAcme(c.project, f).then(() => setEditing(false)));
+          }}
+        >
+          <fieldset>
+            <legend>The account</legend>
+            <label className="field">
+              Email (optional: Let&apos;s Encrypt&apos;s contact for the account)
+              <input type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} />
+            </label>
+            <label className="field">
+              Server
+              <select value={f.server} onChange={(e) => set({ server: e.target.value as AcmeSettings["server"] })}>
+                <option value="staging">Staging: untrusted certificates, generous limits (try it first)</option>
+                <option value="production">Production: trusted certificates, strict limits</option>
+              </select>
+            </label>
+          </fieldset>
+          <fieldset>
+            <legend>HTTP-01</legend>
+            <label>
+              <input type="checkbox" checked={f.http} onChange={(e) => set({ http: e.target.checked })} /> On: Let&apos;s Encrypt fetches a file
+              from each name on port 80 (public DNS to your public address, its port 80 forwarded to the web address)
+            </label>
+          </fieldset>
+          <fieldset>
+            <legend>DNS-01 through RFC2136 (optional)</legend>
+            <p className="muted">No port opened: LAN-only names too. Names in the zone use it; others use HTTP-01.</p>
+            <label className="field">
+              DNS server (its address, :port; empty: DNS-01 off, its key forgotten)
+              <input value={f.dns_server} placeholder="e.g. 192.0.2.53:53" onChange={(e) => set({ dns_server: e.target.value })} />
+            </label>
+            <label className="field">
+              Zone it updates
+              <input value={f.dns_zone} placeholder="e.g. apps.example.com" disabled={!f.dns_server} onChange={(e) => set({ dns_zone: e.target.value })} />
+            </label>
+            <label className="field">
+              TSIG key name
+              <input value={f.dns_key_name} placeholder="e.g. mcui-acme" disabled={!f.dns_server} onChange={(e) => set({ dns_key_name: e.target.value })} />
+            </label>
+            <label className="field">
+              Its algorithm
+              <select value={f.dns_key_alg} disabled={!f.dns_server} onChange={(e) => set({ dns_key_alg: e.target.value as AcmeSettings["dns_key_alg"] })}>
+                <option value="hmac-sha256">hmac-sha256</option>
+                <option value="hmac-sha512">hmac-sha512</option>
+                <option value="hmac-sha1">hmac-sha1</option>
+              </select>
+            </label>
+            <label className="field">
+              Its secret (base64, as in the key file; write-only{c.dns_key_secret_set && f.dns_server ? ", set: empty keeps it" : ""})
+              <input
+                type="password"
+                autoComplete="off"
+                value={f.dns_key_secret}
+                disabled={!f.dns_server}
+                required={!!f.dns_server && !c.dns_key_secret_set}
+                onChange={(e) => set({ dns_key_secret: e.target.value })}
+              />
+            </label>
+          </fieldset>
+          <p className="actions">
+            <button type="submit" className="primary">
+              Save
+            </button>
+            <button type="button" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </p>
+        </form>
+      )}
+    </div>
+  );
+}
+
 /** Addresses and the web address, from one fetch (review). */
 function Exposed({ c }: { c: Cluster }) {
   const { version } = useActions();

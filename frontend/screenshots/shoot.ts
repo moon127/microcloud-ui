@@ -229,6 +229,7 @@ export const PAGES: {
   { file: "users.png", path: "/users", wait: "ops-oncall" },
   { file: "audit.png", path: "/audit", wait: "before-upgrade" },
   { file: "k3s-cluster.png", path: "/kubernetes/lab", wait: "apps-3", experimental: ["k3s"] }, // experimental: k3s
+  { file: "k3s-letsencrypt.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("button", { name: "Change Let's Encrypt" }).click(); await t.getByRole("region", { name: "Web address" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, experimental: ["k3s"] }, // experimental: k3s
   { file: "k3s-clusters.png", path: "/kubernetes", wait: "203.0.113.65", experimental: ["k3s"] }, // experimental: k3s
   { file: "k3s-app.png", path: "/kubernetes/lab/apps/shop/web", wait: "listening on :8080", experimental: ["k3s"] }, // experimental: k3s
   { file: "k3s-deploy.png", path: "/kubernetes/lab/deploy", wait: "Add a variable", prepare: async (t) => { await t.getByRole("button", { name: "Add a port" }).click(); await t.getByLabel("Port 1", { exact: true }).fill("8080"); await t.getByLabel("Port 1 on a MicroCloud address").check(); await t.getByText(/The address/).waitFor(); }, experimental: ["k3s"] }, // experimental: k3s

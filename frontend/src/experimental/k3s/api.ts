@@ -42,6 +42,17 @@ export interface Cluster {
   web_error?: string;
   /** its settings applied and the CA made: its certificate can be downloaded */
   web_ready?: boolean;
+  /** Let's Encrypt (K4b-2): its account, HTTP-01, DNS-01 through RFC2136 */
+  acme_email?: string;
+  acme_server?: "staging" | "production";
+  acme_http?: number;
+  dns_server?: string;
+  dns_zone?: string;
+  dns_key_name?: string;
+  dns_key_alg?: "hmac-sha256" | "hmac-sha512" | "hmac-sha1";
+  dns_key_secret_set?: boolean;
+  /** its account: "" ready, else why not */
+  acme_state?: string;
 }
 
 export interface Options {
@@ -223,8 +234,8 @@ export interface AppForm {
   registry?: string;
   /** its public ports' address, in a services pool; "": the next free one (K4a) */
   address?: string;
-  /** its host names' HTTPS (K4b): "" none, the cluster's CA, or an uploaded certificate */
-  tls?: "" | "cluster" | "upload";
+  /** its host names' HTTPS (K4b): "" none, the cluster's CA, an uploaded certificate, Let's Encrypt (K4b-2) */
+  tls?: "" | "cluster" | "upload" | "letsencrypt";
 }
 
 export interface AppDetail extends AppSummary {
@@ -237,6 +248,8 @@ export interface AppDetail extends AppSummary {
   public?: { service?: string; address?: string; ports?: string[]; error?: string };
   /** its host names (K4b) */
   web?: { host: string; port: number; https: boolean }[];
+  /** its certificate from cert-manager: "" ready, else why not (K4b-2) */
+  certificate?: string;
 }
 
 /** A cluster's Services on MicroCloud addresses, as the controller last found them (K4a). */
@@ -255,6 +268,18 @@ export const fetchAddresses = (project: string) => api<Addresses>(`${p(project)}
 export const setWeb = (project: string, body: { enabled: boolean; address: string; ca_domain: string }) =>
   send<{ status: string }>("PUT", `${p(project)}/cluster/web`, body);
 export const caUrl = (project: string) => `${p(project)}/cluster/ca.crt`;
+export interface AcmeSettings {
+  email: string;
+  server: "staging" | "production";
+  http: boolean;
+  dns_server: string;
+  dns_zone: string;
+  dns_key_name: string;
+  dns_key_alg: "hmac-sha256" | "hmac-sha512" | "hmac-sha1";
+  /** write-only; empty keeps the one set */
+  dns_key_secret: string;
+}
+export const setAcme = (project: string, body: AcmeSettings) => send<{ status: string }>("PUT", `${p(project)}/cluster/acme`, body);
 
 /** What the deploy form sends: secret_env holds the values, once. */
 export interface NewApp extends Omit<AppForm, "secret_env"> {

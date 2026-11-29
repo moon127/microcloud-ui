@@ -24,7 +24,7 @@ from mcui.api.deps import (
 from mcui.api.instances import NAME, ProjectName
 from mcui.experimental.k3s import apps_api, nodes
 from mcui.experimental.k3s.nodes import DEFAULT_VERSION, PRESETS, Size
-from mcui.experimental.k3s.service import K3s, Problem, Spec
+from mcui.experimental.k3s.service import Acme, K3s, Problem, Spec
 from mcui.lxd.client import LXDError
 from mcui.services import Services
 
@@ -196,6 +196,29 @@ async def set_web(
         raise HTTPException(status_code=400, detail=str(e)) from e
     except LXDError as e:
         raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+    return {"status": "set"}
+
+
+class AcmeIn(BaseModel):
+    email: str = Field(default="", max_length=254)
+    server: Literal["staging", "production"] = "staging"
+    http: bool = False
+    dns_server: str = Field(default="", max_length=260)
+    dns_zone: str = Field(default="", max_length=253)
+    dns_key_name: str = Field(default="", max_length=253)
+    dns_key_alg: Literal["hmac-sha256", "hmac-sha512", "hmac-sha1"] = "hmac-sha256"
+    dns_key_secret: str = Field(default="", max_length=1024)  # write-only; empty keeps
+
+
+@router.put("/projects/{project}/cluster/acme")
+async def set_acme(
+    project: ProjectName, body: AcmeIn, session: ProjectManageDep, k3s: K3sDep
+) -> dict[str, str]:
+    """Let's Encrypt for the cluster's host names (D102, K4b-2)."""
+    try:
+        await k3s.set_acme(project, Acme(**body.model_dump()), session.user.username)
+    except Problem as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return {"status": "set"}
 
 

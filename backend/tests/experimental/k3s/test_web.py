@@ -407,3 +407,353 @@ async def test_in_use_without_cert_manager(cluster, k8s, monkeypatch):  # noqa: 
     monkeypatch.setattr(k.stacks.client("web"), "get", boom)
     with pytest.raises(KubeError):
         await web.in_use(k.stacks.client("web"))
+
+
+# --- Let's Encrypt (K4b-2) ----------------------------------------------------------------
+
+SECRET = base64.b64encode(b"k" * 32).decode()
+NOT_B64 = "not base64!"
+
+
+async def test_lets_encrypt_settings(cluster, k8s):  # noqa: F811
+    from mcui.experimental.k3s.service import Acme
+
+    k, _ = cluster
+    for acme, says in (
+        (Acme(email="nope"), "isn't an email address"),
+        (Acme(email="a@example.org", server="beta"), "the server is"),
+        (Acme(email="a@example.org", dns_server="x y"), "isn't a DNS server"),
+        (Acme(email="a@example.org", dns_server="192.0.2.53:dns"), "isn't a DNS server"),
+        (Acme(email="a@example.org", dns_server="192.0.2.53", dns_zone="nope"), "isn't a zone"),
+        (
+            Acme(
+                email="a@example.org",
+                dns_server="192.0.2.53",
+                dns_zone="a.example.org",
+                dns_key_name="bad key",
+            ),
+            "isn't a TSIG key name",
+        ),
+        (
+            Acme(
+                email="a@example.org",
+                dns_server="192.0.2.53",
+                dns_zone="a.example.org",
+                dns_key_name="k",
+                dns_key_alg="md5",
+            ),
+            "algorithm",
+        ),
+        (
+            Acme(
+                email="a@example.org",
+                dns_server="192.0.2.53",
+                dns_zone="a.example.org",
+                dns_key_name="k",
+            ),
+            "secret",
+        ),
+        (
+            Acme(
+                email="a@example.org",
+                dns_server="192.0.2.53",
+                dns_zone="a.example.org",
+                dns_key_name="k",
+                dns_key_secret=NOT_B64,
+            ),
+            "secret",
+        ),
+    ):
+        with pytest.raises(Exception, match=says):
+            await k.set_acme("web", acme, "admin")
+    ok = Acme(
+        email="a@example.org",
+        http=True,
+        dns_server="ns1.example.org",
+        dns_zone="Apps.Example.Org.",
+        dns_key_name="mcui-acme.",
+        dns_key_secret=SECRET,
+    )
+    await k.set_acme("web", ok, "admin")
+    row = k.row("web")
+    assert (row["dns_server"], row["dns_zone"], row["dns_key_name"]) == (
+        "ns1.example.org:53",
+        "apps.example.org",
+        "mcui-acme",
+    )
+    assert row["dns_key_secret_set"] and "dns_key_secret" not in row
+    assert SECRET not in str(k.store.audit_entries())
+    # the secret kept when left empty; DNS-01 off clears it
+    await k.set_acme("web", Acme(**{**ok.__dict__, "dns_key_secret": ""}), "admin")
+    assert k.row("web", with_secrets=True)["dns_key_secret"] == SECRET
+    await k.set_acme("web", Acme(email="a@example.org", http=True), "admin")
+    assert k.row("web", with_secrets=True)["dns_key_secret"] == ""
+    # servers as written: IPv6, bare or bracketed; a secret pasted from a key file
+    pasted = '"' + SECRET[:10] + "\n  " + SECRET[10:] + '";'
+    for given, stored in (
+        ("2001:db8::53", "[2001:db8::53]:53"),
+        ("[2001:db8::53]:5353", "[2001:db8::53]:5353"),
+        ("NS1.Example.org", "ns1.example.org:53"),
+    ):
+        await k.set_acme(
+            "web",
+            Acme(
+                dns_server=given,
+                dns_zone="a.example.org",
+                dns_key_name="acme_update",
+                dns_key_secret=pasted,
+            ),
+            "admin",
+        )
+        row = k.row("web", with_secrets=True)
+        assert (row["dns_server"], row["dns_key_secret"]) == (stored, SECRET)
+    for bad, says in (("192.0.2.53:70000", "1 to 65535"), ("[nope]:53", "isn't a DNS server")):
+        with pytest.raises(Exception, match=says):
+            await k.set_acme("web", Acme(dns_server=bad), "admin")
+    with pytest.raises(Exception, match="has no cluster"):
+        await k.set_acme("nope", ok, "admin")
+
+
+async def test_lets_encrypt_in_the_cluster(cluster, k8s):  # noqa: F811
+    from mcui.experimental.k3s.service import Acme
+
+    k, _ = cluster
+    k._set("web", web=1)
+    await k.set_acme(
+        "web",
+        Acme(
+            email="a@example.org",
+            http=True,
+            dns_server="192.0.2.53:5353",
+            dns_zone="apps.example.org",
+            dns_key_name="k",
+            dns_key_secret=SECRET,
+        ),
+        "admin",
+    )
+    k8s.objects["/apis/cert-manager.io/v1"] = {}
+    state = await k.lbs.sync("web")
+    assert state.web_step == "" and state.acme_state == "registering with Let's Encrypt"
+    issuer = k8s.objects["/apis/cert-manager.io/v1/clusterissuers/mcui-letsencrypt"]
+    acme = issuer["spec"]["acme"]
+    assert acme["server"] == web.ACME_SERVERS["staging"]
+    assert acme["privateKeySecretRef"] == {"name": "mcui-letsencrypt-account-staging"}
+    dns, http = acme["solvers"]
+    assert dns["selector"] == {"dnsZones": ["apps.example.org"]}
+    assert dns["dns01"]["rfc2136"]["nameserver"] == "192.0.2.53:5353"
+    assert http == {"http01": {"ingress": {"ingressClassName": "traefik"}}}
+    secret = k8s.objects["/api/v1/namespaces/cert-manager/secrets/mcui-rfc2136"]
+    assert secret["stringData"] == {"secret": SECRET}
+    # the account's state: looked at again until ready
+    issuer["status"] = {
+        "conditions": [{"type": "Ready", "status": "False", "message": "invalidContact"}]
+    }
+    state = await k.lbs.sync("web")
+    assert state.acme_state == "invalidContact"
+    issuer = k8s.objects[
+        "/apis/cert-manager.io/v1/clusterissuers/mcui-letsencrypt"
+    ]  # applied again
+    issuer["status"] = {"conditions": [{"type": "Ready", "status": "True"}]}
+    state = await k.lbs.sync("web")
+    assert state.acme_state == ""
+    assert (await k.status("web"))["acme_state"] in ("", "invalidContact")
+    del k8s.objects["/apis/cert-manager.io/v1/clusterissuers/mcui-letsencrypt"]
+    assert await web.acme_state(k.stacks.client("web")) == "not set up yet"
+    # an app's certificate: why it isn't ready, the most telling reason first
+    app = AppSpec(
+        "shop", "wiki", "x", ports=[Port(80, host="wiki.apps.example.org")], tls="letsencrypt"
+    )
+    await k.stacks.deploy("web", app, {}, "admin")
+    assert (await k.stacks.app("web", "shop", "wiki"))["certificate"] == "being requested"
+    cert = "/apis/cert-manager.io/v1/namespaces/shop/certificates/wiki-tls"
+    k8s.objects[cert] = {
+        "status": {"conditions": [{"type": "Ready", "status": "False", "reason": "DoesNotExist"}]}
+    }
+    assert (await k.stacks.app("web", "shop", "wiki"))["certificate"] == "being issued"
+    acme_ns = "/apis/acme.cert-manager.io/v1/namespaces/shop"
+    cm_ns = "/apis/cert-manager.io/v1/namespaces/shop"
+    k8s.objects[f"{cm_ns}/certificaterequests/wiki-tls-1"] = {
+        "metadata": {
+            "name": "wiki-tls-1",
+            "annotations": {"cert-manager.io/certificate-name": "wiki-tls"},
+        }
+    }
+    k8s.objects[f"{cm_ns}/certificaterequests/wiki-tls-b-1"] = {  # app wiki-tls-b's
+        "metadata": {
+            "name": "wiki-tls-b-1",
+            "annotations": {"cert-manager.io/certificate-name": "wiki-tls-b-tls"},
+        }
+    }
+    k8s.objects[f"{acme_ns}/orders/wiki-tls-1-2"] = {
+        "metadata": {
+            "name": "wiki-tls-1-2",
+            "ownerReferences": [{"name": "wiki-tls-1"}],
+            "creationTimestamp": "2026-11-29T10:00:00Z",
+        },
+        "status": {"state": "pending"},
+    }
+    k8s.objects[f"{acme_ns}/challenges/wiki-tls-1-2-3"] = {
+        "metadata": {
+            "name": "wiki-tls-1-2-3",
+            "ownerReferences": [{"name": "wiki-tls-1-2"}],
+            "creationTimestamp": "2026-11-29T10:00:01Z",
+        },
+        "spec": {"dnsName": "wiki.apps.example.org", "type": "DNS-01"},
+        "status": {"state": "pending", "reason": "dns: bad key"},
+    }
+    k8s.objects[f"{acme_ns}/challenges/wiki-tls-b-1-2-3"] = {  # named like ours, not ours
+        "metadata": {
+            "name": "wiki-tls-b-1-2-3",
+            "ownerReferences": [{"name": "wiki-tls-b-1-2"}],
+            "creationTimestamp": "2026-11-29T11:00:00Z",
+        },
+        "status": {"reason": "x"},
+    }
+    got = (await k.stacks.app("web", "shop", "wiki"))["certificate"]
+    assert got == "DNS-01 challenge for wiki.apps.example.org: pending, dns: bad key"
+    del k8s.objects[f"{acme_ns}/challenges/wiki-tls-1-2-3"]
+    order = k8s.objects[f"{acme_ns}/orders/wiki-tls-1-2"]
+    order["status"] = {"state": "errored", "reason": "rejectedIdentifier"}
+    got = (await k.stacks.app("web", "shop", "wiki"))["certificate"]
+    assert "Let's Encrypt: errored, rejectedIdentifier" in got
+    del k8s.objects[f"{acme_ns}/orders/wiki-tls-1-2"]
+    k8s.objects[cert]["status"]["conditions"][0].update(
+        reason="Failed", message="the issuer isn't ready"
+    )
+    assert (await k.stacks.app("web", "shop", "wiki"))["certificate"] == "the issuer isn't ready"
+    k8s.objects[cert]["status"]["conditions"][0].update(status="True")
+    assert (await k.stacks.app("web", "shop", "wiki"))["certificate"] == ""
+    k8s.objects[cert]["status"] = {}  # just made: no condition yet
+    assert (await k.stacks.app("web", "shop", "wiki"))["certificate"] == "being issued"
+
+
+async def test_lets_encrypt_routes(svc, k8s):  # noqa: F811
+    from mcui.api.deps import CSRF_HEADER
+    from mcui.main import create_app
+    from tests.experimental.k3s.test_k3s import FakeOps, finish, spec
+    from tests.experimental.k3s.test_stacks import KUBECONFIG
+    from tests.test_api import client, login
+
+    app = create_app(services=svc, static_dir=None)
+    ops = FakeOps()
+    k = svc.experimental["k3s"]
+    k.ops = lambda: ops
+    k.poll = 0
+    base = "/api/experimental/k3s/projects/web"
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
+        await k.create("web", spec(1), "admin")
+        await finish(k)
+        k._set("web", kubeconfig=KUBECONFIG)
+        await c.put(f"{base}/cluster/web", json={"enabled": True}, headers=h)
+        body = {
+            "stack": "shop",
+            "name": "wiki",
+            "image": "x",
+            "tls": "letsencrypt",
+            "ports": [{"port": 80, "host": "wiki.apps.example.org"}],
+        }
+        r = await c.post(f"{base}/apps", json=body, headers=h)
+        assert r.status_code == 400 and "no Let's Encrypt" in r.text
+        r = await c.put(f"{base}/cluster/acme", json={"email": "nope"}, headers=h)
+        assert r.status_code == 400
+        dns = {
+            "email": "a@example.org",
+            "dns_server": "192.0.2.53",
+            "dns_zone": "apps.example.org",
+            "dns_key_name": "k",
+            "dns_key_secret": SECRET,
+        }
+        assert (await c.put(f"{base}/cluster/acme", json=dns, headers=h)).status_code == 200
+        r = await c.post(
+            f"{base}/apps",
+            json={**body, "ports": [{"port": 80, "host": "wiki.example.org"}]},
+            headers=h,
+        )
+        assert (
+            r.status_code == 400
+            and "isn't in the DNS zone apps.example.org and HTTP-01 is off" in r.text
+        )
+        r = await c.post(f"{base}/apps", json=body, headers=h)
+        assert r.status_code == 200, r.text
+        # the account's trouble shown as the app's certificate's cause
+        k.lbs.state("web")  # (made by the pass)
+        k.lbs.states.setdefault("web", lbs.State()).acme_state = "invalidContact"
+        got = (await c.get(f"{base}/apps/shop/wiki")).json()
+        assert got["certificate"] == "the cluster's Let's Encrypt account: invalidContact"
+        st = (await c.get(f"{base}/cluster")).json()["cluster"]
+        assert st["dns_key_secret_set"] and SECRET not in str(st)
+
+
+async def test_lets_encrypt_switched_and_off(cluster, k8s):  # noqa: F811
+    """Review cases: production reissues staging's certificates; off removes the key and
+    the issuer; the CA's download with DNS-01 on; a certificate not read is said."""
+    from mcui.experimental.k3s.kube import KubeError
+    from mcui.experimental.k3s.service import Acme
+
+    k, _ = cluster
+    k._set("web", web=1, ca_domain="lab.internal")
+    k8s.objects["/apis/cert-manager.io/v1"] = {}
+    k8s.objects["/api/v1/namespaces/cert-manager/secrets/mcui-ca"] = {
+        "data": {"ca.crt": base64.b64encode(b"CA").decode()}
+    }
+    dns = Acme(
+        dns_server="192.0.2.53",
+        dns_zone="apps.example.org",
+        dns_key_name="k",
+        dns_key_secret=SECRET,
+    )
+    await k.set_acme("web", dns, "admin")
+    await k.lbs.sync("web")
+    chart = k8s.objects["/apis/helm.cattle.io/v1/namespaces/kube-system/helmcharts/cert-manager"]
+    assert "--dns01-recursive-nameservers=192.0.2.53:53" in chart["spec"]["valuesContent"]
+    k._status.clear()
+    assert (await k.status("web"))["web_ready"]  # the key hashed the same both ways
+    # an app's certificate from staging, then production: its Secret goes, to be issued again
+    k8s.objects["/apis/cert-manager.io/v1/namespaces/shop/certificates/wiki-tls"] = {
+        "metadata": {"name": "wiki-tls", "namespace": "shop"},
+        "spec": {"secretName": "wiki-tls", "issuerRef": {"name": "mcui-letsencrypt"}},
+    }
+    k8s.objects["/apis/cert-manager.io/v1/namespaces/shop/certificates/ca-one"] = {
+        "metadata": {"name": "ca-one", "namespace": "shop"},
+        "spec": {"secretName": "ca-one", "issuerRef": {"name": "mcui-ca"}},
+    }
+    k8s.objects["/api/v1/namespaces/shop/secrets/wiki-tls"] = {"data": {}}
+    k8s.objects["/api/v1/namespaces/shop/secrets/ca-one"] = {"data": {}}
+    await k.set_acme(
+        "web", Acme(**{**dns.__dict__, "server": "production", "dns_key_secret": ""}), "admin"
+    )
+    await k.lbs.sync("web")
+    assert "/api/v1/namespaces/shop/secrets/wiki-tls" not in k8s.objects
+    assert "/api/v1/namespaces/shop/secrets/ca-one" in k8s.objects  # the CA's: not touched
+    # off: the key and the issuer go from the cluster, and nothing stale is shown
+    k.lbs.states["web"].acme_state = "invalidContact"
+    await k.set_acme("web", Acme(), "admin")
+    state = await k.lbs.sync("web")
+    assert "/api/v1/namespaces/cert-manager/secrets/mcui-rfc2136" not in k8s.objects
+    assert "/apis/cert-manager.io/v1/clusterissuers/mcui-letsencrypt" not in k8s.objects
+    assert state.acme_state == ""
+    # a certificate that can't be read: said, the page still shown
+    app = AppSpec("shop", "wiki", "x", ports=[Port(80, host="wiki.lab.internal")], tls="cluster")
+    await k.stacks.deploy("web", app, {}, "admin")
+    real = k.stacks.client("web").get
+
+    async def flaky(path, **kw):
+        if path.endswith("/certificates/wiki-tls"):
+            raise KubeError("cert-manager is restarting", 503)
+        return await real(path, **kw)
+
+    k.stacks.client("web").get = flaky
+    assert (await k.stacks.app("web", "shop", "wiki"))["certificate"].startswith("not read:")
+    # with the account refused, only it is looked at again
+    k.stacks.client("web").get = real
+    await k.set_acme("web", Acme(http=True), "admin")
+    await k.lbs.sync("web")
+    issuer = k8s.objects["/apis/cert-manager.io/v1/clusterissuers/mcui-letsencrypt"]
+    issuer["status"] = {"conditions": [{"type": "Ready", "status": "False", "message": "no"}]}
+    k.lbs.states["web"].web_at = 0
+    await k.lbs.sync("web")
+    before = len(k8s.calls)
+    await k.lbs.sync("web")
+    applied = [c for c in k8s.calls[before:] if c[0] == "PATCH" and "clusterissuers" in c[1]]
+    assert applied == [] and k.lbs.states["web"].acme_state == "no"

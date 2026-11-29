@@ -401,6 +401,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
                 <option value="">None: plain http</option>
                 <option value="cluster">The cluster&apos;s CA (names under its domain)</option>
                 <option value="upload">A certificate of mine</option>
+                <option value="letsencrypt">Let&apos;s Encrypt (set up on the cluster&apos;s page)</option>
               </select>
             </label>
             <p className="muted">

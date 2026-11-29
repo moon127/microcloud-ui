@@ -75,6 +75,7 @@ class State:
     web_step: str = ""  # where the web's objects got to ('' when in place, K4b)
     web_at: float = 0.0  # when they were last applied: again every WEB_AGAIN (review)
     web_error: str = ""
+    acme_state: str = ""  # Let's Encrypt's account: '' ready, else why not (K4b-2)
 
 
 def wanted(items: list[dict[str, Any]], web_address: str | None = None) -> list[Want]:
@@ -322,7 +323,7 @@ class Controller:
             if lb is None and seen[w.key]["address"]:
                 count += 1
         state.at, state.error, state.services = self.clock(), "", seen
-        await self._web(k, row, state)
+        await self._web(k, self.k3s.row(project, with_secrets=True) or row, state)
         return state
 
     async def _web(self, k: Any, row: dict[str, Any], state: State) -> None:
@@ -330,12 +331,20 @@ class Controller:
         everything is in place (cert-manager takes a minute to start)."""
         want = web.key(row)
         fresh = self.clock() - state.web_at < WEB_AGAIN
+        acme = web.acme_on(row) and bool(row.get("web"))
+        if not acme:
+            state.acme_state = ""  # off: nothing stale shown (review)
         if state.web_key == want and not state.web_step and fresh:
+            if acme and state.acme_state:  # only its account looked at again (review)
+                with contextlib.suppress(KubeError):
+                    state.acme_state = await web.acme_state(k)
             return
         state.web_at = self.clock()
         try:
             state.web_step = await web.sync(k, row)
             state.web_error = ""
+            if acme and not state.web_step:
+                state.acme_state = await web.acme_state(k)
         except Exception as e:  # noqa: BLE001 - said on the page; tried again next pass
             state.web_step, state.web_error = "", f"{type(e).__name__}: {e}"
             return

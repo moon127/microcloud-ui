@@ -98,7 +98,8 @@ class AppSpec:
     pull: str = ""  # "always" | "if-not-present"; "": by the tag (latest or none: always)
     registry: str = ""  # a private registry's host, its credentials held apart (K3b)
     address: str = ""  # its public ports' address, in a services pool; "": the next free
-    tls: str = ""  # its host names' HTTPS (K4b): "" none, "cluster" its CA, "upload"
+    tls: str = ""  # its host names' HTTPS (K4b): "" none, "cluster" its CA, "upload",
+    # "letsencrypt" (K4b-2)
 
 
 PULLS = ("", "always", "if-not-present")
@@ -396,7 +397,8 @@ def service(spec: AppSpec) -> dict[str, Any] | None:
 
 
 PUBLIC = "-public"
-TLS = ("", "cluster", "upload")
+TLS = ("", "cluster", "upload", "letsencrypt")
+ISSUERS = {"cluster": "mcui-ca", "letsencrypt": "mcui-letsencrypt"}  # cert-manager's
 # lower-case labels of at most 63, at most 253 in all, the last not all digits (an IP
 # address isn't a host name; the Ingress API refuses one) (review)
 HOST = re.compile(
@@ -457,8 +459,8 @@ def ingresses(spec: AppSpec) -> list[dict[str, Any]]:
         "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
         "traefik.ingress.kubernetes.io/router.tls": "true",
     }
-    if spec.tls == "cluster":
-        notes["cert-manager.io/cluster-issuer"] = "mcui-ca"
+    if spec.tls in ISSUERS:
+        notes["cert-manager.io/cluster-issuer"] = ISSUERS[spec.tls]
     return [
         {
             "apiVersion": "networking.k8s.io/v1",

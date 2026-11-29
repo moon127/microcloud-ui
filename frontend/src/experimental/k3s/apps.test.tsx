@@ -685,4 +685,72 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     expect(w.getByRole("link", { name: "Download its certificate" })).toBeInTheDocument();
     expect(w.queryByRole("button")).toBeNull();
   });
+
+  it("sets up Let's Encrypt for the cluster (K4b-2)", async () => {
+    const base = { ...CLUSTER, web: 1, ca_domain: "", web_step: "", web_error: "", web_ready: true };
+    const fc = vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: base });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
+    const set = vi.spyOn(api, "setAcme").mockResolvedValue({ status: "set" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    const le = within(await screen.findByRole("group", { name: "Let's Encrypt" }));
+    expect(le.getByText(/Not set up/)).toBeInTheDocument();
+    fireEvent.click(le.getByRole("button", { name: "Set up Let's Encrypt" }));
+    fireEvent.change(le.getByLabelText(/^Email/), { target: { value: "ops@example.org" } });
+    fireEvent.click(le.getByLabelText(/Let's Encrypt fetches a file/));
+    expect(le.getByLabelText(/Zone it updates/)).toBeDisabled();
+    fireEvent.change(le.getByLabelText(/DNS server/), { target: { value: "192.0.2.53:53" } });
+    fireEvent.change(le.getByLabelText(/Zone it updates/), { target: { value: "apps.example.org" } });
+    fireEvent.change(le.getByLabelText(/TSIG key name/), { target: { value: "mcui-acme" } });
+    expect(le.getByLabelText(/Its secret/)).toBeRequired();
+    fireEvent.change(le.getByLabelText(/Its secret/), { target: { value: "c2VjcmV0" } });
+    fc.mockResolvedValue({
+      cluster: { ...base, acme_email: "ops@example.org", acme_server: "staging", acme_http: 1, dns_server: "192.0.2.53:53", dns_zone: "apps.example.org", dns_key_name: "mcui-acme", dns_key_secret_set: true, acme_state: "invalidContact" },
+    });
+    fireEvent.click(le.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(set).toHaveBeenCalledWith("lab", {
+        email: "ops@example.org",
+        server: "staging",
+        http: true,
+        dns_server: "192.0.2.53:53",
+        dns_zone: "apps.example.org",
+        dns_key_name: "mcui-acme",
+        dns_key_alg: "hmac-sha256",
+        dns_key_secret: "c2VjcmV0",
+      }),
+    );
+    expect(await le.findByText(/DNS-01 for names in apps.example.org, through 192.0.2.53:53/)).toBeInTheDocument();
+    expect(le.getByRole("alert")).toHaveTextContent("Its account: invalidContact");
+    // editing: the secret kept when empty
+    fireEvent.click(le.getByRole("button", { name: "Change Let's Encrypt" }));
+    expect(le.getByLabelText(/Its secret/)).not.toBeRequired();
+    expect(le.getByLabelText(/set: empty keeps it/)).toHaveValue("");
+    // clearing the server: its key forgotten, said, and no "keeps it"
+    fireEvent.change(le.getByLabelText(/DNS server/), { target: { value: "" } });
+    expect(le.getByLabelText(/DNS server/)).toHaveAccessibleName(/its key forgotten/);
+    expect(le.queryByLabelText(/set: empty keeps it/)).toBeNull();
+    fireEvent.change(le.getByLabelText(/^Server/), { target: { value: "production" } });
+    fireEvent.change(le.getByLabelText(/Its algorithm/), { target: { value: "hmac-sha512" } });
+    fireEvent.click(le.getByRole("button", { name: "Cancel" }));
+  });
+
+  it("shows an app's certificate when it isn't ready", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue({ ...DETAIL, web: [{ host: "db.example.org", port: 5432, https: true }], certificate: "HTTP-01 challenge for db.example.org: pending, connection refused" });
+    renderAt(<AppPage />, { url: "/kubernetes/lab/apps/shop/db", path: "/kubernetes/:project/apps/:stack/:app" });
+    expect(await screen.findByText("Its certificate: HTTP-01 challenge for db.example.org: pending, connection refused.")).toBeInTheDocument();
+  });
+
+  it("shows Let's Encrypt's progress as status, not an alert", async () => {
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({
+      cluster: { ...CLUSTER, web: 1, ca_domain: "", web_step: "", web_error: "", web_ready: true, acme_http: 1, acme_server: "production", acme_state: "registering with Let's Encrypt" },
+    });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    const le = within(await screen.findByRole("group", { name: "Let's Encrypt" }));
+    expect(le.getByText(/^Production/)).toBeInTheDocument();
+    expect(le.getByRole("status")).toHaveTextContent("registering with Let's Encrypt");
+    expect(le.queryByRole("alert")).toBeNull();
+  });
 });
