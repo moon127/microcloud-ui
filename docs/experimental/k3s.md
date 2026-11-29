@@ -1,6 +1,6 @@
 # Kubernetes clusters with k3s (experimental)
 
-*Agreed with the owner (D102, 2026-11-28). K1 (clusters) and K2 (upgrades) are built; the apps UI (K3) next. Experimental feature `k3s` (D101): switched off unless the
+*Agreed with the owner (D102, 2026-11-28). K1 (clusters) and K2 (upgrades) are built; apps and stacks (K3a) next. Experimental feature `k3s` (D101): switched off unless the
 config's `[experimental]` table has `features = ["k3s"]`.*
 
 ## Using it (K1)
@@ -340,6 +340,60 @@ old version, which Kubernetes allows. The guest OS keeps its own security update
 Kubernetes is complicated. This part covers the common 90% with forms, and keeps YAML as
 an escape hatch.
 
+### How the app reaches a cluster, and what it allows (owner, 2026-11-29)
+
+- **The Kubernetes API directly,** over HTTPS with the cluster's admin certificate,
+  pinned to its CA, by a small client of our own (no SDK). So the API must be reachable
+  from the app: the cluster's API address (its load balancer), or a node's address on a
+  network routed to it. A cluster without one says so in its Apps section, and asks for
+  an API address. Making and upgrading clusters keep using `kubectl` in a node (LXD exec).
+- **Pod Security "baseline"** on every namespace the app manages: no privileged pods, host
+  paths, host networking or host ports. Root on a node reaches the CSI driver's LXD token,
+  which can edit instances in a project that allows low-level options, so a privileged
+  pod could lead out to a MicroCloud host. The forms never need any of it.
+- **YAML editing is for cluster admins only,** as YAML can ask for anything.
+- **Who:** viewers see apps, pods, logs and events. Deploying and changing apps needs
+  manage in the project, which for now means cluster admins (clusters are in unrestricted
+  projects, D81).
+- **No tables:** the cluster is the record. What the app makes is labelled
+  `app.kubernetes.io/managed-by: microcloud-ui`, and an app keeps its form's values in an
+  annotation, so Edit reopens the form. Apps made otherwise (kubectl, Helm) are listed,
+  read-only, with their YAML.
+
+### Stacks
+
+A **stack** is a namespace of related apps, like a Docker Compose project: an app and its
+database, say. Every app is deployed into a stack, new or existing, and gets a Service
+named after it, so the others in the stack reach it by name (`db:5432`), as under Compose.
+
+- **"The address of another app"**: an environment variable can be filled in from another
+  app in the stack (its name and port).
+- **Stack secrets**: a value kept once in the stack, write-only, such as a generated
+  database password, used by several apps (`POSTGRES_PASSWORD` in the database,
+  `DB_PASSWORD` in the app).
+- A database gets a **StatefulSet** with its own Ceph volume (`ceph`, one writer).
+
+### Compose files (K3c)
+
+Paste or upload a `docker-compose.yml`: each service becomes a pre-filled deploy form, to
+check and change, and all deploy into one stack. Our own translator, for the common
+subset (not Kompose, so it fills our forms and keeps our rules):
+
+| Compose | Becomes |
+|---|---|
+| `image`, `command`/`entrypoint`, `environment`, `env_file` | the app's fields (an env file uploaded) |
+| `ports` | the app's ports; published ones offered for exposing (K4) |
+| named `volumes` | claims on Ceph |
+| a bind mount of one file | a config file (ConfigMap) |
+| `secrets`, `configs` | Secrets and ConfigMaps |
+| `healthcheck` | the health check |
+| `depends_on` | a start-up wait for the other app's port |
+| `deploy.replicas`, `deploy.resources` | replicas, requests and limits |
+
+Said plainly and not taken: `build:` (an image is needed: build and push it first); bind
+mounts of host directories, `privileged`, `network_mode: host` and devices (Pod Security
+refuses them); `profiles` and `extends`.
+
 ### An app
 
 **Kubernetes → the cluster → Apps → Deploy an app.** An app is one Deployment, or a
@@ -457,9 +511,11 @@ role matching the app's role) could come later.
 |---|---|---|
 | **K1** | Clusters: create (one or three VMs), the CSI driver and storage classes, the API address, the cluster page, the kubeconfig, delete | large |
 | **K2** | Upgrades: channels, the info alert, rolling upgrade with an etcd snapshot | medium |
-| **K3** | Apps: deploy, edit, scale, restart, logs, events, update image, env and secret values, volumes, YAML view | large |
+| **K3a** | Apps and stacks: the API client, Pod Security baseline, the apps list, the deploy form (image, replicas, env and secret values, ports in the cluster, a new claim, resources, health check, stack secrets, another app's address), the app's page (pods, logs and follow, events, restart, scale, delete) | large |
+| **K3b** | Edit, image updates and pull again, YAML view and edit (cluster admins), config files, existing claims, private registries, StatefulSets | medium |
+| **K3c** | Compose import into a stack | medium |
 | **K4** | Exposing: the load-balancer controller (OVN), web addresses through Traefik with uploaded certificates | medium |
-| **K5** | Later: image update checks, add nodes, snapshots and restore, CronJobs, Helm listing, cert-manager, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
+| **K5** | Later: stack templates (PostgreSQL, app + PostgreSQL, Redis), Helm install, image update checks, add nodes, snapshots and restore, CronJobs, Helm listing, cert-manager, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each
 pushes to edge with the feature switched off.
@@ -501,6 +557,12 @@ pushes to edge with the feature switched off.
    k3s gets a resolv.conf with only those servers for the pods' CoreDNS (else k3s hands it
    systemd's full list, the DHCP ones too). Wanted during development because of the
    test network's DNS (below).
+9. **Apps (2026-11-29):** the Kubernetes API reached directly (the cluster's API
+   address, or a routed node address), Pod Security baseline on the app's namespaces,
+   YAML editing for cluster admins only, K3 in three parts (K3a apps and stacks, K3b
+   edit/images/YAML, K3c Compose import), and a k3s CI job for the client. Stacks
+   (namespaces as Compose projects) and Compose import were the owner's idea, for apps
+   that come with a database.
 
 ## Sources
 
