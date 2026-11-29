@@ -102,7 +102,10 @@ upgrade:
      happened, and one found already done is uncordoned too.
 
 With one node its pods keep running through the restart, but the API is down for it (a
-minute or so). It stops at the first node that doesn't come back, says which, and leaves
+minute or so). With three, the API's load balancer keeps sending some requests to the
+node that's restarting (LXD's OVN load balancers have no health checks), so a client may
+see a few seconds of refused connections; tested live, 3 of 66 polls.
+It stops at the first node that doesn't come back, says which, and leaves
 the cluster ready: the nodes before it on the new version, the rest on the old, which
 Kubernetes allows. Until every node is on it, that version is the only one offered (an
 older one would take the upgraded nodes back, which Kubernetes doesn't support), and
@@ -128,7 +131,8 @@ get read-only there.
 
 **Delete and volumes:** only the volumes of the cluster's own PersistentVolumes go (asked
 of the cluster before its VMs), never every `csi-…` volume in the project. If the cluster
-can't be asked (broken), its volumes are kept and the audit log says so. Only the VMs it
+can't be asked (broken, or none of its VMs' agents is up), its volumes are kept: they
+stay on the Volumes page, and the audit log says so. Only the VMs it
 made, by name, are deleted. The project must have its own storage volumes
 (`features.storage.volumes`): else they'd be the default project's, shared.
 

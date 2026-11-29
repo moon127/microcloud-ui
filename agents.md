@@ -414,7 +414,20 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   non-200 answer; a failed snapshot says nothing changed; the snapshot's real file name;
   the API and kubeconfig shown during an upgrade; docs on who may upgrade and on drain.
   **Live:** a one-node cluster v1.36.6 to v1.37.2 in 30 s, its volume's data, the CSI
-  driver and the kubeconfig fine after; three nodes (drain) fixtures only. Not yet: the
+  driver and the kubeconfig fine after. Three nodes (owner, 2026-11-29; limits raised
+  and restored): ready in 4 min across the three members, then the rolling upgrade in
+  2 min 12 s: each drained, upgraded and uncordoned; an app with a Ceph volume moved
+  between nodes and kept its data; none left unschedulable; the API through the load
+  balancer answered 63 of 66 polls (6 s of refusals while the first node restarted:
+  LXD's OVN load balancers have no health checks). That run found two bugs, fixed:
+  parallel creates of the first VMs raced LXD's image pull ("UNIQUE constraint failed:
+  images…"), so the first VM is made alone; and deleting a cluster whose VMs' agents
+  weren't up failed listing volumes, so it now keeps them (as when it can't list them).
+  osd.2 went 82.4% to 84.4% and back to 83.7%. Reviewed (two agents): a create is tried once more on
+  LXD's image race (another create elsewhere pulling the same image); volumes listed
+  from any node that answers before they're kept. Open (from before, low): a VM create
+  that outlives its 30-minute operation limit can finish after the cluster is deleted,
+  untracked. Not yet: the
   info alert (alerts have no info level; a core change, to agree), restoring a snapshot
   (by hand). The apps UI (K3) next.
 - **0.5.0 released 2026-11-28** (owner's call; run 46181056929, image and four bundles): Phase 11 (two-factor, security keys and

@@ -79,6 +79,7 @@ class FakeOps:
         self.fail_drain: set[str] = set()
         self.fail_upgrade: set[str] = set()
         self.fail_snapshot = False
+        self.pulling = False
         self.cordoned: set[str] = set()
         self.ran: list[tuple[str, str]] = []  # (node, script)
 
@@ -130,6 +131,12 @@ class FakeOps:
         ]
 
     async def create_vm(self, project, body, target):
+        # LXD fails a second create while the first still pulls the image (live)
+        if not self.vms and self.pulling:
+            raise LXDError("Failed creating image record: UNIQUE constraint failed", 500)
+        self.pulling = not self.vms
+        await asyncio.sleep(0)
+        self.pulling = False
         n = body["name"]
         self.vms[n] = {"body": body, "target": target, "ip": f"192.0.2.{10 + len(self.vms)}"}
         self.calls.append(("vm", n, target))
@@ -590,8 +597,8 @@ async def test_a_failed_vm_waits_for_the_others():
     real = ops.create_vm
 
     async def create(project, body, target):
-        if body["name"] == "dev-1":
-            raise LXDError("no room on m1")
+        if body["name"] == "dev-2":
+            raise LXDError("no room on m2")
         await asyncio.sleep(0.01)
         await real(project, body, target)
         done.append(body["name"])
@@ -600,8 +607,9 @@ async def test_a_failed_vm_waits_for_the_others():
     k, _ = k3s_with(ops)
     await k.create("web", spec(3), "admin")
     await finish(k)
-    assert k.row("web")["error"] == "no room on m1"
-    assert sorted(done) == ["dev-2", "dev-3"]  # finished before it was marked failed
+    assert k.row("web")["error"] == "no room on m2"
+    # the first alone, then dev-3 finished alongside dev-2 before it was marked failed
+    assert done == ["dev-1", "dev-3"]
     await k.delete("web", keep_volumes=True, user="admin")
     await finish(k)
     assert ops.vms == {}  # so delete found and removed them
@@ -660,3 +668,85 @@ async def test_versions_offline(svc):
                 "channels": {"stable": nodes.DEFAULT_VERSION},
             }
     assert route.call_count == 1  # not again on every form load (D102 review)
+
+
+async def test_the_first_vm_alone_then_the_rest():
+    """Parallel creates of one image's first VMs failed live (three nodes)."""
+    ops = FakeOps()
+    k, _ = k3s_with(ops)
+    await k.create("web", spec(3), "admin")
+    await finish(k)
+    assert k.row("web")["state"] == "ready", k.row("web")["error"]
+
+
+async def test_deleting_one_whose_vms_cant_answer():
+    """A cluster that failed early: its VM's agent isn't up to list volumes (live)."""
+    ops = FakeOps()
+    k, store = k3s_with(ops)
+    await k.create("web", spec(1), "admin")
+    await finish(k)
+
+    async def no_agent(project, name, script, timeout=900):
+        raise LXDError("LXD VM agent is not currently running", 400)
+
+    ops.exec = no_agent
+    await k.delete("web", False, "admin")
+    await finish(k)
+    assert k.row("web") is None and ops.vms == {}
+    assert len(ops.volumes) == 3  # kept: it couldn't say which were its
+    assert "k3s.volumes-kept" in [e["action"] for e in store.audit_entries()]
+
+
+async def test_the_first_vm_failing_starts_no_others():
+    ops = FakeOps()
+    real = ops.create_vm
+
+    async def create(project, body, target):
+        if body["name"] == "dev-1":
+            raise LXDError("Failed creating image record")
+        await real(project, body, target)
+
+    ops.create_vm = create
+    k, _ = k3s_with(ops)
+    await k.create("web", spec(3), "admin")
+    await finish(k)
+    assert k.row("web")["error"] == "Failed creating image record" and ops.vms == {}
+    await k.delete("web", True, "admin")
+    await finish(k)
+    assert k.row("web") is None
+
+
+async def test_an_image_race_elsewhere_is_tried_once_more():
+    ops = FakeOps()
+    real = ops.create_vm
+    raced = []
+
+    async def create(project, body, target):
+        if not raced:
+            raced.append(body["name"])
+            raise LXDError("Failed saving main image record: UNIQUE constraint failed: images.x")
+        await real(project, body, target)
+
+    ops.create_vm = create
+    k, _ = k3s_with(ops)
+    await k.create("web", spec(1), "admin")
+    await finish(k)
+    assert k.row("web")["state"] == "ready" and list(ops.vms) == ["dev-1"]
+
+
+async def test_volumes_listed_from_any_node_that_answers():
+    ops = FakeOps()
+    k, _ = k3s_with(ops)
+    await k.create("web", spec(3), "admin")
+    await finish(k)
+    real = ops.exec
+
+    async def first_down(project, name, script, timeout=900):
+        if name == "dev-1":
+            raise LXDError("LXD VM agent is not currently running", 400)
+        return await real(project, name, script, timeout)
+
+    ops.exec = first_down
+    await k.delete("web", False, "admin")
+    await finish(k)
+    assert ops.volumes == [("remote", "csi-old")]  # its two went, via dev-2

@@ -85,6 +85,7 @@ API_PORT = 6443
 CHANNELS_URL = "https://update.k3s.io/v1-release/channels"
 AUTO = "auto"  # the API address to pick from the uplink's pools when the cluster is made
 PICK_TRIES = 5  # something outside the app may take the one picked first
+IMAGE_RACE = "UNIQUE constraint failed: images"  # LXD's parallel pulls of one image
 USES = ("api", "services")  # what a pool is for: clusters' APIs; Services (K4)
 IN_USE = "overlaps with another network or NIC"  # LXD's refusal of an address in use
 
@@ -313,12 +314,22 @@ class K3s:
         ]
         if len(names) == 1:
             targets = [None]  # LXD's own pick
-        await _all(
-            ops.create_vm(
-                project, nodes.vm(row["name"], i + 1, size, row["pool"], row["network"]), t
-            )
-            for i, t in enumerate(targets)
-        )
+
+        async def make(i: int) -> None:
+            body = nodes.vm(row["name"], i + 1, size, row["pool"], row["network"])
+            try:
+                await ops.create_vm(project, body, targets[i])
+            except LXDError as e:
+                # another create elsewhere pulled the image at the same moment: the
+                # record is there now, so once more takes it (D102 review)
+                if IMAGE_RACE not in str(e):
+                    raise
+                await ops.create_vm(project, body, targets[i])
+
+        # the first alone: it pulls the image into the project, and LXD fails parallel
+        # pulls of one image ("UNIQUE constraint failed: images…", live, three nodes)
+        await make(0)
+        await _all(make(i) for i in range(1, len(names)))
 
         step("waiting for the VMs to boot")
         await _all(ops.wait_agent(project, n) for n in names)
@@ -605,10 +616,16 @@ class K3s:
         running = [
             i["name"] for i in await self._ours(ops, project, row) if i.get("status") == "Running"
         ]
-        if not running:
-            return None
-        rc, out, _ = await ops.exec(project, running[0], "k3s kubectl get pv -o json", 60)
-        if rc != 0:
+        out = None
+        for node in running:  # any one that answers (D102 review)
+            try:
+                rc, text, _ = await ops.exec(project, node, "k3s kubectl get pv -o json", 60)
+            except LXDError:  # its agent not up (a cluster that failed early)
+                continue
+            if rc == 0:
+                out = text
+                break
+        if out is None:
             return None
         try:
             items = json.loads(out).get("items", [])
