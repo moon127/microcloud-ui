@@ -14,6 +14,7 @@ const LAB: Cluster = {
   version: "v1.37.2+k3s1",
   dns: [],
   api_address: "198.51.100.20",
+  upgrades: ["v1.37.4+k3s1", "v1.38.2+k3s1"],
   state: "ready",
   step: "",
   error: "",

@@ -397,7 +397,26 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   shown the next address; the form's default following the network, typing (not focus)
   choosing a typed address; pools of a gone or unreadable uplink listed; delete of an
   unknown pool a 404, not audited. Live: an API on a BGP pool (172.20.203.0/28).
-  K2 (upgrades) next.
+  **K2 built (2026-11-29):** upgrades. The release channels are read by the service
+  (hourly; five minutes after a failure); a ready cluster is offered its minor's newest
+  and the next minor's newest, never skipping one. An upgrade (project and cluster
+  admins, audited `k3s.upgrade`; for now cluster admins, D81): an etcd snapshot on the
+  first node (k3s names it `mcui-before-<version>-<node>-<time>`; the note gives it), then
+  each node in turn: drain (three nodes), the checked binary and a restart, Ready on the
+  new version, uncordon. It stops at the first node that doesn't come back, leaving the
+  cluster ready and saying where; until all are on it only that version is offered
+  (`upgrade_to`, table step 3), and none older than a node runs. Delete is refused while
+  one runs; a restart during one says so. **Reviewed (two agents):** no downgrade after a
+  partial upgrade (both found it); a drained node always uncordoned, and done ones on a
+  rerun; the checks and the start with no await between (two upgrades, or one and a
+  delete, could run at once); anything unexpected leaves the cluster ready, not failed;
+  the channels asked one at a time and in the background, backing off on an empty or
+  non-200 answer; a failed snapshot says nothing changed; the snapshot's real file name;
+  the API and kubeconfig shown during an upgrade; docs on who may upgrade and on drain.
+  **Live:** a one-node cluster v1.36.6 to v1.37.2 in 30 s, its volume's data, the CSI
+  driver and the kubeconfig fine after; three nodes (drain) fixtures only. Not yet: the
+  info alert (alerts have no info level; a core change, to agree), restoring a snapshot
+  (by hand). The apps UI (K3) next.
 - **0.5.0 released 2026-11-28** (owner's call; run 46181056929, image and four bundles): Phase 11 (two-factor, security keys and
   passkeys, the break-glass account, OIDC sign-in; D98, D99), the instance's name (D100),
   Telegram's one-line headline and the bell following acknowledgements. A minor version,

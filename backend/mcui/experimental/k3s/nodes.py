@@ -14,6 +14,7 @@ import ipaddress
 import json
 import re
 import shlex
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 # k3s releases we install, checked against the release's own checksums
@@ -44,6 +45,37 @@ class Size:
 
 
 PRESETS = {"small": Size(2, 4, 20), "medium": Size(4, 8, 50), "large": Size(8, 16, 100)}
+
+
+def version_key(version: str) -> tuple[int, int, int]:
+    """(minor, patch, k3s revision), to compare releases."""
+    m = VERSION.match(version)
+    if not m:
+        raise ValueError(f"not a k3s release: {version}")
+    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+
+
+def upgrades(current: str, releases: Iterable[str]) -> list[str]:
+    """What ``current`` may be upgraded to, from the channels' releases: the newest of its
+    own minor, and the newest of the next minor; never skipping a minor, as Kubernetes
+    asks."""
+    try:
+        now = version_key(current)
+    except ValueError:
+        return []
+    out = []
+    for minor in (now[0], now[0] + 1):
+        newer = []
+        for r in set(releases):
+            try:
+                key = version_key(check_version(r))
+            except ValueError:
+                continue
+            if key[0] == minor and key > now:
+                newer.append((key, r))
+        if newer:
+            out.append(max(newer)[1])
+    return out
 
 
 def check_version(version: str) -> str:
@@ -130,10 +162,11 @@ ExecStart=/usr/local/bin/k3s server
 """
 
 
-def install_script(version: str) -> str:
+def install_script(version: str, upgrade: bool = False) -> str:
     """Install k3s ``version`` for the VM's architecture: the binary, checked against the
     release's sha256sums (from the same release: it guards against a damaged download,
-    not a compromised release), and k3s's systemd unit. The config file is in place."""
+    not a compromised release), and k3s's systemd unit. The config file is in place.
+    ``upgrade``: k3s is running, restart it on the new binary (its pods keep running)."""
     check_version(version)
     tag = version.replace("+", "%2B")
     base = f"https://github.com/k3s-io/k3s/releases/download/{tag}"
@@ -156,8 +189,36 @@ for t in kubectl crictl ctr; do ln -sf k3s /usr/local/bin/$t; done
 cat > /etc/systemd/system/k3s.service <<'UNIT'
 {UNIT}UNIT
 systemctl daemon-reload
-systemctl enable --now k3s
+{"systemctl restart k3s" if upgrade else "systemctl enable --now k3s"}
 """
+
+
+def snapshot_name(version: str) -> str:
+    """The etcd snapshot taken before upgrading to ``version`` (letters, digits, -)."""
+    return "mcui-before-" + re.sub(r"[^a-z0-9]+", "-", check_version(version).lower())
+
+
+SNAPSHOTS = "/var/lib/rancher/k3s/server/db/snapshots"
+
+
+def snapshot_script(version: str) -> str:
+    """An etcd snapshot, kept on the node; prints its file's name, which k3s makes
+    ``<name>-<node>-<unix time>``."""
+    name = snapshot_name(version)
+    save = f"k3s etcd-snapshot save --name {name} >/dev/null"
+    return f"set -e\n{save}\nls -1t {SNAPSHOTS} | grep -m1 '^{name}-'"
+
+
+def drain_script(node: str) -> str:
+    """Move a node's pods elsewhere before it restarts; undone by ``uncordon``."""
+    return (
+        f"k3s kubectl drain {shlex.quote(node)} --ignore-daemonsets --delete-emptydir-data "
+        "--timeout=300s"
+    )
+
+
+def uncordon_script(node: str) -> str:
+    return f"k3s kubectl uncordon {shlex.quote(node)}"
 
 
 def check_ip(value: str) -> str:

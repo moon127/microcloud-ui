@@ -1,6 +1,6 @@
 # Kubernetes clusters with k3s (experimental)
 
-*Agreed with the owner (D102, 2026-11-28). K1 (clusters) is built; K2 (upgrades) next. Experimental feature `k3s` (D101): switched off unless the
+*Agreed with the owner (D102, 2026-11-28). K1 (clusters) and K2 (upgrades) are built; the apps UI (K3) next. Experimental feature `k3s` (D101): switched off unless the
 config's `[experimental]` table has `features = ["k3s"]`.*
 
 ## Using it (K1)
@@ -81,6 +81,40 @@ routers the next address there without checking load balancers.
 `csi-<id>` in the project, so it's on the Volumes page and counts against the project's
 limits.
 
+**Upgrades (K2):** the app reads k3s's release channels (hourly) and, on a ready cluster,
+offers what Kubernetes allows: the newest release of its own minor version and the newest
+of the next minor, never skipping one ("k3s v1.38.2+k3s1 available"). Those who may manage
+the project see **Upgrade to …** (for now cluster admins: clusters are in unrestricted
+projects, which project users can't manage, D81); others see that one is available. An
+upgrade:
+
+1. takes an etcd snapshot, kept on the first node in
+   `/var/lib/rancher/k3s/server/db/snapshots` (on its root disk). k3s names the file
+   `mcui-before-<version>-<node>-<unix time>`; the cluster page gives its name. If the
+   snapshot fails, nothing is changed;
+2. then for each node in turn:
+   - with three nodes, drains it: its pods move to the others, and emptyDir data on it is
+     lost. A pod no controller manages, or a disruption budget that won't allow it,
+     stops the drain (at most five minutes) and the upgrade;
+   - puts in the new k3s binary, checked against the release's checksums, and restarts
+     k3s;
+   - waits until it's Ready on the new version. A drained node is uncordoned whatever
+     happened, and one found already done is uncordoned too.
+
+With one node its pods keep running through the restart, but the API is down for it (a
+minute or so). It stops at the first node that doesn't come back, says which, and leaves
+the cluster ready: the nodes before it on the new version, the rest on the old, which
+Kubernetes allows. Until every node is on it, that version is the only one offered (an
+older one would take the upgraded nodes back, which Kubernetes doesn't support), and
+**Upgrade** carries on, skipping nodes already done. An upgrade is never to a version
+older than a node runs. The cluster
+can't be deleted while an upgrade runs; a restart of the app during one says so on the
+cluster. The API address and the kubeconfig stay available throughout. The app asks for
+the channels in the background: a page never waits on update.k3s.io. The CSI driver's chart is pinned and isn't changed. Restoring the snapshot is by
+hand for now (`k3s server --cluster-reset --cluster-reset-restore-path=…`, see k3s's
+docs). Upgrades are audited (`k3s.upgrade`). No alert says an upgrade is available yet:
+alerts have no "info" level so far.
+
 **Delete the cluster:** removes its VMs, the API's load balancer and the CSI driver's
 identity. **Keep its volumes** (on by default) leaves the `csi-…` volumes in the project.
 The Ubuntu image LXD pulled for the nodes stays in the project's images; delete it there
@@ -101,9 +135,10 @@ made, by name, are deleted. The project must have its own storage volumes
 **Limits for now:**
 - **Unrestricted projects only** (decision 7 below). And because a project user's manage
   right needs a restricted project (D81), **only cluster admins can make one** until LXD
-  is fixed. A project admin can see a cluster, and nothing more.
+  is fixed. Until then a project admin can see a cluster, and nothing more: making,
+  upgrading and deleting one, and its kubeconfig, are for cluster admins.
 - **One cluster per project.** Nodes are VMs only.
-- **Not yet:** upgrades (K2), adding nodes, the apps UI (K3), exposing apps (K4).
+- **Not yet:** an alert for available upgrades, restoring a snapshot, adding nodes, the apps UI (K3), exposing apps (K4).
 
 ## Live tests
 
@@ -117,6 +152,8 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K3 | A PVC on `ceph` and one on `cephfs`, used by a pod | Bound; `csi-…` volumes on the Volumes page |
 | K4 | Delete the cluster, keeping volumes off | VMs, load balancer and identity gone; the `csi-…` volumes too |
 | K5 | A restricted project | The form says why it can't |
+| K6 | A cluster on an older release (e.g. the previous minor's newest): its page offers the next; Upgrade, with a volume in use | The steps shown; Ready on the new version; the volume's data and the kubeconfig still work; the snapshot listed on the first node |
+| K7 | Three nodes, Upgrade | Each node drained, upgraded and uncordoned in turn; the API answers throughout |
 
 ## What it's for
 

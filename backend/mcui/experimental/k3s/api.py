@@ -8,10 +8,8 @@ unrestricted one for now, so until LXD's fix only cluster admins can make one.
 
 from __future__ import annotations
 
-import time
 from typing import Annotated, Any, Literal
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
@@ -31,9 +29,6 @@ from mcui.lxd.client import LXDError
 from mcui.services import Services
 
 router = APIRouter(prefix="/api/experimental/k3s")
-
-CHANNELS_URL = "https://update.k3s.io/v1-release/channels"
-_channels: dict[str, Any] = {"at": None, "data": {}}  # at: when last asked (monotonic)
 
 
 def get_k3s(services: ServicesDep) -> K3s:
@@ -84,33 +79,10 @@ async def list_clusters(scope: ScopeDep, k3s: K3sDep) -> list[dict[str, Any]]:
 
 
 @router.get("/versions")
-async def versions(_: ScopeDep, services: ServicesDep) -> dict[str, Any]:
+async def versions(_: ScopeDep, k3s: K3sDep) -> dict[str, Any]:
     """k3s's release channels (stable, latest, one per minor), checked hourly."""
-    if _channels["at"] is None or time.monotonic() - _channels["at"] > 3600:
-        try:
-            r = await services.oidc_http.get(CHANNELS_URL, timeout=10)
-            data = {
-                c["name"]: c["latest"]
-                for c in r.json().get("data", [])
-                if isinstance(c, dict) and nodes.VERSION.match(str(c.get("latest", "")))
-            }
-            if data:
-                _channels.update(at=time.monotonic(), data=data)
-        except (httpx.HTTPError, ValueError, AttributeError):
-            # the default below will do; tried again in five minutes, not on every form
-            # load (D102 review)
-            _channels["at"] = time.monotonic() - 3300
-    data = dict(_channels["data"]) or {"stable": nodes.DEFAULT_VERSION}
-    usable = {k: v for k, v in data.items() if _usable(v)}
+    usable = await k3s.channels()
     return {"default": usable.get("stable", nodes.DEFAULT_VERSION), "channels": usable}
-
-
-def _usable(version: str) -> bool:
-    try:
-        nodes.check_version(version)
-    except ValueError:
-        return False
-    return True
 
 
 @router.get("/projects/{project}/options")
@@ -176,6 +148,22 @@ async def create_cluster(
         raise HTTPException(status_code=409, detail=str(e)) from e
     except LXDError as e:
         raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+
+
+class Upgrade(BaseModel):
+    version: str = Field(max_length=40)
+
+
+@router.post("/projects/{project}/cluster/upgrade")
+async def upgrade_cluster(
+    project: ProjectName, body: Upgrade, session: ProjectManageDep, k3s: K3sDep
+) -> dict[str, str]:
+    """Upgrade k3s on every node in turn, after an etcd snapshot (D102, K2)."""
+    try:
+        await k3s.upgrade(project, body.version, session.user.username)
+    except Problem as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return {"status": "upgrading"}
 
 
 @router.delete("/projects/{project}/cluster")
@@ -256,4 +244,8 @@ async def delete_pool(pool_id: int, session: AdminDep, k3s: K3sDep) -> dict[str,
 def make(services: Services) -> K3s:
     from mcui.experimental.k3s.ops import Ops
 
-    return K3s(services.store, lambda: Ops(services.lxd) if services.lxd is not None else None)
+    return K3s(
+        services.store,
+        lambda: Ops(services.lxd) if services.lxd is not None else None,
+        http=services.oidc_http,
+    )

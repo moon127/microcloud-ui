@@ -23,7 +23,7 @@ export interface Cluster {
   version: string;
   dns: string[];
   api_address: string;
-  state: "creating" | "ready" | "failed" | "deleting";
+  state: "creating" | "ready" | "failed" | "deleting" | "upgrading";
   step: string;
   error: string;
   note: string;
@@ -31,6 +31,8 @@ export interface Cluster {
   created_by: string;
   created_at: number;
   nodes_live?: LiveNode[];
+  /** what it may be upgraded to: its minor's newest, the next minor's newest (K2) */
+  upgrades?: string[];
 }
 
 export interface Options {
@@ -90,6 +92,7 @@ export const STATE: Record<Cluster["state"], string> = {
   ready: "ready",
   failed: "failed",
   deleting: "being deleted",
+  upgrading: "being upgraded",
 };
 
 const base = "/api/experimental/k3s";
@@ -107,4 +110,6 @@ export const fetchUplinks = () => api<Uplink[]>(`${base}/uplinks`);
 export const addPool = (uplink: string, body: { addresses: string; use: Pool["use"]; project: string }) =>
   send<{ id: number }>("POST", `${base}/uplinks/${encodeURIComponent(uplink)}/pools`, body);
 export const deletePool = (id: number) => send<{ status: string }>("DELETE", `${base}/pools/${id}`);
+export const upgradeCluster = (project: string, version: string) =>
+  send<{ status: string }>("POST", `${p(project)}/cluster/upgrade`, { version });
 export const kubeconfigUrl = (project: string) => `${p(project)}/cluster/kubeconfig`;

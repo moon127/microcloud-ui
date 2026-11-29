@@ -13,6 +13,7 @@ import {
   AUTO,
   kubeconfigUrl,
   STATE,
+  upgradeCluster,
   type Cluster,
   type NewCluster,
   type Options,
@@ -25,12 +26,12 @@ export default function ClusterPage() {
   const access = useAccess();
   const [tick, setTick] = useState(0);
   const [moving, setMoving] = useState(true);
-  // quick while it's being made or deleted; else every half-minute (D102 review)
+  // quick while it's being made, upgraded or deleted; else every half-minute (D102 review)
   const cluster = useApi(
     `k3s:cluster:${project}:${version}:${tick}`,
     () =>
       fetchCluster(project).then((r) => {
-        setMoving(r.cluster?.state === "creating" || r.cluster?.state === "deleting");
+        setMoving(["creating", "deleting", "upgrading"].includes(r.cluster?.state ?? ""));
         return r;
       }),
     moving ? 4000 : 30_000,
@@ -59,8 +60,10 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
   const { run } = useActions();
   const [deleting, setDeleting] = useState(false);
   const [keep, setKeep] = useState(true);
+  const [upgradeTo, setUpgradeTo] = useState<string | null>(null);
   const manage = access.can(c.project, "manage");
-  const busy = c.state === "creating" || c.state === "deleting";
+  const busy = c.state === "creating" || c.state === "deleting" || c.state === "upgrading";
+  const ups = c.state === "ready" ? (c.upgrades ?? []) : [];
   return (
     <section aria-label="Cluster">
       <p>
@@ -72,7 +75,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
       {c.nodes === 1 && <p className="muted">One node: no high availability. If it's lost, so is the cluster (its volumes stay in Ceph).</p>}
       {c.error && <p role="alert">{c.error}</p>}
       {c.note && <p role="status">{c.note}</p>}
-      {c.state === "ready" && (
+      {(c.state === "ready" || c.state === "upgrading") && (
         <p>
           API: <code>https://{c.api_address || c.nodes_live?.[0]?.address || "?"}:6443</code>
           {!c.api_address && <span className="muted"> (a node's address: reachable only from its network)</span>}
@@ -113,6 +116,52 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
             </tbody>
           </table>
         </div>
+      )}
+      {ups.length > 0 && (
+        <section aria-label="Upgrades">
+          <p>
+            <strong>k3s {ups[ups.length - 1]} available</strong>
+            {ups.length > 1 && <> (and {ups[0]}, the newest of {c.version.split(".").slice(0, 2).join(".")})</>}.
+          </p>
+          {manage && (
+            <p className="actions">
+              {ups.map((v) => (
+                <button key={v} type="button" onClick={() => setUpgradeTo(v)}>
+                  Upgrade to {v}
+                </button>
+              ))}
+            </p>
+          )}
+        </section>
+      )}
+      {upgradeTo && (
+        <Confirm
+          title={`Upgrade ${c.name} to ${upgradeTo}?`}
+          confirmLabel="Upgrade"
+          onCancel={() => setUpgradeTo(null)}
+          onConfirm={() => {
+            const v = upgradeTo;
+            setUpgradeTo(null);
+            void run(`Upgrade cluster ${c.name} to ${v}`, () => upgradeCluster(c.project, v).then(onDeleted));
+          }}
+        >
+          <p>First an etcd snapshot, kept on {c.nodes_live?.[0]?.name ?? "the first node"}. Then each node in turn:</p>
+          <ul>
+            {c.nodes > 1 && (
+              <li>
+                drained: its pods move to the others (emptyDir data on it is lost; a pod no controller manages, or a
+                disruption budget, stops the drain and the upgrade),
+              </li>
+            )}
+            <li>k3s {upgradeTo} put in (checked against the release&apos;s checksums) and restarted,</li>
+            <li>waited for until it&apos;s Ready on {upgradeTo}{c.nodes > 1 ? ", then uncordoned" : ""}.</li>
+          </ul>
+          <p>
+            {c.nodes > 1
+              ? `The cluster keeps running throughout. If a node doesn't come back, it stops there and says which: the nodes before it stay on ${upgradeTo}, which Kubernetes allows, and Upgrade carries on from there.`
+              : "One node: its pods keep running, but the API is down while k3s restarts (a minute or so). If it doesn't come back on the new version, it says so, and Upgrade tries again."}
+          </p>
+        </Confirm>
       )}
       {manage && !busy && (
         <p>

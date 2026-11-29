@@ -192,6 +192,47 @@ describe("k3s clusters (D102)", () => {
     await waitFor(() => expect(del).toHaveBeenCalledWith("lab", false));
   });
 
+  it("offers upgrades, explains them, and follows one", async () => {
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, upgrades: ["v1.37.4+k3s1", "v1.38.2+k3s1"] } });
+    const up = vi.spyOn(api, "upgradeCluster").mockResolvedValue({ status: "upgrading" });
+    const view = at();
+    const box = within(await screen.findByRole("region", { name: "Upgrades" }));
+    expect(box.getByText(/k3s v1.38.2\+k3s1 available/)).toBeInTheDocument();
+    fireEvent.click(box.getByRole("button", { name: "Upgrade to v1.38.2+k3s1" }));
+    const d = within(screen.getByRole("dialog"));
+    expect(d.getByText(/etcd snapshot, kept on dev-1/)).toBeInTheDocument();
+    expect(d.getByText(/drained/)).toBeInTheDocument(); // three nodes
+    const fetched = vi.mocked(api.fetchCluster).mock.calls.length;
+    fireEvent.click(d.getByRole("button", { name: "Upgrade" }));
+    await waitFor(() => expect(up).toHaveBeenCalledWith("lab", "v1.38.2+k3s1"));
+    await waitFor(() => expect(vi.mocked(api.fetchCluster).mock.calls.length).toBeGreaterThan(fetched)); // shown at once
+    view.unmount();
+    // while it runs: its progress, no buttons even with upgrades listed, the API still there
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({
+      cluster: { ...CLUSTER, state: "upgrading", step: "draining dev-2", upgrades: ["v1.38.2+k3s1"] },
+    });
+    const v2 = at();
+    expect(await screen.findByText(/being upgraded/)).toBeInTheDocument();
+    expect(screen.getByText(/draining dev-2…/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Upgrade to/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete the cluster" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Download kubeconfig" })).toBeInTheDocument();
+    v2.unmount();
+    // one node: not drained, and the API's pause said
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, nodes: 1, upgrades: ["v1.37.4+k3s1"] } });
+    const v3 = at();
+    fireEvent.click(await screen.findByRole("button", { name: "Upgrade to v1.37.4+k3s1" }));
+    const d1 = within(screen.getByRole("dialog"));
+    expect(d1.queryByText(/drained/)).toBeNull();
+    expect(d1.getByText(/the API is down while k3s restarts/)).toBeInTheDocument();
+    v3.unmount();
+    // a viewer sees it's available, can't start it
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, upgrades: ["v1.37.4+k3s1"] } });
+    at(session({ user: { username: "vic", role: "viewer" } }));
+    expect(await screen.findByText(/k3s v1.37.4\+k3s1 available/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Upgrade to/ })).toBeNull();
+  });
+
   it("follows one being made, and a failure; a viewer sees, can't act", async () => {
     vi.spyOn(api, "fetchCluster").mockResolvedValue({
       cluster: { ...CLUSTER, nodes: 1, state: "creating", step: "installing k3s v1.37.2+k3s1 on dev-1", nodes_live: [] },

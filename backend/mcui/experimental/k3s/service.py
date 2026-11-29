@@ -20,6 +20,8 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
+
 from mcui import experimental
 from mcui.experimental.k3s import addresses, nodes
 from mcui.experimental.k3s.nodes import Size
@@ -67,6 +69,9 @@ TABLES = [
     );
     ALTER TABLE exp_k3s_clusters ADD COLUMN lb_address TEXT NOT NULL DEFAULT '';
     UPDATE exp_k3s_clusters SET lb_address = api_address""",
+    # the version an upgrade is going to, until every node is on it: after a partial
+    # one, only that is offered, never an older one (D102 review)
+    "ALTER TABLE exp_k3s_clusters ADD COLUMN upgrade_to TEXT NOT NULL DEFAULT ''",
 ]
 SECRET_COLUMNS = ("token", "kubeconfig")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
@@ -77,6 +82,7 @@ RESTRICTED_REFUSAL = (
     "Use an unrestricted project for now."
 )
 API_PORT = 6443
+CHANNELS_URL = "https://update.k3s.io/v1-release/channels"
 AUTO = "auto"  # the API address to pick from the uplink's pools when the cluster is made
 PICK_TRIES = 5  # something outside the app may take the one picked first
 USES = ("api", "services")  # what a pool is for: clusters' APIs; Services (K4)
@@ -107,8 +113,13 @@ class K3s:
         clock: Callable[[], float] = time.time,
         poll: float = 5.0,
         deadlines: dict[str, float] | None = None,
+        http: Any = None,
     ) -> None:
         self.store = store
+        self.http = http  # for k3s's release channels
+        self._channels: dict[str, Any] = {"at": None, "data": {}}  # at: monotonic
+        self._channels_lock = asyncio.Lock()
+        self._refresh: asyncio.Task[Any] | None = None
         self.ops = ops
         self.clock = clock
         self.poll = poll
@@ -122,6 +133,12 @@ class K3s:
             "UPDATE exp_k3s_clusters SET state = 'failed', "
             "error = 'interrupted by a restart: delete it and make it again' "
             "WHERE state IN ('creating', 'deleting')"
+        )
+        # an upgrade cut short leaves a working cluster, some nodes maybe on the new version
+        self.db.execute(
+            "UPDATE exp_k3s_clusters SET state = 'ready', step = '', "
+            "error = 'an upgrade was interrupted by a restart: check the nodes'' versions "
+            "and upgrade again' WHERE state = 'upgrading'"
         )
 
     @property
@@ -603,15 +620,23 @@ class K3s:
         except (ValueError, KeyError, AttributeError, TypeError):
             return None
 
-    async def _wait_ready(self, ops: Ops, project: str, via: str, names: list[str]) -> None:
+    async def _wait_ready(
+        self, ops: Ops, project: str, via: str, names: list[str], version: str = ""
+    ) -> None:
         end = self.clock() + self.deadlines["ready"]
         while True:
             seen = await self._kube_nodes(ops, project, via)
-            if all(seen.get(n, {}).get("ready") == "yes" for n in names):
+            waiting = [
+                n
+                for n in names
+                if seen.get(n, {}).get("ready") != "yes"
+                or (version and seen.get(n, {}).get("version") != version)
+            ]
+            if not waiting:
                 return
             if self.clock() > end:
-                waiting = [n for n in names if seen.get(n, {}).get("ready") != "yes"]
-                raise Problem(f"not Ready in time: {', '.join(waiting)}")
+                on = f" on {version}" if version else ""
+                raise Problem(f"not Ready{on} in time: {', '.join(waiting)}")
             await asyncio.sleep(self.poll)
 
     async def _wait_csi(self, ops: Ops, project: str, via: str) -> bool:
@@ -638,7 +663,7 @@ class K3s:
         if row is None:
             raise Problem(f"project {project} has no cluster")
         if (
-            row["state"] in ("creating", "deleting")
+            row["state"] in ("creating", "deleting", "upgrading")
             and project in self.tasks
             and not self.tasks[project].done()
         ):
@@ -686,6 +711,183 @@ class K3s:
         self.db.execute("DELETE FROM exp_k3s_clusters WHERE project = ?", (project,))
         self._status.pop(project, None)
 
+    # --- upgrading one ----------------------------------------------------------------
+
+    def _stale(self) -> bool:
+        at = self._channels["at"]
+        return self.http is not None and (at is None or time.monotonic() - at > 3600)
+
+    def cached_channels(self) -> dict[str, str]:
+        data = dict(self._channels["data"]) or {"stable": nodes.DEFAULT_VERSION}
+        return {k: v for k, v in data.items() if _usable(v)}
+
+    async def channels(self) -> dict[str, str]:
+        """k3s's release channels (stable, latest, one per minor): asked hourly, one ask
+        at a time; on a failure or an empty answer, again in five minutes, the last
+        answer (or the default) meanwhile."""
+        if self._stale():
+            async with self._channels_lock:
+                if self._stale():
+                    await self._fetch_channels()
+        return self.cached_channels()
+
+    async def _fetch_channels(self) -> None:
+        c = self._channels
+        try:
+            r = await self.http.get(CHANNELS_URL, timeout=10)
+            if r.status_code != 200:
+                raise ValueError(f"HTTP {r.status_code}")
+            data = {
+                ch["name"]: ch["latest"]
+                for ch in r.json().get("data", [])
+                if isinstance(ch, dict) and nodes.VERSION.match(str(ch.get("latest", "")))
+            }
+            if not data:
+                raise ValueError("no releases")
+            c.update(at=time.monotonic(), data=data)
+        except (httpx.HTTPError, ValueError, AttributeError) as e:
+            log.info("k3s release channels: %s", e)
+            c["at"] = time.monotonic() - 3300
+
+    def _offers(self, row: dict[str, Any], releases: dict[str, str]) -> list[str]:
+        """What ``row``'s cluster may go to: after a partial upgrade, only its target."""
+        if row["state"] != "ready":
+            return []
+        if row["upgrade_to"]:
+            return [row["upgrade_to"]]
+        return nodes.upgrades(row["version"], releases.values())
+
+    async def upgrade(self, project: str, version: str, user: str) -> None:
+        ops = self._ops()
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        releases = await self.channels()
+        # the newest a node runs: never below it (D102 review)
+        names = row["node_names"]
+        seen = await self._kube_nodes(ops, project, names[0], timeout=20) if names else {}
+        # no await from here to the start: the checks hold when the job starts (review)
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        if row["state"] != "ready" or project in self._busy():
+            raise Problem("the cluster is busy: upgrade it when it's ready")
+        offered = self._offers(row, releases)
+        if version not in offered:
+            raise Problem(
+                f"{version} isn't an upgrade for {row['version']}: "
+                f"{', '.join(offered) or 'none available'} (one minor at a time)"
+            )
+        for n, info in seen.items():
+            if _key(info.get("version", "")) > nodes.version_key(version):
+                raise Problem(f"{n} runs {info['version']} already: it can't go back")
+        self._set(
+            project,
+            state="upgrading",
+            step="starting the upgrade",
+            error="",
+            note="",
+            upgrade_to=version,
+        )
+        self._status.pop(project, None)
+        self.store.audit(
+            user, "k3s.upgrade", project, detail={"from": row["version"], "to": version}
+        )
+        self._start(project, self._upgrade(project, version), "upgrade")
+
+    def _busy(self) -> set[str]:
+        return {p for p, t in self.tasks.items() if not t.done()}
+
+    async def _upgrade(self, project: str, version: str) -> None:
+        """Snapshot, then each node in turn: drain (with others to take its pods), the new
+        binary, Ready on the new version, uncordon. Stops at the first node that doesn't
+        come back, saying which; the cluster stays ready either way, with no node left
+        cordoned that the app can uncordon."""
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        names = row["node_names"]
+        many = len(names) > 1
+
+        def step(text: str) -> None:
+            self._set(project, step=text)
+
+        current, snapshot = "", ""
+        try:
+            ops = self._ops()
+            step(f"taking an etcd snapshot ({nodes.snapshot_name(version)})")
+            out = await self._run(
+                ops, project, names[0], nodes.snapshot_script(version), "the etcd snapshot"
+            )
+            snapshot = out.strip().splitlines()[-1] if out.strip() else nodes.snapshot_name(version)
+            seen = await self._kube_nodes(ops, project, names[0])
+            for n in names:
+                now = seen.get(n, {}).get("version", "")
+                if now == version:  # done by an earlier upgrade, maybe left cordoned
+                    if many:
+                        await self._uncordon(ops, project, n)
+                    continue
+                if _key(now) > nodes.version_key(version):
+                    raise Problem(f"{n} runs {now}: it can't go back to {version}")
+                current = n
+                drained = False
+                try:
+                    if many:
+                        step(f"draining {n}")
+                        drained = True
+                        await self._run(ops, project, n, nodes.drain_script(n), f"draining {n}")
+                    step(f"upgrading {n} to {version}")
+                    await self._run(
+                        ops,
+                        project,
+                        n,
+                        nodes.install_script(version, upgrade=True),
+                        f"upgrading k3s on {n}",
+                        1200,
+                    )
+                    step(f"waiting for {n} to be Ready on {version}")
+                    await self._wait_ready(ops, project, n, [n], version=version)
+                finally:
+                    if drained:  # uncordoned whatever happened (D102 review)
+                        await self._uncordon(ops, project, n)
+        except Exception as e:
+            if not isinstance(e, (Problem, LXDError)):
+                log.exception("k3s upgrade in %s", project)
+            log.warning("k3s upgrade in %s stopped at %s: %s", project, current or "-", e)
+            if not snapshot:
+                error = f"the etcd snapshot before the upgrade to {version} failed: {e}. "
+                error += "Nothing was changed"
+                self._set(project, state="ready", step="", error=error, upgrade_to="")
+                return
+            self._set(
+                project,
+                state="ready",
+                step="",
+                error=f"the upgrade to {version} stopped at {current or 'the start'}: {e}. "
+                f"Nodes before it run {version}, the rest {row['version']}: upgrade to "
+                f"{version} again to carry on. The etcd snapshot from before is {snapshot} "
+                f"on {names[0]}",
+            )
+            return
+        finally:
+            self._status.pop(project, None)
+        self._set(
+            project,
+            version=version,
+            state="ready",
+            step="",
+            upgrade_to="",
+            note=f"Upgraded to {version}. The etcd snapshot from before is {snapshot} on "
+            f"{names[0]} (/var/lib/rancher/k3s/server/db/snapshots).",
+        )
+
+    async def _uncordon(self, ops: Ops, project: str, node: str) -> None:
+        """Best effort: a node that can't be reached now is said so by the error."""
+        try:
+            await ops.exec(project, node, nodes.uncordon_script(node), 120)
+        except LXDError as e:
+            log.warning("k3s in %s: uncordoning %s: %s", project, node, e)
+
     # --- looking at one ---------------------------------------------------------------
 
     async def status(self, project: str) -> dict[str, Any] | None:
@@ -698,7 +900,10 @@ class K3s:
         else:
             live = await self._live(project, row)
             self._status[project] = (self.clock(), live)
-        return {**row, **live}
+        if self._stale() and (self._refresh is None or self._refresh.done()):
+            # asked in the background: a page never waits on update.k3s.io (review)
+            self._refresh = asyncio.create_task(self.channels())
+        return {**row, **live, "upgrades": self._offers(row, self.cached_channels())}
 
     async def _live(self, project: str, row: dict[str, Any]) -> dict[str, Any]:
         ops = self.ops()
@@ -710,7 +915,7 @@ class K3s:
             return {"nodes_live": [], "live_error": str(e)}
         kube: dict[str, dict[str, str]] = {}
         running = [i["name"] for i in insts if i.get("status") == "Running"]
-        if running and row["state"] == "ready":
+        if running and row["state"] in ("ready", "upgrading"):
             # short: a page waits on it (D102 review)
             kube = await self._kube_nodes(ops, project, running[0], timeout=20)
         out = []
@@ -734,6 +939,22 @@ class K3s:
         if row is None or not row["kubeconfig"]:
             raise Problem("no kubeconfig yet: the cluster isn't ready")
         return str(row["kubeconfig"])
+
+
+def _key(version: str) -> tuple[int, int, int]:
+    """A release's order; (0, 0, 0) for anything else."""
+    try:
+        return nodes.version_key(version)
+    except ValueError:
+        return (0, 0, 0)
+
+
+def _usable(version: str) -> bool:
+    try:
+        nodes.check_version(version)
+    except ValueError:
+        return False
+    return True
 
 
 def _ipv4(inst: dict[str, Any]) -> str:

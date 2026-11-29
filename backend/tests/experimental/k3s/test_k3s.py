@@ -20,23 +20,30 @@ from tests.conftest import fast_store
 from tests.test_api import client, login, lxd_pair
 
 SIZE = nodes.Size(2, 4, 20)
-NODES_JSON = json.dumps(
-    {
-        "items": [
-            {
-                "metadata": {
-                    "name": n,
-                    "labels": {"node-role.kubernetes.io/control-plane": "true"},
-                },
-                "status": {
-                    "conditions": [{"type": "Ready", "status": "True"}],
-                    "nodeInfo": {"kubeletVersion": "v1.37.2+k3s1"},
-                },
-            }
-            for n in ("dev-1", "dev-2", "dev-3")
-        ]
-    }
-)
+
+
+def nodes_json(versions):
+    """``kubectl get nodes -o json`` for nodes on these versions."""
+    return json.dumps(
+        {
+            "items": [
+                {
+                    "metadata": {
+                        "name": n,
+                        "labels": {"node-role.kubernetes.io/control-plane": "true"},
+                    },
+                    "status": {
+                        "conditions": [{"type": "Ready", "status": "True"}],
+                        "nodeInfo": {"kubeletVersion": v},
+                    },
+                }
+                for n, v in versions.items()
+            ]
+        }
+    )
+
+
+NODES_JSON = nodes_json({n: "v1.37.2+k3s1" for n in ("dev-1", "dev-2", "dev-3")})
 
 
 class FakeOps:
@@ -68,6 +75,12 @@ class FakeOps:
         self.used = [ip_network("198.51.100.11/32"), ip_network("198.51.100.50/32")]
         self.used.append(ip_network("203.0.113.0/30"))
         self.lb_taken: set[str] = set()  # taken by someone else after the pick
+        self.versions = {n: "v1.37.2+k3s1" for n in ("dev-1", "dev-2", "dev-3")}
+        self.fail_drain: set[str] = set()
+        self.fail_upgrade: set[str] = set()
+        self.fail_snapshot = False
+        self.cordoned: set[str] = set()
+        self.ran: list[tuple[str, str]] = []  # (node, script)
 
     async def uplink_of(self, project, network):
         return "UP"
@@ -133,8 +146,24 @@ class FakeOps:
 
     async def exec(self, project, name, script, timeout=900):
         self.scripts.append(script)
+        self.ran.append((name, script))
         if "get nodes -o json" in script:
-            return 0, NODES_JSON, ""
+            return 0, nodes_json(self.versions), ""
+        if "etcd-snapshot save" in script:
+            if self.fail_snapshot:
+                return 1, "", "etcd: no leader"
+            return 0, script.split("--name ")[1].split()[0] + f"-{name}-1795934298\n", ""
+        if "kubectl drain" in script:
+            self.cordoned.add(name)
+            if name in self.fail_drain:
+                return 1, "", "cannot evict pod as it would violate the pod's disruption budget"
+        if "kubectl uncordon" in script:
+            self.cordoned.discard(name)
+        if "systemctl restart k3s" in script:  # an upgrade
+            if name in self.fail_upgrade:
+                return 1, "", "sha256sum: WARNING: 1 computed checksum did NOT match"
+            tag = script.split("releases/download/", 1)[1].split("/", 1)[0]
+            self.versions[name] = tag.replace("%2B", "+")
         if "get pv -o json" in script:
             items = [
                 {"metadata": {"name": n}, "spec": {"csi": {"driver": "lxd.csi.canonical.com"}}}
@@ -618,9 +647,6 @@ async def test_two_creates_at_once_and_odd_json():
 
 @respx.mock
 async def test_versions_offline(svc):
-    from mcui.experimental.k3s import api as k3s_api
-
-    k3s_api._channels.update(at=None, data={})
     app = create_app(services=svc, static_dir=None)
     route = respx.get("https://update.k3s.io/v1-release/channels").mock(
         side_effect=httpx.ConnectError("offline")
@@ -634,4 +660,3 @@ async def test_versions_offline(svc):
                 "channels": {"stable": nodes.DEFAULT_VERSION},
             }
     assert route.call_count == 1  # not again on every form load (D102 review)
-    k3s_api._channels.update(at=None, data={})
