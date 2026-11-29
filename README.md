@@ -23,10 +23,11 @@ container image) is too. Checked live on a three-member MicroCloud 3.4 cluster; 
   [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
 - **Alerts:** Ceph's health checks (an OSD nearly full and the rest), storage pools, host
   disks and memory, members, instances out of memory or disk, project limits, network
-  addresses and OVN ranges, certificates. A bell, toasts and a banner on every page, an
+  addresses and OVN ranges, certificates; critical, warning or info (such as a newer
+  release to upgrade to). A bell, toasts and a banner on every page, an
   Alerts page with history, thresholds on Settings (Phase 8a,
   [`docs/ALERTS.md`](docs/ALERTS.md)). Sent out to Slack, Mattermost, Discord, Teams,
-  Telegram, ntfy, email (SMTP, with OAuth2 for Microsoft 365 and Google) or any webhook, for the cluster or per project, with reminders of
+  Telegram, ntfy, email (SMTP, with OAuth2 for Microsoft 365 and Google) or any webhook, for the cluster or per project (info only to channels that ask), with reminders of
   critical alerts nobody has acknowledged (Phase 8b). Each message names the instance
   (set on Settings), so several clouds can share a channel.
 - **Kubernetes clusters (experimental, off unless switched on):** k3s on MicroCloud VMs, one or three nodes per project, Ceph volumes through LXD, the API on an OVN load balancer from address pools, rolling upgrades with an etcd snapshot ([`docs/experimental/k3s.md`](docs/experimental/k3s.md)). <!-- experimental: k3s -->

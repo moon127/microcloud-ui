@@ -160,8 +160,8 @@ _LABEL = {
     "resolved": "Resolved",
     "reminder": "Still {SEV}",
 }
-_EMOJI = {"warning": "⚠️", "critical": "🔴", "resolved": "✅"}
-_COLOUR = {"warning": "#e5a50a", "critical": "#c01c28", "resolved": "#2ec27e"}
+_EMOJI = {"info": "ℹ️", "warning": "⚠️", "critical": "🔴", "resolved": "✅"}
+_COLOUR = {"info": "#3584e4", "warning": "#e5a50a", "critical": "#c01c28", "resolved": "#2ec27e"}
 
 
 def _state(e: dict[str, Any]) -> str:
@@ -212,7 +212,10 @@ def _more(events: list[dict[str, Any]]) -> str:
 
 def worst(events: list[dict[str, Any]]) -> str:
     states = {_state(e) for e in events}
-    return "critical" if "critical" in states else "warning" if "warning" in states else "resolved"
+    for s in ("critical", "warning", "info"):
+        if s in states:
+            return s
+    return "resolved"
 
 
 # Alert text holds names from LXD, and a project admin's channel name and server reply
@@ -297,7 +300,7 @@ def teams(
     TextRuns, which Teams doesn't read as markdown (no links from alert text)."""
     head = f"{instance_mod.tag(instance)} {summary(events)}"
     items: list[dict[str, Any]] = [_run(head, weight="Bolder")]
-    colour = {"warning": "Warning", "critical": "Attention", "resolved": "Good"}
+    colour = {"info": "Accent", "warning": "Warning", "critical": "Attention", "resolved": "Good"}
     for e in events[:MAX_EVENTS]:
         title = _cut(f"{label(e)}: {e['alert']['title']}", 300)
         items.append({**_run(title, color=colour[_state(e)], weight="Bolder"), "spacing": "Medium"})
@@ -476,8 +479,13 @@ async def send(
         raise NotifyError(f"unknown kind {kind}")
 
 
-_PRIORITY = {"critical": "5", "warning": "3", "resolved": "2"}
-_TAGS = {"critical": "rotating_light", "warning": "warning", "resolved": "white_check_mark"}
+_PRIORITY = {"critical": "5", "warning": "3", "info": "2", "resolved": "2"}
+_TAGS = {
+    "critical": "rotating_light",
+    "warning": "warning",
+    "info": "information_source",
+    "resolved": "white_check_mark",
+}
 
 
 async def _ntfy(

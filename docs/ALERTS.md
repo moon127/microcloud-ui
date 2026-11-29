@@ -10,10 +10,14 @@ sent to chat, Telegram, ntfy, email or a webhook ([below](#sending-alerts-out)).
 
 ## Seeing them
 
+Alerts are **critical**, **warning** or **info**. Info (D103) is worth knowing with
+nothing wrong, such as a new release to upgrade to: blue, no banner, and sent out only
+to channels that ask for it.
+
 - **The bell** in the top bar counts the alerts nobody has acknowledged; red with any
-  critical one, amber with warnings.
+  critical one, amber with warnings, blue with only info.
 - **A toast** pops up, on whatever page you're on, when a new alert fires or a warning
-  turns critical. Warnings go after 20 seconds; critical ones stay until you dismiss them,
+  turns critical. Warnings and info go after 20 seconds; critical ones stay until you dismiss them,
   the alert clears or someone acknowledges it. A newly opened tab doesn't announce what
   was already active; reloading a tab doesn't repeat its toasts.
 - **A banner** under the top bar stays while any critical alert is unacknowledged.
@@ -53,6 +57,7 @@ only cluster roles see them afterwards.
 | Collection | collecting Ceph, host or LXD metrics keeps failing | the app |
 | The break-glass account | it signed in (critical, for an hour; each sign-in its own alert). Can't be switched off ([`USERS.md`](USERS.md#the-break-glass-account-041-d99)) | the audit log |
 | Wrong two-factor codes | 3 or more wrong codes for an account after its right password, in an hour: someone may know the password | the audit log |
+| Experimental features | whatever a feature switched on reports, such as a newer release of something it runs (info); see each feature's guide ([`EXPERIMENTAL.md`](EXPERIMENTAL.md)) | the feature |
 
 The Ceph mgr gives only a check's name, not Ceph's detail (`ceph health detail` on a
 member has that). For `MON_DISK_LOW` and `MON_DISK_CRIT` the alert names the monitors
@@ -116,7 +121,8 @@ every channel on Settings.
 
 - an alert firing, a warning turning critical, and the alert clearing (only if the
   channel was told it fired);
-- at its minimum severity or above: **warnings and critical**, or **critical only**;
+- at its minimum severity or above: **warnings and critical** (the default), **critical
+  only**, or **everything, info too**;
 - a reminder of each critical alert nobody has acknowledged, every 4 hours (per channel;
   0 switches it off);
 - a cluster channel can be limited to some projects' alerts, and any channel can leave
@@ -213,8 +219,8 @@ is the public `https://ntfy.sh`; your own ntfy server works too. On a public ser
 (`mcui-` and 18 hex digits): keep it, and subscribe to it in the ntfy app. With an
 account on the server, an **access token** (or a username and password) lets you use a
 topic protected by the server's access control (on ntfy.sh, reserved topics). Critical
-alerts are sent at ntfy's top priority (5), warnings at the default (3), clearings low
-(2).
+alerts are sent at ntfy's top priority (5), warnings at the default (3), info and
+clearings low (2).
 
 **Email (SMTP).**
 
@@ -360,6 +366,8 @@ one that doesn't is refused rather than sent to without a sign-in.
 ```
 
 `event` is `fired`, `escalated` (a warning turned critical), `resolved` or `reminder`.
+`alert.severity` is `critical`, `warning` or `info` (D103; info only if the channel is
+set to send it).
 With a **signing secret**, each request carries `X-MCUI-Signature: sha256=<hex>`, the
 HMAC-SHA256 of the request body with the secret. To check it in Python:
 

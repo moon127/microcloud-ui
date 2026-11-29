@@ -896,3 +896,27 @@ def test_config_checks():
             Settings(alerts={"thresholds": {"host_fs": bad}})
     with pytest.raises(ValidationError, match="days left"):
         Settings(alerts={"thresholds": {"cert_days": [7, 30]}})
+
+
+async def test_experimental_features_alerts():
+    """One core rule asks each feature switched on that offers alerts (D101, D103)."""
+    from types import SimpleNamespace
+
+    from mcui.alerts.rules import experimental
+
+    class Offers:
+        async def alerts(self, ctx):
+            return [Alert("experimental", "f:x", "info", "news", "d")]
+
+    class Broken:
+        async def alerts(self, ctx):
+            raise RuntimeError("bug")
+
+    services = SimpleNamespace(experimental={"a": Offers(), "b": object(), "c": Broken()})
+    ctx = SimpleNamespace(services=services, unknown=set())
+    got = await experimental(ctx)
+    # one feature's bug doesn't hide another's alerts; its own stay as they are
+    assert [(a.key, a.severity) for a in got] == [("experimental:f:x", "info")]
+    assert ctx.unknown == {"experimental:c:"}
+    empty = SimpleNamespace(services=SimpleNamespace(experimental={}), unknown=set())
+    assert await experimental(empty) == []

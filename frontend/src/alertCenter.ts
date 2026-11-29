@@ -62,7 +62,7 @@ export function useAlertCenter(): AlertCenter {
     fresh.forEach((a) => seen.current!.add(seenKey(a)));
     writeSeen(seen.current);
     setToasts((t) => [...t.filter((x) => !fresh.some((a) => a.id === x.id)), ...fresh]);
-    for (const a of fresh.filter((x) => x.severity === "warning")) {
+    for (const a of fresh.filter((x) => x.severity !== "critical")) {
       timers.current.push(window.setTimeout(() => setToasts((t) => t.filter((x) => x !== a)), WARNING_TOAST_MS));
     }
   }, [data]);

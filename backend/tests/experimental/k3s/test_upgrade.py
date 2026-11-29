@@ -9,6 +9,7 @@ import pytest
 from mcui.api.deps import CSRF_HEADER
 from mcui.experimental.k3s import nodes
 from mcui.experimental.k3s.service import K3s, Problem
+from mcui.lxd.client import LXDError
 from mcui.main import create_app
 from tests.conftest import fast_store
 from tests.experimental.k3s.test_k3s import FakeOps, finish, spec, svc  # noqa: F401
@@ -403,3 +404,122 @@ async def test_channels_asked_once_at_a_time_and_backed_off():
         for _ in range(3):
             assert await k2.channels() == {"stable": nodes.DEFAULT_VERSION}
         assert odd.calls == 1  # backed off, not asked on every page load
+
+
+async def test_each_node_out_of_the_api_load_balancer_while_it_restarts():
+    """LXD's OVN load balancers have no health checks: 6 s of refusals live, before."""
+    ops = FakeOps()
+    k, _ = k3s_with(ops)
+    await k.create("web", spec(3, api_address="198.51.100.20"), "admin")
+    await finish(k)
+    await k.channels()
+    real = ops.exec
+    seen = []
+
+    async def watch(project, name, script, timeout=900):
+        if "restart k3s" in script:
+            seen.append((name, ops.lb_history[-1]))  # what the LB sent to, as it restarted
+        return await real(project, name, script, timeout)
+
+    ops.exec = watch
+    await k.upgrade("web", "v1.37.4+k3s1", "alice")
+    await finish(k)
+    assert seen == [
+        ("dev-1", ["dev-2", "dev-3"]),
+        ("dev-2", ["dev-1", "dev-3"]),
+        ("dev-3", ["dev-1", "dev-2"]),
+    ]
+    assert ops.lb_history[-1] == ["dev-1", "dev-2", "dev-3"]  # all back at the end
+    # a node that fails: back in the load balancer too, like its uncordon
+    ops.lb_history.clear()
+    ops.fail_upgrade = {"dev-2"}
+    await k.upgrade("web", "v1.38.2+k3s1", "alice")
+    await finish(k)
+    assert ops.lb_history[-1] == ["dev-1", "dev-2", "dev-3"]
+    # one node, or no load balancer: left alone
+    ops2 = FakeOps()
+    k2, _ = k3s_with(ops2)
+    await ready(k2)  # three nodes, no API address
+    await k2.channels()
+    await k2.upgrade("web", "v1.37.4+k3s1", "alice")
+    await finish(k2)
+    assert ops2.lb_history == []
+
+
+async def test_taking_a_node_out_of_the_load_balancer_failing():
+    ops = FakeOps()
+    k, _ = k3s_with(ops)
+    await k.create("web", spec(3, api_address="198.51.100.20"), "admin")
+    await finish(k)
+    await k.channels()
+    ops.fail_lb_update = True
+    await k.upgrade("web", "v1.37.4+k3s1", "alice")
+    await finish(k)
+    row = k.row("web")
+    # taking the first out failed: stopped there, nothing upgraded, nothing cordoned
+    assert "load balancer busy" in row["error"] and set(ops.versions.values()) == {"v1.37.2+k3s1"}
+    assert ops.cordoned == set()
+
+
+async def test_an_info_alert_while_an_upgrade_is_available():
+    http = FakeHttp()
+    ops = FakeOps()
+    k, _ = k3s_with(ops, http=http)
+    assert await k.alerts(None) == [] and http.calls == 0  # no cluster: not even asked
+    await ready(k, 1)
+    assert await k.alerts(None) == []  # the releases asked for in the background
+    await k._refresh
+    [a] = await k.alerts(None)
+    assert a.key == "experimental:k3s:web" and a.severity == "info"
+    assert a.title == "k3s v1.38.2+k3s1 available for web's cluster"
+    assert a.project == "web" and a.link == "/kubernetes/web"
+    assert "v1.37.4+k3s1, v1.38.2+k3s1" in a.detail
+    # through the upgrade it stays open (no "resolved" then "fired" again, D102 review)
+    await k.upgrade("web", "v1.38.2+k3s1", "alice")
+    [during] = await k.alerts(None)
+    assert during.key == a.key and during.title == "k3s v1.38.2+k3s1 available for web's cluster"
+    await finish(k)
+    [after] = await k.alerts(None)  # the next minor now
+    assert after.title == "k3s v1.39.0+k3s1 available for web's cluster"
+    k._set("web", version="v1.39.0+k3s1")
+    assert await k.alerts(None) == []  # the newest: it clears
+
+
+async def test_a_warning_when_an_upgrade_stopped_part_way():
+    ops = FakeOps()
+    k, _ = k3s_with(ops)
+    await ready(k)
+    await k.channels()
+    ops.fail_upgrade = {"dev-2"}
+    await k.upgrade("web", "v1.38.2+k3s1", "alice")
+    await finish(k)
+    got = {a.key: a for a in await k.alerts(None)}
+    assert set(got) == {"experimental:k3s:web", "experimental:k3s:upgrade-stopped:web"}
+    stopped = got["experimental:k3s:upgrade-stopped:web"]
+    assert stopped.severity == "warning" and "upgrade to v1.38.2+k3s1 again" in stopped.detail
+    assert got["experimental:k3s:web"].title == "k3s v1.38.2+k3s1 available for web's cluster"
+    ops.fail_upgrade = set()
+    await k.upgrade("web", "v1.38.2+k3s1", "alice")
+    await finish(k)
+    assert [a.key for a in await k.alerts(None)] == ["experimental:k3s:web"]  # 1.39 now
+
+
+async def test_a_load_balancer_not_put_back_is_said():
+    ops = FakeOps()
+    k, _ = k3s_with(ops)
+    await k.create("web", spec(3, api_address="198.51.100.20"), "admin")
+    await finish(k)
+    await k.channels()
+    real = ops.lb_targets
+
+    async def no_put_back(project, network, listen, port, names):
+        if len(names) == 3:
+            raise LXDError("load balancer busy", 500)
+        await real(project, network, listen, port, names)
+
+    ops.lb_targets = no_put_back
+    await k.upgrade("web", "v1.37.4+k3s1", "alice")
+    await finish(k)
+    row = k.row("web")
+    assert row["version"] == "v1.37.4+k3s1"
+    assert "couldn't be set back to every node" in row["note"]

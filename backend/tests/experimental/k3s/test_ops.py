@@ -282,3 +282,54 @@ async def test_uplinks_and_used_addresses(ops):
     }
     for route in (alloc, nets, insts):
         assert route.calls.last.request.url.params["all-projects"] == "true"
+
+
+@respx.mock
+async def test_lb_targets(ops):
+    path = f"{EP1}/1.0/networks/ovn1/load-balancers/198.51.100.20"
+    ports = [
+        {"protocol": "tcp", "listen_port": "6443", "target_backend": ["a", "b"]},
+        {"protocol": "tcp", "listen_port": "80", "target_backend": ["ing"]},  # a user's
+        {"protocol": "tcp", "listen_port": "6443", "target_pool": "p"},  # LXD 6.10 pools
+        {"protocol": "udp", "listen_port": "6443", "target_backend": ["a"]},
+    ]
+    respx.get(path).mock(
+        return_value=lxd_ok(
+            {
+                "listen_address": "198.51.100.20",
+                "description": "k3s API (microcloud-ui)",
+                "config": {},
+                "backends": [{"name": n, "target_address": "192.0.2.1"} for n in ("a", "b", "ing")],
+                "ports": ports,
+            }
+        )
+    )
+    put = respx.put(path).mock(return_value=async_resp())
+    wait_with()
+    await ops.lb_targets("web", "ovn1", "198.51.100.20", 6443, ["b", "gone"])
+    body = json.loads(put.calls.last.request.content)
+    # the API port to b only; both still defined, to put a back later; the rest as it was
+    assert body["ports"][0]["target_backend"] == ["b"]
+    assert body["ports"][1:] == ports[1:]
+    assert [b["name"] for b in body["backends"]] == ["a", "b", "ing"]
+    assert body["description"] == "k3s API (microcloud-ui)"
+    assert put.calls.last.request.url.params["project"] == "web"
+
+
+@respx.mock
+async def test_lb_operations_are_waited_for(ops):
+    """LXD 6.10 makes, changes and deletes load balancers in operations, checking the
+    address there: a refusal comes as a failed operation (D102 review)."""
+    respx.post(f"{EP1}/1.0/networks/ovn1/load-balancers").mock(return_value=async_resp())
+    wait_with(
+        status="Failure",
+        err='Listen address "198.51.100.20" overlaps with another network or NIC',
+    )
+    with pytest.raises(LXDError, match="overlaps with another network or NIC"):
+        await ops.create_lb("web", "ovn1", "198.51.100.20", {"dev-1": "192.0.2.10"}, 6443)
+    respx.delete(f"{EP1}/1.0/networks/ovn1/load-balancers/198.51.100.20").mock(
+        return_value=async_resp()
+    )
+    wait_with(status="Failure", err="OVN busy")
+    with pytest.raises(LXDError, match="OVN busy"):
+        await ops.delete_lb("web", "ovn1", "198.51.100.20")

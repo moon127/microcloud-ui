@@ -926,6 +926,25 @@ async def wrong_codes(ctx: Context) -> list[Alert]:
     ]
 
 
+async def experimental(ctx: Context) -> list[Alert]:
+    """Alerts from experimental features switched on (D101): each feature's service may
+    offer ``alerts(ctx)``; one rule for all, so its name and switch stay put as features
+    come and go."""
+    out: list[Alert] = []
+    for name, feature in ctx.services.experimental.items():
+        offer = getattr(feature, "alerts", None)
+        if offer is None:
+            continue
+        try:
+            out += await offer(ctx)
+        except Exception as e:  # noqa: BLE001 - one feature mustn't hide another's alerts
+            log.warning(
+                "experimental feature %s's alerts failed: %s: %s", name, type(e).__name__, e
+            )
+            ctx.unknown.add(f"experimental:{name}:")  # its open alerts stay as they are
+    return out
+
+
 Rule = Callable[[Context], Awaitable[list[Alert]]]
 
 # name -> (rule, seconds it must hold before firing)
@@ -949,6 +968,7 @@ RULES: dict[str, tuple[Rule, float]] = {
     "notify_failing": (notify_failing, 0),
     "break_glass": (break_glass, 0),
     "wrong_codes": (wrong_codes, 0),
+    "experimental": (experimental, 0),
 }
 
 

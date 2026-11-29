@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-Severity = Literal["warning", "critical"]
+Severity = Literal["info", "warning", "critical"]  # info: worth knowing, nothing wrong
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS alerts (

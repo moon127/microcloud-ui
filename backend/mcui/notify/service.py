@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from mcui.services import Services
 
 log = logging.getLogger(__name__)
-RANK = {"warning": 1, "critical": 2}
+RANK = {"info": 0, "warning": 1, "critical": 2}  # a channel takes info only if asked
 DEFAULT_REMINDER_HOURS = 4.0
 PARALLEL = 5  # deliveries sent at once
 SEND_SECONDS = 20.0  # for a whole message: resolving, connecting, sending, the reply

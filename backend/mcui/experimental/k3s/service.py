@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 
 from mcui import experimental
+from mcui.alerts.store import Alert
 from mcui.experimental.k3s import addresses, nodes
 from mcui.experimental.k3s.nodes import Size
 from mcui.experimental.k3s.ops import Ops
@@ -139,7 +140,8 @@ class K3s:
         self.db.execute(
             "UPDATE exp_k3s_clusters SET state = 'ready', step = '', "
             "error = 'an upgrade was interrupted by a restart: check the nodes'' versions "
-            "and upgrade again' WHERE state = 'upgrading'"
+            "and upgrade again (which also puts every node back behind the API''s load "
+            "balancer)' WHERE state = 'upgrading'"
         )
 
     @property
@@ -829,7 +831,7 @@ class K3s:
         def step(text: str) -> None:
             self._set(project, step=text)
 
-        current, snapshot = "", ""
+        current, snapshot, lb_ok = "", "", True
         try:
             ops = self._ops()
             step(f"taking an etcd snapshot ({nodes.snapshot_name(version)})")
@@ -847,8 +849,17 @@ class K3s:
                 if _key(now) > nodes.version_key(version):
                     raise Problem(f"{n} runs {now}: it can't go back to {version}")
                 current = n
-                drained = False
+                drained = out_of_lb = False
                 try:
+                    if many and row["lb_address"]:
+                        # the API's load balancer has no health checks: it would send
+                        # requests to the restarting node (live: 6 s of refusals)
+                        step(f"taking {n} out of the API's load balancer")
+                        out_of_lb = True
+                        others = [m for m in names if m != n]
+                        await ops.lb_targets(
+                            project, row["network"], row["lb_address"], API_PORT, others
+                        )
                     if many:
                         step(f"draining {n}")
                         drained = True
@@ -867,6 +878,10 @@ class K3s:
                 finally:
                     if drained:  # uncordoned whatever happened (D102 review)
                         await self._uncordon(ops, project, n)
+                    if out_of_lb:  # and back in the load balancer
+                        await self._lb_all(ops, project, row)
+            if many and row["lb_address"]:  # one a restart cut short left out, too
+                lb_ok = await self._lb_all(ops, project, row)
         except Exception as e:
             if not isinstance(e, (Problem, LXDError)):
                 log.exception("k3s upgrade in %s", project)
@@ -895,8 +910,26 @@ class K3s:
             step="",
             upgrade_to="",
             note=f"Upgraded to {version}. The etcd snapshot from before is {snapshot} on "
-            f"{names[0]} (/var/lib/rancher/k3s/server/db/snapshots).",
+            f"{names[0]} (/var/lib/rancher/k3s/server/db/snapshots)."
+            + (
+                ""
+                if lb_ok
+                else " The API's load balancer couldn't be set back to every node: check "
+                "its port 6443 on the Networks page."
+            ),
         )
+
+    async def _lb_all(self, ops: Ops, project: str, row: dict[str, Any]) -> bool:
+        """Every node behind the API's load balancer again (best effort, logged); whether
+        it worked."""
+        try:
+            await ops.lb_targets(
+                project, row["network"], row["lb_address"], API_PORT, row["node_names"]
+            )
+        except LXDError as e:
+            log.warning("k3s in %s: the API's load balancer: %s", project, e)
+            return False
+        return True
 
     async def _uncordon(self, ops: Ops, project: str, node: str) -> None:
         """Best effort: a node that can't be reached now is said so by the error."""
@@ -904,6 +937,56 @@ class K3s:
             await ops.exec(project, node, nodes.uncordon_script(node), 120)
         except LXDError as e:
             log.warning("k3s in %s: uncordoning %s: %s", project, node, e)
+
+    async def alerts(self, ctx: Any) -> list[Alert]:
+        """For the core rule ``experimental`` (D101, D103): an info alert for each cluster
+        with a newer k3s, open until it's upgraded (through the upgrade, so it doesn't
+        clear and come back); and a warning for one whose upgrade stopped part-way. From
+        the releases known, asked for in the background: the alert round never waits on
+        update.k3s.io (D102 review)."""
+        rows = self.rows()
+        if not rows:
+            return []
+        self._refresh_channels()
+        releases = self.cached_channels()
+        out = []
+        for row in rows:
+            p = row["project"]
+            target = row["upgrade_to"]
+            offers = [target] if target else nodes.upgrades(row["version"], releases.values())
+            if offers and row["state"] in ("ready", "upgrading"):
+                out.append(
+                    Alert(
+                        rule="experimental",
+                        subject=f"k3s:{p}",
+                        severity="info",
+                        title=f"k3s {offers[-1]} available for {p}'s cluster",
+                        detail=f"Cluster {row['name']} in {p} runs {row['version']}; it can be "
+                        f"upgraded to {', '.join(offers)} (Kubernetes page).",
+                        link=f"/kubernetes/{p}",
+                        project=p,
+                        data={"version": row["version"], "upgrades": offers},
+                    )
+                )
+            if target and row["state"] == "ready":
+                out.append(
+                    Alert(
+                        rule="experimental",
+                        subject=f"k3s:upgrade-stopped:{p}",
+                        severity="warning",
+                        title=f"The k3s upgrade of {p}'s cluster to {target} stopped part-way",
+                        detail="Some nodes run the new version, some the old: upgrade to "
+                        f"{target} again to carry on. {row['error']}"[:1000],
+                        link=f"/kubernetes/{p}",
+                        project=p,
+                    )
+                )
+        return out
+
+    def _refresh_channels(self) -> None:
+        """Ask for the release channels in the background, if due."""
+        if self._stale() and (self._refresh is None or self._refresh.done()):
+            self._refresh = asyncio.create_task(self.channels())
 
     # --- looking at one ---------------------------------------------------------------
 
@@ -917,9 +1000,7 @@ class K3s:
         else:
             live = await self._live(project, row)
             self._status[project] = (self.clock(), live)
-        if self._stale() and (self._refresh is None or self._refresh.done()):
-            # asked in the background: a page never waits on update.k3s.io (review)
-            self._refresh = asyncio.create_task(self.channels())
+        self._refresh_channels()  # a page never waits on update.k3s.io (review)
         return {**row, **live, "upgrades": self._offers(row, self.cached_channels())}
 
     async def _live(self, project: str, row: dict[str, Any]) -> dict[str, Any]:

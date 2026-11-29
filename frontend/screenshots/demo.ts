@@ -238,11 +238,12 @@ const HOST_FOLDERS: Record<string, HostEntry[]> = {
 export const hostFolder = (member: string, path: string): HostFolder => ({ member, path, entries: HOST_FOLDERS[path] ?? [] });
 
 /** Alerts (D91): what the demo cluster has wrong now, and what cleared. */
-const A = (id: number, rule: string, subject: string, severity: "warning" | "critical", title: string, detail: string, link: string, firedAgo: number, extra: Partial<AlertRow> = {}): AlertRow => ({
+const A = (id: number, rule: string, subject: string, severity: AlertRow["severity"], title: string, detail: string, link: string, firedAgo: number, extra: Partial<AlertRow> = {}): AlertRow => ({
   id, key: `${rule}:${subject}`, rule, subject, severity, title, detail, link, project: null,
   fired_at: 1794400000 - firedAgo, last_seen: 1794400000, resolved_at: null, ack_by: null, ack_at: null, data: {}, ...extra,
 });
 export const ALERTS_ACTIVE: AlertRow[] = [
+  A(7, "experimental", "k3s:lab", "info", "k3s v1.38.2+k3s1 available for lab's cluster", "Cluster apps in lab runs v1.37.2+k3s1; it can be upgraded to v1.37.4+k3s1, v1.38.2+k3s1 (Kubernetes page).", "/kubernetes/lab", 900, { project: "lab" }), // experimental: k3s
   A(6, "ceph_health", "OSD_NEARFULL", "warning", "An OSD is nearly full", "Ceph health check OSD_NEARFULL (HEALTH_WARN). Details: ceph health detail", "/ceph#osds", 1500),
   A(5, "local_pool", "node-2/local", "critical", "Storage pool local on node-2 is filling up", "Pool local on node-2 (92%; warning at 80%, critical at 90%)", "/storage/pools/local", 3600),
   A(4, "network_addresses", "default/default", "warning", "Network default is running out of addresses", "205 of 253 IPv4 addresses in 10.10.0.1/24 in use (81%; warning at 80%, critical at 95%)", "/networks/default/default", 7200, { ack_by: "admin" }),
@@ -275,6 +276,7 @@ const RULE_INFO: [string, string, string | null, number][] = [
   ["collection", "Metric collection failing (Ceph mgr, node_exporter, LXD)", null, 0],
   ["break_glass", "The break-glass account signed in (an hour)", null, 0],
   ["wrong_codes", "Wrong two-factor codes after the right password (3 in an hour)", null, 0],
+  ["experimental", "Alerts from experimental features switched on (such as a newer release)", null, 0],
 ];
 /** Where alerts go (D94): the kinds as the backend lists them, and a few channels. */
 const NOTIFY_KINDS = {

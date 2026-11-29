@@ -41,6 +41,12 @@ its code but none of its API.
 prefix and the config switch, and with `_` in it, one feature's `exp_<name>_*` tables
 could take in another's.
 
+**Alerts:** what `setup` puts in `services.experimental["<name>"]` may have an async
+`alerts(ctx)` returning `Alert`s (`mcui.alerts.store`) with `rule="experimental"`. The
+core rule *Experimental features* asks every feature switched on that has one, so the
+rule's name, its switch and channels' rule filters stay the same as features come and go
+(D103). Give each alert a `subject` starting `<name>:`.
+
 The two lists, one line per feature, each line ending in a marker comment:
 
 - `backend/mcui/experimental/__init__.py`: `Feature("<name>", "<Title>"),  # experimental: <name>`

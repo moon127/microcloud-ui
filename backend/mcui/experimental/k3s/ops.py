@@ -290,7 +290,8 @@ class Ops:
         self, project: str, network: str, listen: str, backends: dict[str, str], port: int
     ) -> None:
         """A load balancer on the uplink address ``listen`` to ``backends`` {node: address}
-        on ``port``."""
+        on ``port``. LXD makes it in an operation, and checks the address there: waited
+        for, so a refusal ("in use") is seen (D102 review)."""
         body = {
             "listen_address": listen,
             "description": "k3s API (microcloud-ui)",
@@ -303,16 +304,48 @@ class Ops:
                 {"protocol": "tcp", "listen_port": str(port), "target_backend": list(backends)}
             ],
         }
-        await self.lxd.query(
+        await operations.run(
+            self.lxd,
             "POST",
             f"/1.0/networks/{network}/load-balancers",
             params={"project": project},
             json=body,
         )
 
+    async def lb_targets(
+        self, project: str, network: str, listen: str, port: int, names: list[str]
+    ) -> None:
+        """Send the load balancer's ``port`` (TCP) to these backends only; the others stay
+        defined, so putting one back is this again with it listed. Its other ports, which a
+        user may have added, are left as they are (D102 review)."""
+        path = f"/1.0/networks/{network}/load-balancers/{listen}"
+        lb = await self.lxd.get(path, project=project)
+        known = {b["name"] for b in lb.get("backends") or []}
+        ports = []
+        for p in lb.get("ports") or []:
+            ours = (
+                p.get("protocol") == "tcp"
+                and str(p.get("listen_port")) == str(port)
+                and not p.get("target_pool")
+            )
+            ports.append({**p, "target_backend": [n for n in names if n in known]} if ours else p)
+        await operations.run(
+            self.lxd,
+            "PUT",
+            path,
+            params={"project": project},
+            json={
+                "description": lb.get("description", ""),
+                "config": lb.get("config") or {},
+                "backends": lb.get("backends") or [],
+                "ports": ports,
+            },
+        )
+
     async def delete_lb(self, project: str, network: str, listen: str) -> None:
         try:
-            await self.lxd.query(
+            await operations.run(
+                self.lxd,
                 "DELETE",
                 f"/1.0/networks/{network}/load-balancers/{listen}",
                 params={"project": project},

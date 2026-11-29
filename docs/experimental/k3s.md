@@ -102,9 +102,10 @@ upgrade:
      happened, and one found already done is uncordoned too.
 
 With one node its pods keep running through the restart, but the API is down for it (a
-minute or so). With three, the API's load balancer keeps sending some requests to the
-node that's restarting (LXD's OVN load balancers have no health checks), so a client may
-see a few seconds of refused connections; tested live, 3 of 66 polls.
+minute or so). With three and an API address, each node is taken out of the API's load
+balancer before it's drained and put back once it's Ready (and whatever happened), as
+LXD's OVN load balancers have no health checks; tested live, the API answered 75 of 76
+polls, the one miss a slow answer during a drain.
 It stops at the first node that doesn't come back, says which, and leaves
 the cluster ready: the nodes before it on the new version, the rest on the old, which
 Kubernetes allows. Until every node is on it, that version is the only one offered (an
@@ -115,8 +116,14 @@ can't be deleted while an upgrade runs; a restart of the app during one says so 
 cluster. The API address and the kubeconfig stay available throughout. The app asks for
 the channels in the background: a page never waits on update.k3s.io. The CSI driver's chart is pinned and isn't changed. Restoring the snapshot is by
 hand for now (`k3s server --cluster-reset --cluster-reset-restore-path=…`, see k3s's
-docs). Upgrades are audited (`k3s.upgrade`). No alert says an upgrade is available yet:
-alerts have no "info" level so far.
+docs). Upgrades are audited (`k3s.upgrade`). While an
+upgrade is available, an **info alert** says so ("k3s v1.38.2+k3s1 available for lab's
+cluster", linking to the cluster). It stays open through the upgrade and clears when
+there's nothing newer to offer. An upgrade that stopped part-way also raises a
+**warning** until it's carried on. Don't edit the API's load balancer while an upgrade
+runs: the upgrade sets its port 6443's targets (other ports are left alone). It's sent out only to
+notification channels set to "everything, info too"; it's under the alert rule
+*Experimental features*, which can be switched off like any other.
 
 **Delete the cluster:** removes its VMs, the API's load balancer and the CSI driver's
 identity. **Keep its volumes** (on by default) leaves the `csi-…` volumes in the project.
@@ -142,7 +149,7 @@ made, by name, are deleted. The project must have its own storage volumes
   is fixed. Until then a project admin can see a cluster, and nothing more: making,
   upgrading and deleting one, and its kubeconfig, are for cluster admins.
 - **One cluster per project.** Nodes are VMs only.
-- **Not yet:** an alert for available upgrades, restoring a snapshot, adding nodes, the apps UI (K3), exposing apps (K4).
+- **Not yet:** restoring a snapshot, adding nodes, the apps UI (K3), exposing apps (K4).
 
 ## Live tests
 

@@ -60,7 +60,8 @@ class AlertService:
                 self.services.notifier.store.prune(days)
             self._pruned = self.clock()
         for a in fired:
-            log.warning("alert: %s %s: %s", a["severity"], a["key"], a["title"])
+            level = logging.INFO if a["severity"] == "info" else logging.WARNING
+            log.log(level, "alert: %s %s: %s", a["severity"], a["key"], a["title"])
         return fired
 
     async def notify(self) -> None:

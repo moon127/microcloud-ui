@@ -100,11 +100,29 @@ function layout() {
 }
 
 describe("the bell, toasts and banner (D91)", () => {
+  it("shows info alerts quietly: their own colour, a toast that goes, no banner (D103)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const list = vi.spyOn(api, "fetchAlerts").mockResolvedValue([]);
+    layout();
+    await screen.findByRole("link", { name: "Alerts: 0 critical, 0 warning, 0 info" });
+    const info = alert({ id: 9, severity: "info", key: "experimental:demo:lab", rule: "experimental", title: "Release v2 available for lab", link: "/instances" });
+    list.mockResolvedValue([info]);
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    const bell = await screen.findByRole("link", { name: "Alerts: 0 critical, 0 warning, 1 info" });
+    expect(bell).toHaveClass("info");
+    const toasts = screen.getByRole("list", { name: "New alerts" });
+    expect(toasts).toHaveTextContent("Info: Release v2 available for lab");
+    expect(document.querySelector(".alert-banner")).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(21_000));
+    expect(screen.getByRole("list", { name: "New alerts" })).not.toHaveTextContent("Release v2");
+    vi.useRealTimers();
+  });
+
   it("counts alerts, pops a toast for new ones only, and bannerises critical ones", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const list = vi.spyOn(api, "fetchAlerts").mockResolvedValue([alert()]);
     layout();
-    const bell = await screen.findByRole("link", { name: "Alerts: 0 critical, 1 warning" });
+    const bell = await screen.findByRole("link", { name: "Alerts: 0 critical, 1 warning, 0 info" });
     expect(bell).toHaveTextContent("1");
     const toastList = () => screen.getByRole("list", { name: "New alerts" });
     expect(within(toastList()).queryAllByRole("listitem")).toHaveLength(0); // already there: not news
@@ -114,7 +132,7 @@ describe("the bell, toasts and banner (D91)", () => {
     const toasts = toastList();
     await waitFor(() => expect(toasts).toHaveTextContent("Warning: c1 ran out of memory"));
     expect(toasts).toHaveTextContent("Critical: OSD full");
-    expect(screen.getByRole("link", { name: "Alerts: 1 critical, 2 warning" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Alerts: 1 critical, 2 warning, 0 info" })).toBeInTheDocument();
     expect(screen.getByText(/OSD full/, { selector: ".alert-banner" })).toBeInTheDocument();
     // warnings go after 20 s; critical ones stay until dismissed
     await act(() => vi.advanceTimersByTimeAsync(21_000));
@@ -138,12 +156,12 @@ describe("the bell, toasts and banner (D91)", () => {
       </Routes>,
       { url: "/alerts" },
     );
-    expect(await screen.findByRole("link", { name: "Alerts: 0 critical, 1 warning" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Alerts: 0 critical, 1 warning, 0 info" })).toBeInTheDocument();
     list.mockResolvedValue([alert({ ack_by: "alice", ack_at: T })]);
     const row = (await screen.findByText("A Ceph monitor's disk is low on space")).closest("tr")!;
     fireEvent.click(within(row).getByRole("button", { name: "Acknowledge" }));
     // well within the 15 s poll: it's the acknowledgement that reloaded it
-    await waitFor(() => expect(screen.getByRole("link", { name: "Alerts: 0 critical, 0 warning" })).toBeInTheDocument(), {
+    await waitFor(() => expect(screen.getByRole("link", { name: "Alerts: 0 critical, 0 warning, 0 info" })).toBeInTheDocument(), {
       timeout: 2000,
     });
   });
@@ -169,7 +187,7 @@ describe("the bell, toasts and banner (D91)", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const list = vi.spyOn(api, "fetchAlerts").mockResolvedValue([alert({ ack_by: "bob" })]);
     const { unmount } = layout();
-    await screen.findByRole("link", { name: "Alerts: 0 critical, 0 warning" });
+    await screen.findByRole("link", { name: "Alerts: 0 critical, 0 warning, 0 info" });
     const toastList = () => screen.getByRole("list", { name: "New alerts" });
     // acknowledged as a warning; now critical, and the server undid the acknowledgement
     list.mockResolvedValue([alert({ severity: "critical", title: "Disk full" }), OOM]);

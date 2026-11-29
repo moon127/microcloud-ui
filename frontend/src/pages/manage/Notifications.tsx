@@ -66,7 +66,7 @@ const HINT: Record<NotifyKind, string> = {
   smtp: "Your mail server, or a provider's SMTP service (docs/ALERTS.md has the usual settings for Google, Microsoft 365 and others).",
 };
 const WHEN = (c: NotifyChannel) =>
-  `${c.min_severity === "critical" ? "critical only" : "warnings and critical"}` +
+  `${c.min_severity === "critical" ? "critical only" : c.min_severity === "info" ? "everything, info too" : "warnings and critical"}` +
   (c.reminder_hours > 0 ? `, reminders every ${c.reminder_hours} h` : "");
 const time = (t: number) => new Date(t * 1000).toLocaleString();
 const NAME = /^[\p{L}\p{N}_][\p{L}\p{N}_ .,()+'-]{0,63}$/u;
@@ -434,7 +434,8 @@ function ChannelDialog({
         ))}
         <label className="field">
           Send
-          <select value={minSeverity} onChange={(e) => setMinSeverity(e.target.value as "warning" | "critical")}>
+          <select value={minSeverity} onChange={(e) => setMinSeverity(e.target.value as "info" | "warning" | "critical")}>
+            <option value="info">Everything, info too (e.g. a new release available)</option>
             <option value="warning">Warnings and critical alerts</option>
             <option value="critical">Critical alerts only</option>
           </select>

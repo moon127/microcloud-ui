@@ -28,7 +28,7 @@ export interface User {
 
 // --- alerts (Phase 8a, D91) -----------------------------------------------------------
 
-export type AlertSeverity = "warning" | "critical";
+export type AlertSeverity = "info" | "warning" | "critical";
 
 export interface AlertRow {
   id: number;
@@ -104,7 +104,7 @@ export interface NotifyChannel {
   kind: NotifyKind;
   project: string | null;
   enabled: boolean;
-  min_severity: "warning" | "critical";
+  min_severity: "info" | "warning" | "critical";
   config: Record<string, string>;
   secrets_set: string[];
   reminder_hours: number;
@@ -118,7 +118,7 @@ export interface NotifyChannelIn {
   name: string;
   kind: NotifyKind;
   enabled: boolean;
-  min_severity: "warning" | "critical";
+  min_severity: "info" | "warning" | "critical";
   config: Record<string, string>;
   /** left out: keep what's saved; "": remove it */
   secrets: Record<string, string>;

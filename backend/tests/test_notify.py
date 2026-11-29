@@ -16,7 +16,7 @@ from mcui.alerts.rules import Context, notify_failing
 from mcui.alerts.store import Alert, AlertStore
 from mcui.config import Settings
 from mcui.main import create_app
-from mcui.notify import kinds, net
+from mcui.notify import kinds, mail, net
 from mcui.notify.kinds import NotifyError, check
 from mcui.notify.net import NotPublic, check_public
 from mcui.notify.store import BACKOFF
@@ -776,3 +776,39 @@ async def test_saving_checks(app, svc):
         ]:
             r = await c.post("/api/notify/channels", json=body, headers=h)
             assert r.status_code in (400, 422) and why in r.text, r.text
+
+
+def test_info_alerts():
+    """An info level (D103): sent only to channels that ask for it; its own look in each
+    kind."""
+    info = {"event": "fired", "alert": alert(title="Release v2 available", severity="info")}
+    warn = {"event": "fired", "alert": alert(2)}
+    assert kinds.summary([info]) == "ℹ️ INFO: Release v2 available"
+    assert kinds.worst([info]) == "info" and kinds.worst([info, warn]) == "warning"
+    assert kinds.summary([info, warn]).startswith("⚠️ 2 alert changes")
+    card = kinds.teams([info], None)["attachments"][0]["content"]
+    assert card["body"][1]["inlines"][0]["color"] == "Accent"
+    assert kinds.slack([info], None)["attachments"][0]["color"] == "#3584e4"
+    assert kinds.discord([info], None)["embeds"][0]["color"] == 0x3584E4
+    assert "ℹ️ <b>INFO: Release v2 available</b>" in kinds.telegram_text([info], None)
+    assert kinds.plain([info])
+    assert "border-left:4px solid #3584e4" in mail.page([info], None)
+
+
+@respx.mock
+async def test_info_to_ntfy():
+    nt = respx.post(NTFY).mock(return_value=httpx.Response(200))
+    info = {"event": "fired", "alert": alert(title="Release v2 available", severity="info")}
+    async with httpx.AsyncClient() as http:
+        await kinds._ntfy(http, {"server": NTFY, "topic": "t"}, {}, [info], None)
+    msg = json.loads(nt.calls.last.request.content)
+    assert msg["priority"] == 2 and msg["tags"] == ["information_source"]
+
+
+async def test_info_only_to_channels_that_ask(svc):
+    n = svc.notifier
+    default = channel(n, name="default")
+    wants_info = channel(n, name="all of it", min_severity="info")
+    n.handle([("fired", alert(1, "info")), ("fired", alert(2))])
+    got = {d["channel_id"]: [e["alert"]["id"] for e in d["events"]] for d in n.store.due()}
+    assert got == {default: [2], wants_info: [1, 2]}

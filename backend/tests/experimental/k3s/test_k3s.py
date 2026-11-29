@@ -80,6 +80,8 @@ class FakeOps:
         self.fail_upgrade: set[str] = set()
         self.fail_snapshot = False
         self.pulling = False
+        self.lb_history: list[list[str]] = []
+        self.fail_lb_update = False
         self.cordoned: set[str] = set()
         self.ran: list[tuple[str, str]] = []  # (node, script)
 
@@ -209,6 +211,11 @@ class FakeOps:
         if listen in self.lb_taken or any(lb[1] == listen for lb in self.lbs):
             raise LXDError(f'Listen address "{listen}" overlaps with another network or NIC', 400)
         self.lbs.append((network, listen, dict(backends), port))
+
+    async def lb_targets(self, project, network, listen, port, names):
+        self.lb_history.append(sorted(names))
+        if self.fail_lb_update:
+            raise LXDError("load balancer busy", 500)
 
     async def delete_lb(self, project, network, listen):
         self.lbs = [lb for lb in self.lbs if lb[1] != listen]

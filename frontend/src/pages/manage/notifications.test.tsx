@@ -73,6 +73,7 @@ describe("Notifications (D94)", () => {
         last: { status: "failed", error: "HTTP 404", created_at: 1_800_000_000, sent_at: null },
       }),
       chan({ id: 3, name: "lab", projects: ["lab"], last: { status: "sent", error: null, created_at: 1, sent_at: 1 } }),
+      chan({ id: 4, name: "everything", min_severity: "info" }),
     ]);
     const test = vi.spyOn(api, "testChannel").mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, error: "HTTP 500" });
     vi.spyOn(api, "fetchDeliveries").mockResolvedValue([
@@ -85,6 +86,7 @@ describe("Notifications (D94)", () => {
     expect(row("web-team")).toHaveTextContent("(off)");
     expect(row("web-team")).toHaveTextContent("webcritical onlyfailed: HTTP 404");
     expect(row("lab")).toHaveTextContent("only lab");
+    expect(row("everything")).toHaveTextContent("everything, info too"); // D103
     fireEvent.click(within(row("ops")).getByRole("button", { name: "Send test" }));
     expect(await within(row("ops")).findByText("Sent: check it arrived")).toBeInTheDocument();
     fireEvent.click(within(row("ops")).getByRole("button", { name: "Send test" }));

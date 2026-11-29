@@ -47,7 +47,7 @@ class ChannelIn(BaseModel):
     name: ChannelName
     kind: Literal["slack", "discord", "teams", "webhook", "telegram", "ntfy", "smtp"]
     enabled: bool = True
-    min_severity: Literal["warning", "critical"] = "warning"
+    min_severity: Literal["info", "warning", "critical"] = "warning"
     config: dict[str, Value] = Field(default_factory=dict, max_length=10)
     # absent: keep what's saved; "": remove it
     secrets: dict[str, Value] = Field(default_factory=dict, max_length=10)
