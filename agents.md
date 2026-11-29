@@ -435,6 +435,9 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   again on three nodes: 75 of 76 polls answered, the one miss a 5 s read timeout during
   a drain, no refused connections (osd.2 peaked at 85.3%, back to 83.9%). The apps UI
   (K3) next.
+- **0.5.1 released 2026-11-29** (owner's call): the info alert level (D103), and k3s
+  (D102, K1 and K2) experimental behind its flag. Owner: keep building the Kubernetes
+  stack this way, point releases meanwhile, 0.6 when it's feature complete.
 - **0.5.0 released 2026-11-28** (owner's call; run 46181056929, image and four bundles): Phase 11 (two-factor, security keys and
   passkeys, the break-glass account, OIDC sign-in; D98, D99), the instance's name (D100),
   Telegram's one-line headline and the bell following acknowledgements. A minor version,
