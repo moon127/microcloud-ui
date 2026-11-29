@@ -170,6 +170,21 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           )}
         </Confirm>
       )}
+      {!!d.web?.length && (
+        <section aria-label="Web">
+          <h2>Web</h2>
+          <ul>
+            {d.web.map((w) => (
+              <li key={w.host}>
+                <a href={`${w.https ? "https" : "http"}://${w.host}/`} target="_blank" rel="noreferrer">
+                  {w.https ? "https" : "http"}://{w.host}/
+                </a>{" "}
+                <span className="muted">(port {w.port}, through the cluster&apos;s web address)</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {d.public?.service && (
         <section aria-label="Reached at">
           <h2>Reached at</h2>

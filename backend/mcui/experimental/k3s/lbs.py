@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from mcui.experimental.k3s import web
 from mcui.experimental.k3s.apps import ADDRESS_ANNOTATION
 from mcui.experimental.k3s.kube import KubeError
 from mcui.lxd.client import LXDError
@@ -42,6 +43,7 @@ IN_USE = ("overlaps with another network or NIC", "already exists")
 # and shared pools serve every project (review)
 MAX_PER_CLUSTER = 32
 NEXT_TTL = 30.0  # the next free address, for the pages: asked at most this often
+WEB_AGAIN = 600.0  # the web objects applied again: one deleted through kubectl comes back
 
 
 @dataclass
@@ -69,13 +71,24 @@ class State:
     at: float = 0.0
     error: str = ""  # the pass's own: the cluster or LXD couldn't be asked
     services: dict[str, dict[str, Any]] = field(default_factory=dict)  # by namespace/name
+    web_key: str = ""  # the web settings last applied in full (web.key)
+    web_step: str = ""  # where the web's objects got to ('' when in place, K4b)
+    web_at: float = 0.0  # when they were last applied: again every WEB_AGAIN (review)
+    web_error: str = ""
 
 
-def wanted(items: list[dict[str, Any]]) -> list[Want]:
+def wanted(items: list[dict[str, Any]], web_address: str | None = None) -> list[Want]:
+    """The Services asking for a load balancer; Traefik's (the web address, K4b) only when
+    ``web_address`` isn't None (the cluster's web is on): "" for the next free one."""
     out = []
     for s in items:
         meta, spec = s.get("metadata") or {}, s.get("spec") or {}
-        if spec.get("type") != "LoadBalancer" or meta.get("namespace") in SKIP_NAMESPACES:
+        traefik = (meta.get("namespace"), meta.get("name")) == (web.SYSTEM, web.TRAEFIK)
+        if traefik and web_address is None:
+            continue
+        if spec.get("type") != "LoadBalancer" or (
+            meta.get("namespace") in SKIP_NAMESPACES and not traefik
+        ):
             continue
         if spec.get("loadBalancerClass"):  # someone else's controller
             continue
@@ -102,7 +115,9 @@ def wanted(items: list[dict[str, Any]]) -> list[Want]:
                     for p in ours
                     if p.get("nodePort")
                 ],
-                requested=str(
+                requested=(web_address or "")
+                if traefik
+                else str(
                     (meta.get("annotations") or {}).get(ADDRESS_ANNOTATION)
                     or spec.get("loadBalancerIP")
                     or ""
@@ -276,12 +291,22 @@ class Controller:
             state.at, state.error = self.clock(), f"{type(e).__name__}: {e}"
             return state
         ours = {_tag(lb, TAG_UID): lb for lb in lbs if _tag(lb, TAG_CLUSTER) == project}
-        wants = wanted(services)
+        wants = wanted(services, row["web_address"] if row.get("web") else None)
         on = pods_on(slices.get("items") or [])
         # gone first: a re-made Service asking for its old address finds it free (review)
         live = {w.uid for w in wants if not w.why}
+        by_uid = {str((s.get("metadata") or {}).get("uid")): s for s in services}
         for uid in [u for u in ours if u not in live]:
             await self._delete(ops, project, network, ours.pop(uid))
+            if svc := by_uid.get(uid):  # still there (web switched off): its address goes too
+                meta = svc.get("metadata") or {}
+                path = (
+                    f"/api/v1/namespaces/{meta.get('namespace')}/services/{meta.get('name')}/status"
+                )
+                try:
+                    await k.patch(path, {"status": {"loadBalancer": {"ingress": None}}})
+                except KubeError as e:
+                    log.warning("k3s in %s: clearing %s's address: %s", project, path, e)
         seen: dict[str, dict[str, Any]] = {}
         count = len(ours)
         for w in wants:
@@ -297,7 +322,24 @@ class Controller:
             if lb is None and seen[w.key]["address"]:
                 count += 1
         state.at, state.error, state.services = self.clock(), "", seen
+        await self._web(k, row, state)
         return state
+
+    async def _web(self, k: Any, row: dict[str, Any], state: State) -> None:
+        """The cluster's web objects (K4b): applied when its settings change, and until
+        everything is in place (cert-manager takes a minute to start)."""
+        want = web.key(row)
+        fresh = self.clock() - state.web_at < WEB_AGAIN
+        if state.web_key == want and not state.web_step and fresh:
+            return
+        state.web_at = self.clock()
+        try:
+            state.web_step = await web.sync(k, row)
+            state.web_error = ""
+        except Exception as e:  # noqa: BLE001 - said on the page; tried again next pass
+            state.web_step, state.web_error = "", f"{type(e).__name__}: {e}"
+            return
+        state.web_key = want
 
     async def _one(
         self,

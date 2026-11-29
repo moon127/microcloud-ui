@@ -203,6 +203,40 @@ address yet), and the cluster's page lists every address under **Addresses**.
 - Compose files: a published port (`8080:80`) starts ticked, on the container's port
   (80); untick it to keep the app inside the cluster.
 
+**Web addresses and certificates (K4b):** a cluster's **Web address** (its page) is k3s's
+own Traefik on a MicroCloud address from the services pool, ports 80 and 443. Switch it
+on, then give an app's port a **host name** (e.g. `wiki.lab.internal`) and point that
+name, or a wildcard, at the web address in your DNS. Many apps share the one address:
+Traefik picks the app by the name asked for.
+
+- **HTTPS for its host names**, per app:
+  - **None:** plain http.
+  - **The cluster's CA:** give the cluster a domain (e.g. `lab.internal`) when you switch
+    the web address on. The app installs cert-manager (v1.21.3, through k3s's own Helm
+    controller), makes a CA for the cluster and a wildcard for the domain, which Traefik
+    serves by default. **Download its certificate** on the cluster's page and trust it
+    once on your devices: every name it signs is then trusted, renewals included. The
+    CA carries **name constraints**: names under its domain only, and no IP addresses,
+    so a certificate it signs for anyone else's name (cert-manager will sign one if
+    asked through the kubeconfig) is refused by your devices. Clients enforce that
+    (checked here with OpenSSL, as curl and Python use; browsers enforce it too,
+    untested here). An app's host name must be under the domain. A new domain makes a
+    new CA (trust it again), and is refused while apps use the old one: give them no
+    HTTPS or a certificate of yours first.
+  - **A certificate of mine:** paste a certificate (its chain after it) and its key, e.g.
+    a wildcard you already have. They must belong together and be in date. Write-only;
+    editing, empty keeps the one set. You renew it.
+- A host name is one app's: another app's (any stack, or an Ingress made otherwise) is
+  refused.
+- Switching the web address off keeps apps' host names, but they stop answering until
+  it's on again; their edits still save.
+- With HTTPS, http on the same name is sent on to https (a permanent redirect).
+- `.internal` is reserved for private networks (ICANN, 2024), so `lab.internal` or
+  `home.internal` won't clash with a real name; `home.arpa` is the other.
+- **Not yet (K4b-2):** Let's Encrypt, by HTTP-01 (a public name and a router forward of
+  port 80 to the web address) and DNS-01 through RFC2136 (a DNS server that takes
+  signed dynamic updates, such as bind9), wildcards included.
+
 **Compose files (K3c):** **Import a Compose file** (on the cluster's page, beside Deploy
 an app) takes a `docker-compose.yml`, pasted or chosen, and shows each service as the app
 it would become: its image, variables (tick **Secret** for those that are), its volume's
@@ -286,7 +320,7 @@ made, by name, are deleted. The project must have its own storage volumes
   is fixed. Until then a project admin can see a cluster, and nothing more: making,
   upgrading and deleting one, and its kubeconfig, are for cluster admins.
 - **One cluster per project.** Nodes are VMs only.
-- **Not yet:** restoring a snapshot, adding nodes, web addresses (K4b), network pools
+- **Not yet:** restoring a snapshot, adding nodes, Let's Encrypt (K4b-2), network pools
   (K4c).
 
 ## Live tests
@@ -306,6 +340,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K8 | Deploy an app into a new stack: a database (postgres, a ceph volume, its password from a stack secret) and an app that uses it (another app's address, the same stack secret) | Both ready; the app's logs show it connected; the claim on the Volumes page as an LXD volume |
 | K11 | Import a Compose file with two services (an app and its database, a named volume, a password marked Secret) into a new stack | Both deployed, the database first; the app reaches it by name; the password write-only |
 | K12 | A services pool; deploy an app with a port on a MicroCloud address (empty: the next free one), then one asking for an address; `kubectl expose deployment … --type=LoadBalancer` | Each reached from the LAN on its address; `kubectl get svc` shows it; deleting the app or Service removes its load balancer (Networks → Load balancers) |
+| K13 | Switch the web address on with a CA domain; deploy an app with a host name and HTTPS from the cluster's CA, one with plain http, one with a certificate of mine; trust the CA on a laptop | Traefik on an address; each answers by its name (http to https where it's on); the browser trusts the CA's; with the cluster's CA, a name outside its domain is refused |
 | K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 

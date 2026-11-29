@@ -159,8 +159,11 @@ describe("k3s apps and stacks (D102, K3a)", () => {
           { name: "DB_PASSWORD", value: "", from_secret: "db-password" },
         ],
         secret_env: { TOKEN: "t0k" },
-        ports: [{ port: 8080, protocol: "TCP", name: "", public: false }],
+        ports: [{ port: 8080, protocol: "TCP", name: "", public: false, host: "" }],
         address: "",
+        tls: "",
+        tls_cert: "",
+        tls_key: "",
         volume: { size_gib: 5, mount_path: "/data", storage_class: "ceph", claim: "" },
         files: [],
         cpu: "",
@@ -474,7 +477,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     fireEvent.click(form.getByRole("button", { name: "Deploy" }));
     await waitFor(() => expect(deploy).toHaveBeenCalled());
     expect(deploy.mock.calls[0][1]).toEqual(
-      expect.objectContaining({ ports: [{ port: 3001, protocol: "TCP", name: "", public: true }], address: "203.0.113.20" }),
+      expect.objectContaining({ ports: [{ port: 3001, protocol: "TCP", name: "", public: true, host: "" }], address: "203.0.113.20" }),
     );
   });
 
@@ -555,6 +558,131 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     fireEvent.click(f.getByLabelText("Port 1 on a MicroCloud address"));
     fireEvent.click(f.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(edit).toHaveBeenCalled());
-    expect(edit.mock.calls[0][3]).toEqual(expect.objectContaining({ ports: [{ port: 5432, protocol: "TCP", name: "", public: false }], address: "" }));
+    expect(edit.mock.calls[0][3]).toEqual(expect.objectContaining({ ports: [{ port: 5432, protocol: "TCP", name: "", public: false, host: "" }], address: "" }));
+  });
+
+  it("gives a port a host name with HTTPS from the cluster's CA, or a certificate of mine (K4b)", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
+    const deploy = vi.spyOn(api, "deployApp").mockResolvedValue({ status: "deployed" });
+    renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    const form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: "wiki" } });
+    fireEvent.change(form.getByLabelText("Image"), { target: { value: "ghcr.io/example/wiki:1" } });
+    fireEvent.click(form.getByRole("button", { name: "Add a port" }));
+    expect(form.queryByLabelText("HTTPS for its host names")).toBeNull();
+    const host = form.getByLabelText("Port 1 host name");
+    fireEvent.change(host, { target: { value: "bad_name" } });
+    expect(host).toBeInvalid();
+    fireEvent.change(host, { target: { value: " Wiki.lab.internal " } });
+    fireEvent.change(form.getByLabelText("HTTPS for its host names"), { target: { value: "cluster" } });
+    // a public port has no host name
+    fireEvent.click(form.getByLabelText("Port 1 on a MicroCloud address"));
+    expect(form.queryByLabelText("Port 1 host name")).toBeNull();
+    expect(form.queryByLabelText("HTTPS for its host names")).toBeNull(); // its host isn't sent
+    fireEvent.click(form.getByLabelText("Port 1 on a MicroCloud address"));
+    fireEvent.click(form.getByRole("button", { name: "Deploy" }));
+    await waitFor(() => expect(deploy).toHaveBeenCalledTimes(1));
+    expect(deploy.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ ports: [{ port: 80, protocol: "TCP", name: "", public: false, host: "wiki.lab.internal" }], tls: "cluster", tls_cert: "" }),
+    );
+  });
+
+  it("takes a certificate of mine for a host name", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
+    const deploy = vi.spyOn(api, "deployApp").mockResolvedValue({ status: "deployed" });
+    renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    const form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: "wiki" } });
+    fireEvent.change(form.getByLabelText("Image"), { target: { value: "ghcr.io/example/wiki:1" } });
+    fireEvent.click(form.getByRole("button", { name: "Add a port" }));
+    fireEvent.change(form.getByLabelText("Port 1 host name"), { target: { value: "wiki.example.com" } });
+    fireEvent.change(form.getByLabelText("HTTPS for its host names"), { target: { value: "upload" } });
+    expect(form.getByLabelText(/^Certificate/)).toBeRequired();
+    fireEvent.change(form.getByLabelText(/^Certificate/), { target: { value: "-----BEGIN CERTIFICATE-----" } });
+    fireEvent.change(form.getByLabelText(/private key/), { target: { value: "-----BEGIN PRIVATE KEY-----" } });
+    fireEvent.click(form.getByRole("button", { name: "Deploy" }));
+    await waitFor(() => expect(deploy).toHaveBeenCalledTimes(1));
+    expect(deploy.mock.calls[0][1]).toEqual(expect.objectContaining({ tls: "upload", tls_cert: "-----BEGIN CERTIFICATE-----", tls_key: "-----BEGIN PRIVATE KEY-----" }));
+  });
+
+  it("shows an app's host names", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue({ ...DETAIL, web: [{ host: "db.lab.internal", port: 5432, https: true }] });
+    renderAt(<AppPage />, { url: "/kubernetes/lab/apps/shop/db", path: "/kubernetes/:project/apps/:stack/:app" });
+    const w = within(await screen.findByRole("region", { name: "Web" }));
+    expect(w.getByRole("link", { name: "https://db.lab.internal/" })).toHaveAttribute("href", "https://db.lab.internal/");
+  });
+
+  it("switches the cluster's web address on, with a CA, and offers its certificate", async () => {
+    const on = { ...CLUSTER, web: 1, web_address: "", ca_domain: "lab.internal", web_step: "", web_error: "", web_ready: true };
+    const fc = vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, web: 0, ca_domain: "" } });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({
+      at: 1,
+      error: "",
+      services: [{ namespace: "kube-system", name: "traefik", ports: ["80/TCP", "443/TCP"], address: "203.0.113.17", error: "" }],
+      next: null,
+      why: "",
+    });
+    const set = vi.spyOn(api, "setWeb").mockResolvedValue({ status: "set" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    const w = within(await screen.findByRole("region", { name: "Web address" }));
+    expect(w.getByText(/^Off/)).toBeInTheDocument();
+    fireEvent.click(w.getByRole("button", { name: "Switch on" }));
+    const domain = w.getByLabelText(/The cluster's CA/);
+    fireEvent.change(domain, { target: { value: "not a domain" } });
+    expect(domain).toBeInvalid();
+    fireEvent.change(domain, { target: { value: "Lab.Internal" } });
+    expect(domain).toHaveValue("lab.internal");
+    fc.mockResolvedValue({ cluster: on });
+    fireEvent.click(w.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith("lab", { enabled: true, address: "", ca_domain: "lab.internal" }));
+    expect(await w.findByText("203.0.113.17")).toBeInTheDocument();
+    expect(w.getByRole("link", { name: "Download its certificate" })).toHaveAttribute("href", "/api/experimental/k3s/projects/lab/cluster/ca.crt");
+    // a new domain: a new CA, said
+    fireEvent.click(w.getByRole("button", { name: "Change" }));
+    fireEvent.change(w.getByLabelText(/The cluster's CA/), { target: { value: "home.internal" } });
+    expect(w.getByRole("note")).toHaveTextContent("A new domain makes a new CA");
+    fireEvent.change(w.getByLabelText(/The cluster's CA/), { target: { value: "" } });
+    expect(w.queryByRole("note")).toBeNull(); // cleared: no new CA
+    // switching off: said, its fields set aside
+    fireEvent.click(w.getByLabelText("On"));
+    expect(w.getByRole("note")).toHaveTextContent("apps' host names stop answering");
+    expect(w.getByLabelText(/The cluster's CA/)).toBeDisabled();
+    fireEvent.click(w.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith("lab", { enabled: false, address: "", ca_domain: "" }));
+  });
+
+  it("says where the web address's setup is", async () => {
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({
+      cluster: { ...CLUSTER, web: 1, ca_domain: "lab.internal", web_step: "installing cert-manager v1.21.3", web_error: "KubeError: no" },
+    });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({
+      at: 1,
+      error: "",
+      services: [{ namespace: "kube-system", name: "traefik", ports: ["80/TCP"], address: "", error: "no free address" }],
+      next: null,
+      why: "",
+    });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    const w = within(await screen.findByRole("region", { name: "Web address" }));
+    expect(await w.findByText(/No address yet: no free address/)).toBeInTheDocument();
+    expect(w.getByText(/installing cert-manager/)).toBeInTheDocument();
+    expect(w.queryByRole("link", { name: "Download its certificate" })).toBeNull(); // not made yet
+    expect(w.getByRole("alert")).toHaveTextContent("KubeError: no");
+  });
+
+  it("shows a viewer the web address and its certificate, no buttons", async () => {
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, web: 1, ca_domain: "lab.internal", web_step: "", web_error: "", web_ready: true } });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project", s: session({ user: { username: "vic", role: "viewer" } }) });
+    const w = within(await screen.findByRole("region", { name: "Web address" }));
+    expect(w.getByRole("link", { name: "Download its certificate" })).toBeInTheDocument();
+    expect(w.queryByRole("button")).toBeNull();
   });
 });

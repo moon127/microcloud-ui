@@ -16,7 +16,11 @@ import ipaddress
 import json
 import re
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from typing import Any
+
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 
 from mcui.experimental.k3s.kube import name
 
@@ -38,6 +42,7 @@ class Port:
     protocol: str = "TCP"
     name: str = ""
     public: bool = False  # on a MicroCloud address too (K4a), not only inside the cluster
+    host: str = ""  # a web address's host name, through the cluster's Traefik (K4b)
 
 
 @dataclass
@@ -93,6 +98,7 @@ class AppSpec:
     pull: str = ""  # "always" | "if-not-present"; "": by the tag (latest or none: always)
     registry: str = ""  # a private registry's host, its credentials held apart (K3b)
     address: str = ""  # its public ports' address, in a services pool; "": the next free
+    tls: str = ""  # its host names' HTTPS (K4b): "" none, "cluster" its CA, "upload"
 
 
 PULLS = ("", "always", "if-not-present")
@@ -139,6 +145,18 @@ def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
         ports.add((p.port, p.protocol))
         if p.name:
             name(p.name[:15], "port name")
+    hosts = [p.host for p in spec.ports if p.host]
+    for p in spec.ports:
+        if p.host and (p.protocol != "TCP" or p.public):
+            raise ValueError(f"port {p.port}: a web address is HTTP, on TCP, not also public")
+        if p.host and not _host(p.host):
+            raise ValueError(f"{p.host!r} isn't a host name (e.g. wiki.lab.internal)")
+    if len(set(hosts)) != len(hosts):
+        raise ValueError("a host name twice")
+    if spec.tls not in TLS:
+        raise ValueError(f"HTTPS: {' or '.join(t or 'none' for t in TLS)}")
+    if spec.tls and not hosts:
+        raise ValueError("HTTPS is for a web address: give a port a host name")
     if spec.address:
         if not any(p.public for p in spec.ports):
             raise ValueError("an address is for ports on a MicroCloud address: tick one")
@@ -378,6 +396,125 @@ def service(spec: AppSpec) -> dict[str, Any] | None:
 
 
 PUBLIC = "-public"
+TLS = ("", "cluster", "upload")
+# lower-case labels of at most 63, at most 253 in all, the last not all digits (an IP
+# address isn't a host name; the Ingress API refuses one) (review)
+HOST = re.compile(
+    r"^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?![0-9]+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+)
+
+
+def _host(host: str) -> bool:
+    return bool(HOST.match(host))
+
+
+def tls_name(app: str) -> str:
+    return f"{app}-tls"
+
+
+def ingress_names(app: str) -> tuple[str, str]:
+    """Its Ingress, and the one sending http to https: names with a dot, which an app's
+    can't have, so never another app's (K4b)."""
+    return f"{app}.web", f"{app}.redirect"
+
+
+def ingresses(spec: AppSpec) -> list[dict[str, Any]]:
+    """Its host names through the cluster's Traefik (K4b): one Ingress for them, on HTTPS
+    when it has a certificate (the cluster CA's, through cert-manager, or uploaded), and
+    another that sends their http to https; plain http without. [] without any."""
+    ports = [p for p in spec.ports if p.host]
+    if not ports:
+        return []
+    main, redirect = ingress_names(spec.name)
+    rules = [
+        {
+            "host": p.host,
+            "http": {
+                "paths": [
+                    {
+                        "path": "/",
+                        "pathType": "Prefix",
+                        "backend": {"service": {"name": spec.name, "port": {"number": p.port}}},
+                    }
+                ]
+            },
+        }
+        for p in ports
+    ]
+    hosts = [p.host for p in ports]
+    meta = {"namespace": spec.stack, "labels": labels(spec)}
+    if not spec.tls:
+        notes = {"traefik.ingress.kubernetes.io/router.entrypoints": "web"}
+        return [
+            {
+                "apiVersion": "networking.k8s.io/v1",
+                "kind": "Ingress",
+                "metadata": {"name": main, "annotations": notes, **meta},
+                "spec": {"rules": rules},
+            }
+        ]
+    notes = {
+        "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
+        "traefik.ingress.kubernetes.io/router.tls": "true",
+    }
+    if spec.tls == "cluster":
+        notes["cert-manager.io/cluster-issuer"] = "mcui-ca"
+    return [
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "Ingress",
+            "metadata": {"name": main, "annotations": notes, **meta},
+            "spec": {"tls": [{"hosts": hosts, "secretName": tls_name(spec.name)}], "rules": rules},
+        },
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "Ingress",
+            "metadata": {
+                "name": redirect,
+                "annotations": {
+                    "traefik.ingress.kubernetes.io/router.entrypoints": "web",
+                    "traefik.ingress.kubernetes.io/router.middlewares": (
+                        "kube-system-mcui-redirect@kubernetescrd"
+                    ),
+                },
+                **meta,
+            },
+            "spec": {"rules": rules},
+        },
+    ]
+
+
+def tls_secret(spec: AppSpec, cert: str, key: str) -> dict[str, Any]:
+    """An uploaded certificate and key (write-only, as secret values)."""
+    return {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {"name": tls_name(spec.name), "namespace": spec.stack, "labels": labels(spec)},
+        "type": "kubernetes.io/tls",
+        "stringData": {"tls.crt": cert, "tls.key": key},
+    }
+
+
+def check_pem(cert: str, key: str, now: datetime | None = None) -> None:
+    """A certificate (chain) and its private key, as PEM, that belong together and are in
+    date; ValueError says why not. Traefik would otherwise serve its default quietly
+    (review)."""
+    if "ENCRYPTED" in key:
+        raise ValueError("the key is encrypted: give it without a passphrase")
+    try:
+        leaf = x509.load_pem_x509_certificates(cert.encode())[0]
+    except ValueError:
+        raise ValueError("the certificate isn't PEM (-----BEGIN CERTIFICATE-----)") from None
+    try:
+        private = serialization.load_pem_private_key(key.encode(), password=None)
+    except (ValueError, TypeError):
+        raise ValueError("the key isn't a PEM private key") from None
+    der = serialization.Encoding.DER
+    spki = serialization.PublicFormat.SubjectPublicKeyInfo
+    if private.public_key().public_bytes(der, spki) != leaf.public_key().public_bytes(der, spki):
+        raise ValueError("the key isn't the certificate's (the first in the chain)")
+    if leaf.not_valid_after_utc < (now or datetime.now(UTC)):
+        raise ValueError(f"the certificate expired on {leaf.not_valid_after_utc:%Y-%m-%d}")
 
 
 def public_name(app: str) -> str:
@@ -524,4 +661,5 @@ def spec_of(stack: str, form: dict[str, Any]) -> AppSpec:
         pull=str(form.get("pull", "")),
         registry=str(form.get("registry", "")),
         address=str(form.get("address", "")),
+        tls=str(form.get("tls", "")),
     )

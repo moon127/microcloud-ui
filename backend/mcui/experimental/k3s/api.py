@@ -177,6 +177,47 @@ async def delete_cluster(
     return {"status": "deleting"}
 
 
+class Web(BaseModel):
+    enabled: bool
+    address: str = Field(default="", max_length=15)  # "": the next free one
+    ca_domain: str = Field(default="", max_length=200)  # "": no CA
+
+
+@router.put("/projects/{project}/cluster/web")
+async def set_web(
+    project: ProjectName, body: Web, session: ProjectManageDep, k3s: K3sDep
+) -> dict[str, str]:
+    """The cluster's web address and its CA (D102, K4b)."""
+    try:
+        await k3s.set_web(
+            project, body.enabled, body.address, body.ca_domain, session.user.username
+        )
+    except Problem as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except LXDError as e:
+        raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+    return {"status": "set"}
+
+
+@router.get("/projects/{project}/cluster/ca.crt")
+async def ca_certificate(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> PlainTextResponse:
+    """The cluster CA's certificate, to trust on devices (public: no key)."""
+    row = k3s.row(project)
+    if row is None or not row["ca_domain"]:
+        raise HTTPException(status_code=404, detail="the cluster has no CA")
+    try:
+        pem = await k3s.ca_certificate(project)
+    except Exception as e:  # noqa: BLE001 - the cluster's API: said, as any other
+        raise HTTPException(status_code=502, detail=f"the cluster: {e}") from e
+    if not pem:
+        raise HTTPException(status_code=409, detail="the CA isn't made yet: try again shortly")
+    return PlainTextResponse(
+        pem,
+        media_type="application/x-pem-file",
+        headers={"content-disposition": f'attachment; filename="{project}-ca.crt"'},
+    )
+
+
 @router.get("/projects/{project}/cluster/kubeconfig")
 async def kubeconfig(
     project: ProjectName, session: ProjectManageDep, k3s: K3sDep, services: ServicesDep

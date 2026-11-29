@@ -25,6 +25,8 @@ const NAME_TITLE = "lower-case letters, digits and -, starting with a letter; at
 // no leading zeros, as the server's check (review)
 const OCTET = "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])";
 const IPV4 = `(${OCTET}\\.){3}${OCTET}`;
+// as the server's: labels of at most 63, the last not all digits (an address isn't a name)
+const HOST = "([a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?\\.)+(?![0-9]+$)[a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?";
 
 /** Deploy an app into a stack (D102, K3a): an app and its database, say. */
 export default function DeployPage() {
@@ -102,9 +104,12 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
   const [image, setImage] = useState(f?.image ?? "");
   const [replicas, setReplicas] = useState(f?.replicas ?? 1);
   const [env, setEnv] = useState<Row[]>(rowsOf(editing));
-  const [ports, setPorts] = useState<{ port: number; protocol: "TCP" | "UDP"; public: boolean }[]>(
-    f?.ports.map((p) => ({ port: p.port, protocol: p.protocol, public: !!p.public })) ?? [],
+  const [ports, setPorts] = useState<{ port: number; protocol: "TCP" | "UDP"; public: boolean; host: string }[]>(
+    f?.ports.map((p) => ({ port: p.port, protocol: p.protocol, public: !!p.public, host: p.host ?? "" })) ?? [],
   );
+  const [tls, setTls] = useState<NonNullable<AppForm["tls"]>>(f?.tls ?? "");
+  const [cert, setCert] = useState({ cert: "", key: "" });
+  const anyHost = ports.some((p) => p.host && p.protocol === "TCP" && !p.public);
   const [address, setAddress] = useState(f?.address ?? "");
   const anyPublic = ports.some((p) => p.public);
   const addrs = useApi(`k3s:addresses:${project}`, () => fetchAddresses(project));
@@ -165,8 +170,12 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
         .filter((r) => r.kind !== "secret" && r.name)
         .map((r): EnvVar => (r.kind === "stack" ? { name: r.name, value: "", from_secret: r.value } : { name: r.name, value: r.value, from_secret: "" })),
       secret_env: Object.fromEntries(env.filter((r) => r.kind === "secret" && r.name).map((r) => [r.name, r.value])),
-      ports: ports.map((p) => ({ ...p, name: "" })),
+      // a host name only where it's shown: TCP, not on a MicroCloud address
+      ports: ports.map((p) => ({ ...p, host: p.protocol === "TCP" && !p.public ? p.host : "", name: "" })),
       address: anyPublic ? address.trim() : "",
+      tls: anyHost ? tls : "",
+      tls_cert: anyHost && tls === "upload" ? cert.cert : "",
+      tls_key: anyHost && tls === "upload" ? cert.key : "",
       volume: vol,
       files: files.filter((x) => x.path),
       cpu,
@@ -344,13 +353,23 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
               />{" "}
               On a MicroCloud address
             </label>
+            {p.protocol === "TCP" && !p.public && (
+              <input
+                aria-label={`Port ${i + 1} host name`}
+                value={p.host}
+                pattern={HOST}
+                title="a host name through the cluster's web address, e.g. wiki.lab.internal"
+                placeholder="or a host name, e.g. wiki.lab.internal"
+                onChange={(e) => setPorts(ports.map((q, j) => (j === i ? { ...q, host: e.target.value.trim().toLowerCase() } : q)))}
+              />
+            )}
             <button type="button" className="link" onClick={() => setPorts(ports.filter((_, j) => j !== i))}>
               Remove
             </button>
           </p>
         ))}
         <p className="actions">
-          <button type="button" onClick={() => setPorts([...ports, { port: 80, protocol: "TCP", public: false }])}>
+          <button type="button" onClick={() => setPorts([...ports, { port: 80, protocol: "TCP", public: false, host: "" }])}>
             Add a port
           </button>
         </p>
@@ -373,6 +392,48 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
           <p className="muted" role="note">
             No free address yet: {addrs.data.why}. It deploys anyway; its address comes once a pool has one.
           </p>
+        )}
+        {anyHost && (
+          <>
+            <label className="field">
+              HTTPS for its host names
+              <select value={tls} onChange={(e) => setTls(e.target.value as NonNullable<AppForm["tls"]>)}>
+                <option value="">None: plain http</option>
+                <option value="cluster">The cluster&apos;s CA (names under its domain)</option>
+                <option value="upload">A certificate of mine</option>
+              </select>
+            </label>
+            <p className="muted">
+              Host names go through the cluster&apos;s web address (on its page): point them at it in your DNS. With HTTPS, http is sent on to
+              https.
+            </p>
+            {tls === "upload" && (
+              <>
+                <label className="field">
+                  Certificate (PEM, the chain after it){editing && f?.tls === "upload" ? " (set: empty keeps it)" : ""}
+                  <textarea
+                    rows={4}
+                    autoComplete="off"
+                    value={cert.cert}
+                    required={!(editing && f?.tls === "upload") || !!cert.key}
+                    placeholder="-----BEGIN CERTIFICATE-----"
+                    onChange={(e) => setCert({ ...cert, cert: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  Its private key (PEM; write-only)
+                  <textarea
+                    rows={4}
+                    autoComplete="off"
+                    value={cert.key}
+                    required={!(editing && f?.tls === "upload") || !!cert.cert}
+                    placeholder="-----BEGIN PRIVATE KEY-----"
+                    onChange={(e) => setCert({ ...cert, key: e.target.value })}
+                  />
+                </label>
+              </>
+            )}
+          </>
         )}
       </fieldset>
 

@@ -33,6 +33,15 @@ export interface Cluster {
   nodes_live?: LiveNode[];
   /** what it may be upgraded to: its minor's newest, the next minor's newest (K2) */
   upgrades?: string[];
+  /** its web address (Traefik on a MicroCloud address, K4b): on, asked-for address ("": next free), its CA's domain ("": none) */
+  web?: number;
+  web_address?: string;
+  ca_domain?: string;
+  /** where its web objects got to ("" when in place), or why they failed */
+  web_step?: string;
+  web_error?: string;
+  /** its settings applied and the CA made: its certificate can be downloaded */
+  web_ready?: boolean;
 }
 
 export interface Options {
@@ -176,7 +185,8 @@ export interface AppForm {
   env: EnvVar[];
   secret_env: string[];
   /** public: on a MicroCloud address too, not only inside the cluster (K4a) */
-  ports: { port: number; protocol: "TCP" | "UDP"; name: string; public?: boolean }[];
+  /** host: a web address's host name through the cluster's Traefik (K4b) */
+  ports: { port: number; protocol: "TCP" | "UDP"; name: string; public?: boolean; host?: string }[];
   /** claim: an existing claim in the stack, instead of a new volume (K3b) */
   volume: { size_gib: number; mount_path: string; storage_class: "ceph" | "cephfs"; claim: string } | null;
   cpu: string;
@@ -192,6 +202,8 @@ export interface AppForm {
   registry?: string;
   /** its public ports' address, in a services pool; "": the next free one (K4a) */
   address?: string;
+  /** its host names' HTTPS (K4b): "" none, the cluster's CA, or an uploaded certificate */
+  tls?: "" | "cluster" | "upload";
 }
 
 export interface AppDetail extends AppSummary {
@@ -202,6 +214,8 @@ export interface AppDetail extends AppSummary {
   events: EventRow[];
   /** its public ports' Service and address (K4a); {} without any */
   public?: { service?: string; address?: string; ports?: string[]; error?: string };
+  /** its host names (K4b) */
+  web?: { host: string; port: number; https: boolean }[];
 }
 
 /** A cluster's Services on MicroCloud addresses, as the controller last found them (K4a). */
@@ -217,6 +231,9 @@ export interface Addresses {
 }
 
 export const fetchAddresses = (project: string) => api<Addresses>(`${p(project)}/addresses`);
+export const setWeb = (project: string, body: { enabled: boolean; address: string; ca_domain: string }) =>
+  send<{ status: string }>("PUT", `${p(project)}/cluster/web`, body);
+export const caUrl = (project: string) => `${p(project)}/cluster/ca.crt`;
 
 /** What the deploy form sends: secret_env holds the values, once. */
 export interface NewApp extends Omit<AppForm, "secret_env"> {
@@ -225,6 +242,9 @@ export interface NewApp extends Omit<AppForm, "secret_env"> {
   secret_env: Record<string, string>;
   registry_username?: string;
   registry_password?: string;
+  /** an uploaded certificate and key (write-only; empty keeps the set) */
+  tls_cert?: string;
+  tls_key?: string;
 }
 
 const a = (project: string) => `${p(project)}/apps`;

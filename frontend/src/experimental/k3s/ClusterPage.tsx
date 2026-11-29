@@ -3,21 +3,24 @@ import { Link, useParams } from "react-router";
 import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import Confirm from "../../Confirm";
-import { useApi } from "../../useApi";
+import { useApi, type ApiState } from "../../useApi";
 import {
   createCluster,
   deleteCluster,
   deleteStack,
+  caUrl,
   fetchAddresses,
   fetchApps,
   fetchCluster,
   fetchStacks,
   fetchOptions,
   fetchVersions,
+  setWeb,
   AUTO,
   kubeconfigUrl,
   STATE,
   upgradeCluster,
+  type Addresses as AddressList,
   type Cluster,
   type NewCluster,
   type Options,
@@ -123,7 +126,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
         </div>
       )}
       {(c.state === "ready" || c.state === "upgrading") && <Apps project={c.project} />}
-      {(c.state === "ready" || c.state === "upgrading") && <Addresses project={c.project} />}
+      {(c.state === "ready" || c.state === "upgrading") && <Exposed c={c} />}
       {ups.length > 0 && (
         <section aria-label="Upgrades">
           <p>
@@ -394,10 +397,130 @@ function Form({
   );
 }
 
+const IPV4 = "((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])";
+
+const DOMAIN = "[a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?)+";
+
+/** Its web address (K4b): k3s's Traefik on a MicroCloud address, and the cluster's own CA. */
+function Web({ c, addrs }: { c: Cluster; addrs: ApiState<AddressList> }) {
+  const access = useAccess();
+  const { run } = useActions();
+  const manage = access.can(c.project, "manage");
+  const traefik = addrs.data?.services.find((s) => s.namespace === "kube-system" && s.name === "traefik");
+  const [editing, setEditing] = useState(false);
+  const [on, setOn] = useState(!!c.web);
+  const [address, setAddress] = useState(c.web_address ?? "");
+  const [domain, setDomain] = useState(c.ca_domain ?? "");
+  const open = () => {
+    setOn(true);
+    setAddress(c.web_address ?? "");
+    setDomain(c.ca_domain ?? "");
+    setEditing(true);
+  };
+  return (
+    <section aria-label="Web address">
+      <h2>Web address</h2>
+      {!c.web ? (
+        <p className="muted">Off. Apps&apos; host names (HTTP and HTTPS through k3s&apos;s Traefik) need it.</p>
+      ) : (
+        <p>
+          {traefik?.address ? (
+            <>
+              <strong>{traefik.address}</strong>, ports 80 and 443. Point apps&apos; host names (or a wildcard) at it in your DNS.
+            </>
+          ) : (
+            <span className="muted">No address yet{traefik?.error ? `: ${traefik.error}` : ": it comes within a few seconds"}.</span>
+          )}
+        </p>
+      )}
+      {!!c.web && c.ca_domain && (
+        <p>
+          The cluster&apos;s CA signs names under <strong>{c.ca_domain}</strong>, and Traefik serves *.{c.ca_domain} by default.{" "}
+          {!c.web_ready || c.web_error ? (
+            <span className="muted">{c.web_step || "setting up"}…</span>
+          ) : (
+            <>
+              <a href={caUrl(c.project)} download>
+                Download its certificate
+              </a>{" "}
+              and trust it on your devices.
+            </>
+          )}
+        </p>
+      )}
+      {c.web_error && <p role="alert">The web address&apos;s setup: {c.web_error}</p>}
+      {manage && !editing && (
+        <p className="actions">
+          <button type="button" onClick={open}>
+            {c.web ? "Change" : "Switch on"}
+          </button>
+        </p>
+      )}
+      {editing && (
+        <form
+          aria-label="The web address"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(on ? "Set the web address" : "Switch the web address off", () =>
+              setWeb(c.project, { enabled: on, address: address.trim(), ca_domain: domain.trim() }).then(() => setEditing(false)),
+            );
+          }}
+        >
+          <label>
+            <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> On
+          </label>
+          {!on && !!c.web && (
+            <p className="muted" role="note">
+              Off: apps&apos; host names stop answering until it&apos;s on again (their settings are kept).
+            </p>
+          )}
+          <label className="field">
+            The address (optional; empty: the next free one of the services pool)
+            <input value={address} pattern={IPV4} title="an IPv4 address in a services pool" disabled={!on} onChange={(e) => setAddress(e.target.value)} />
+          </label>
+          <label className="field">
+            The cluster&apos;s CA, for names under (optional; e.g. lab.internal)
+            <input
+              value={domain}
+              pattern={DOMAIN}
+              title="a domain name, lower-case, e.g. lab.internal"
+              disabled={!on}
+              onChange={(e) => setDomain(e.target.value.toLowerCase())}
+            />
+          </label>
+          {c.ca_domain && domain.trim() && domain.trim() !== c.ca_domain && (
+            <p className="muted" role="note">
+              A new domain makes a new CA: trust its certificate again on your devices.
+            </p>
+          )}
+          <p className="actions">
+            <button type="submit" className="primary">
+              Save
+            </button>
+            <button type="button" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </p>
+        </form>
+      )}
+    </section>
+  );
+}
+
 /** Its Services on MicroCloud addresses (K4a): OVN load balancers the app looks after. */
-function Addresses({ project }: { project: string }) {
+/** Addresses and the web address, from one fetch (review). */
+function Exposed({ c }: { c: Cluster }) {
   const { version } = useActions();
-  const got = useApi(`k3s:addresses:${project}:${version}`, () => fetchAddresses(project), 30_000);
+  const got = useApi(`k3s:addresses:${c.project}:${version}`, () => fetchAddresses(c.project), 30_000);
+  return (
+    <>
+      <Addresses got={got} />
+      <Web c={c} addrs={got} />
+    </>
+  );
+}
+
+function Addresses({ got }: { got: ApiState<AddressList> }) {
   const a = got.data;
   return (
     <section aria-label="Addresses">

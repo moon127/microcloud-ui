@@ -205,10 +205,16 @@ class Stacks:
                         for p in (pub.get("spec") or {}).get("ports") or []
                     ],
                 }
+            hosts = [
+                {"host": p["host"], "port": p["port"], "https": bool((form or {}).get("tls"))}
+                for p in (form or {}).get("ports") or []
+                if p.get("host")
+            ]
             return {
                 **_summary("Deployment", d),
                 "form": form,
                 "public": public,
+                "web": hosts,
                 "secret_keys_set": secret_keys,
                 "pods": sorted([_pod(p) for p in pods], key=lambda p: p["name"]),
                 # the Deployment's, its ReplicaSets' (name-<hash>) and pods'
@@ -265,6 +271,23 @@ class Stacks:
         async for chunk in k.follow(stack, pod, container):
             yield chunk
 
+    async def hosts(self, project: str) -> dict[str, tuple[str, str]]:
+        """Host name -> (namespace, Ingress) of every Ingress in the cluster (K4b)."""
+
+        async def go(k: Kube) -> dict[str, tuple[str, str]]:
+            out: dict[str, tuple[str, str]] = {}
+            for i in (await k.get("/apis/networking.k8s.io/v1/ingresses")).get("items") or []:
+                meta = i.get("metadata") or {}
+                for r in (i.get("spec") or {}).get("rules") or []:
+                    if r.get("host"):
+                        out.setdefault(
+                            r["host"], (str(meta.get("namespace")), str(meta.get("name")))
+                        )
+            return out
+
+        result: dict[str, tuple[str, str]] = await self._call(project, go)
+        return result
+
     async def stack_secret_keys(self, project: str, stack: str) -> list[str]:
         async def go(k: Kube) -> list[str]:
             try:
@@ -311,6 +334,7 @@ class Stacks:
         secret_values: dict[str, str],
         user: str,
         registry_auth: tuple[str, str] | None = None,
+        tls_pem: tuple[str, str] | None = None,
     ) -> None:
         """A new app: its stack if new, what it needs (claim, secret values, config files,
         the registry's credentials), then its Deployment and Service."""
@@ -342,7 +366,7 @@ class Stacks:
                 raise
             path = _deploy_path(spec.stack, spec.name)
             try:
-                await self._needs(k, spec, secret_values, registry_auth, None)
+                await self._needs(k, spec, secret_values, registry_auth, None, tls_pem)
                 await k.apply(path, apps.deployment(spec))
             except KubeError:
                 await k.delete(path)  # the one it just made; nothing runs it
@@ -365,6 +389,7 @@ class Stacks:
         secret_values: dict[str, str],
         user: str,
         registry_auth: tuple[str, str] | None = None,
+        tls_pem: tuple[str, str] | None = None,
     ) -> list[str]:
         """Edit an app of ours: the same form, applied as a rolling update (Recreate with
         a ceph volume). Returns notes on what it left as it was."""
@@ -383,7 +408,7 @@ class Stacks:
                 # has, so this edit can drop what it no longer sets (review)
                 await k.apply(path, apps.deployment(apps.spec_of(spec.stack, old), stamp))
                 await k.adopt(path)
-            notes, after = await self._needs(k, spec, secret_values, registry_auth, old)
+            notes, after = await self._needs(k, spec, secret_values, registry_auth, old, tls_pem)
             if any(secret_values.values()) or registry_auth:
                 # new secret values or credentials: the pods read them when they start
                 stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
@@ -413,6 +438,7 @@ class Stacks:
         secret_values: dict[str, str],
         registry_auth: tuple[str, str] | None,
         old: dict[str, Any] | None,
+        tls_pem: tuple[str, str] | None = None,
     ) -> tuple[list[str], list[tuple[str, str, dict[str, Any]]]]:
         """What the app needs, before its pods start: the claim, its secret values,
         config files and the registry's credentials. Everything is checked before
@@ -424,6 +450,15 @@ class Stacks:
             # checked before anything is written (review)
             raise KubeError(f"a Service {apps.public_name(spec.name)} isn't this app's", 409)
         ns = _ns(spec.stack)
+        tls = f"{ns}/secrets/{kube.name(apps.tls_name(spec.name), label=False)}"
+        if spec.tls == "upload":  # K4b: a certificate and key, write-only
+            if tls_pem:
+                try:
+                    apps.check_pem(*tls_pem)
+                except ValueError as e:
+                    raise KubeError(str(e), 400) from e
+            elif (old or {}).get("tls") != "upload" or not await _exists(k, tls):
+                raise KubeError("an uploaded certificate needs its certificate and key", 400)
         notes: list[str] = []
         after: list[tuple[str, str, dict[str, Any]]] = []
         before = (old or {}).get("volume") or {}
@@ -489,6 +524,12 @@ class Stacks:
             await k.apply(pull, apps.pull_secret(spec, *registry_auth))
         elif not spec.registry and old and old.get("registry"):
             after.append(("delete", pull, {}))
+        if spec.tls == "upload" and tls_pem:
+            # cert-manager's Certificate first: else it may issue over the upload (review)
+            await k.delete(_certificate_path(spec.stack, spec.name))
+            await k.apply(tls, apps.tls_secret(spec, *tls_pem))
+        elif not spec.tls and (old or {}).get("tls"):
+            after.append(("delete", tls, {}))
         return notes, after
 
     async def _claim_users(self, k: Kube, stack: str) -> dict[str, set[str]]:
@@ -512,6 +553,15 @@ class Stacks:
             await k.apply(public, svc)
         elif await _public_ours(k, public, spec.name):  # never another's of that name
             await k.delete(public)
+        # its host names (K4b): the Ingresses it needs, and not the others
+        made = {(i["metadata"]["name"]): i for i in apps.ingresses(spec)}
+        for n in apps.ingress_names(spec.name):
+            path = f"/apis/networking.k8s.io/v1/namespaces/{kube.name(spec.stack)}/ingresses/{n}"
+            await _put(k, path, made.get(n))
+        if spec.tls != "cluster":
+            # cert-manager's Certificate for it (made from the Ingress's annotation) isn't
+            # removed with the annotation: it would renew over an uploaded one (review)
+            await k.delete(_certificate_path(spec.stack, spec.name))
         if self.changed:
             self.changed()  # its address looked after now, not in a while (K4a)
 
@@ -664,6 +714,12 @@ class Stacks:
             public = f"{ns}/services/{kube.name(apps.public_name(name), label=False)}"
             if await _public_ours(k, public, name):
                 await k.delete(public)
+            for n in apps.ingress_names(name):
+                await k.delete(
+                    f"/apis/networking.k8s.io/v1/namespaces/{kube.name(stack)}/ingresses/{n}"
+                )
+            await k.delete(f"{ns}/secrets/{kube.name(apps.tls_name(name), label=False)}")
+            await k.delete(_certificate_path(stack, name))
             for suffix in ("env", "pull"):
                 await k.delete(f"{ns}/secrets/{kube.name(f'{name}-{suffix}', label=False)}")
             await k.delete(f"{ns}/configmaps/{kube.name(f'{name}-files', label=False)}")
@@ -738,6 +794,21 @@ async def _adopt_softly(k: Kube, path: str, app: str) -> None:
         if e.status not in (409, 422):
             raise
         log.warning("k3s: taking over %s's fields: %s", app, e)
+
+
+def _certificate_path(stack: str, app: str) -> str:
+    n = kube.name(apps.tls_name(app), label=False)
+    return f"/apis/cert-manager.io/v1/namespaces/{kube.name(stack)}/certificates/{n}"
+
+
+async def _exists(k: Kube, path: str) -> bool:
+    try:
+        await k.get(path)
+    except KubeError as e:
+        if e.status == 404:
+            return False
+        raise
+    return True
 
 
 async def _put(k: Kube, path: str, obj: dict[str, Any] | None) -> None:

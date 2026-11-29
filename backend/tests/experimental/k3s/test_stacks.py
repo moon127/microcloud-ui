@@ -29,6 +29,8 @@ COLLECTIONS = {
     "events",
     "nodes",
     "endpointslices",
+    "certificates",
+    "ingresses",
 }
 
 

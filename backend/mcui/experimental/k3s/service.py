@@ -25,7 +25,7 @@ import httpx
 
 from mcui import experimental
 from mcui.alerts.store import Alert
-from mcui.experimental.k3s import addresses, lbs, nodes
+from mcui.experimental.k3s import addresses, lbs, nodes, web
 from mcui.experimental.k3s.nodes import Size
 from mcui.experimental.k3s.ops import Ops
 from mcui.experimental.k3s.stacks import Stacks
@@ -75,6 +75,11 @@ TABLES = [
     # the version an upgrade is going to, until every node is on it: after a partial
     # one, only that is offered, never an older one (D102 review)
     "ALTER TABLE exp_k3s_clusters ADD COLUMN upgrade_to TEXT NOT NULL DEFAULT ''",
+    # the web address (K4b): Traefik on a MicroCloud address (web_address: asked for, ''
+    # the next free one), and the domain of the cluster's own CA ('' without one)
+    """ALTER TABLE exp_k3s_clusters ADD COLUMN web INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE exp_k3s_clusters ADD COLUMN web_address TEXT NOT NULL DEFAULT '';
+    ALTER TABLE exp_k3s_clusters ADD COLUMN ca_domain TEXT NOT NULL DEFAULT ''""",
 ]
 SECRET_COLUMNS = ("token", "kubeconfig")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
@@ -613,6 +618,42 @@ class K3s:
                 return got, ""
         return None, f"uplink {uplink}'s {use} pools have no free address"
 
+    async def set_web(
+        self, project: str, enabled: bool, address: str, ca_domain: str, user: str
+    ) -> None:
+        """The cluster's web address (Traefik on a MicroCloud address) and its CA (K4b)."""
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        address, ca_domain = address.strip(), ca_domain.strip().lower().rstrip(".")
+        if not enabled:  # off: what was set stays, for switching on again (review)
+            address, ca_domain = row["web_address"], row["ca_domain"]
+        if (
+            ca_domain != row["ca_domain"]
+            and row["ca_domain"]
+            and row["state"] in ("ready", "upgrading")
+        ):
+            # a new CA wouldn't re-sign what the old one signed, under the old domain (review)
+            used = await web.in_use(self.stacks.client(project))
+            if used:
+                raise Problem(
+                    f"apps use the cluster's CA ({', '.join(used)}): give them no HTTPS or a "
+                    "certificate of yours first"
+                )
+        if address and enabled:
+            why = await self.in_pool(project, row["network"], "services", address)
+            if why:
+                raise Problem(why)
+        if ca_domain and not web.domain_ok(ca_domain):
+            raise Problem(f"{ca_domain!r} isn't a domain name (e.g. lab.internal)")
+        self._set(project, web=int(enabled), web_address=address, ca_domain=ca_domain)
+        detail = {"web": enabled, "address": address, "ca_domain": ca_domain}
+        self.store.audit(user, "k3s.web", project, detail=detail)
+        self.lbs.kick()
+
+    async def ca_certificate(self, project: str) -> str:
+        return await web.ca_certificate(self.stacks.client(project))
+
     async def in_pool(self, project: str, network: str, use: str, address: str) -> str:
         """'' if ``address`` is in one of ``use``'s pools the project may take from on the
         network's uplink; else why not. An asked-for address stays inside what cluster
@@ -1047,7 +1088,14 @@ class K3s:
             live = await self._live(project, row)
             self._status[project] = (self.clock(), live)
         self._refresh_channels()  # a page never waits on update.k3s.io (review)
-        return {**row, **live, "upgrades": self._offers(row, self.cached_channels())}
+        seen = self.lbs.state(project)
+        web_state = {
+            "web_step": seen.web_step,
+            "web_error": seen.web_error,
+            # its settings applied and the CA made: its certificate can be downloaded
+            "web_ready": bool(row["web"]) and seen.web_key == web.key(row) and not seen.web_step,
+        }
+        return {**row, **live, **web_state, "upgrades": self._offers(row, self.cached_channels())}
 
     async def _live(self, project: str, row: dict[str, Any]) -> dict[str, Any]:
         ops = self.ops()

@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from mcui.api.deps import AdminDep, ProjectManageDep, ProjectReadDep, ServicesDep
 from mcui.api.instances import ProjectName
-from mcui.experimental.k3s import apps, compose
+from mcui.experimental.k3s import apps, compose, web
 from mcui.experimental.k3s.kube import KubeError
 from mcui.experimental.k3s.service import K3s
 from mcui.experimental.k3s.service import Problem as ClusterProblem
@@ -58,6 +58,7 @@ class PortIn(BaseModel):
     protocol: Literal["TCP", "UDP"] = "TCP"
     name: str = Field(default="", max_length=15)
     public: bool = False  # on a MicroCloud address too (K4a)
+    host: str = Field(default="", max_length=253)  # a web address's host name (K4b)
 
 
 class EnvIn(BaseModel):
@@ -104,6 +105,16 @@ class Deploy(BaseModel):
     registry_username: str = Field(default="", max_length=256)  # write-only, with the
     registry_password: str = Field(default="", max_length=4096)  # registry's password
     address: str = Field(default="", max_length=15)  # its public ports' (K4a); "": next free
+    tls: Literal["", "cluster", "upload"] = ""  # its host names' HTTPS (K4b)
+    tls_cert: str = Field(default="", max_length=65536)  # write-only, an uploaded certificate
+    tls_key: str = Field(default="", max_length=16384)  # and its key; empty keeps the set
+
+    def pem(self) -> tuple[str, str] | None:
+        if self.tls_cert and self.tls_key:
+            return self.tls_cert, self.tls_key
+        if self.tls_cert or self.tls_key:
+            raise HTTPException(status_code=400, detail="a certificate needs its key, and both")
+        return None
 
     def auth(self) -> tuple[str, str] | None:
         if self.registry_username and self.registry_password:
@@ -122,7 +133,10 @@ class Deploy(BaseModel):
             replicas=self.replicas,
             env=[apps.Env(e.name, e.value, e.from_secret) for e in self.env],
             secret_env=sorted(self.secret_env),
-            ports=[apps.Port(p.port, p.protocol, p.name, p.public) for p in self.ports],
+            ports=[
+                apps.Port(p.port, p.protocol, p.name, p.public, p.host.strip().lower())
+                for p in self.ports
+            ],
             volume=apps.Volume(
                 self.volume.size_gib,
                 self.volume.mount_path,
@@ -142,6 +156,7 @@ class Deploy(BaseModel):
             pull=self.pull,
             registry=self.registry.strip().lower(),
             address=self.address.strip(),
+            tls=self.tls,
         )
 
 
@@ -168,17 +183,43 @@ async def deploy(
     project: ProjectName, body: Deploy, session: ProjectManageDep, k3s: K3sDep
 ) -> dict[str, str]:
     await _address_ok(k3s, project, body)
+    user = session.user.username
     await _do(
-        k3s.stacks.deploy(project, body.spec(), body.secret_env, session.user.username, body.auth())
+        k3s.stacks.deploy(
+            project, body.spec(), body.secret_env, user, body.auth(), tls_pem=body.pem()
+        )
     )
     return {"status": "deployed"}
 
 
-async def _address_ok(k3s: K3s, project: str, body: Deploy) -> None:
-    """An asked-for address in a services pool the project may use, said at once rather
-    than on the app's page later (review)."""
+async def _address_ok(k3s: K3s, project: str, body: Deploy, new: bool = True) -> None:
+    """An asked-for address in a services pool the project may use, and host names the
+    cluster can serve that no other app has, said at once rather than on the app's page
+    later (review)."""
     address = body.address.strip()
     row = k3s.row(project)
+    hosts = [p.host.strip().lower() for p in body.ports if p.host]
+    if hosts and row is not None:  # K4b: through the cluster's web address
+        if new and not row["web"]:  # an edit with its web off waits for it (review)
+            raise HTTPException(
+                status_code=400,
+                detail="the cluster's web address is off: switch it on on the cluster's page",
+            )
+        domain = row["ca_domain"]
+        if body.tls == "cluster" and not domain:
+            raise HTTPException(status_code=400, detail="the cluster has no CA: give it a domain")
+        if body.tls == "cluster" and any(not web.under(h, domain) for h in hosts):
+            raise HTTPException(
+                status_code=400,
+                detail=f"the cluster's CA signs names under {domain} only",
+            )
+        taken = await _do(k3s.stacks.hosts(project))
+        mine = {(body.stack, n) for n in apps.ingress_names(body.name)}
+        for h in hosts:
+            if h in taken and taken[h] not in mine:
+                raise HTTPException(
+                    status_code=409, detail=f"{h} is another app's ({taken[h][0]}/{taken[h][1]})"
+                )
     if not address or row is None or not any(p.public for p in body.ports):
         return
     try:
@@ -201,9 +242,12 @@ async def edit_app(
     """The same form, applied as a rolling update. Secret values left out are kept."""
     if (body.stack, body.name) != (stack, app):
         raise HTTPException(status_code=400, detail="an app's stack and name can't change")
-    await _address_ok(k3s, project, body)
+    await _address_ok(k3s, project, body, new=False)
+    user = session.user.username
     notes = await _do(
-        k3s.stacks.update(project, body.spec(), body.secret_env, session.user.username, body.auth())
+        k3s.stacks.update(
+            project, body.spec(), body.secret_env, user, body.auth(), tls_pem=body.pem()
+        )
     )
     return {"status": "updated", "notes": notes}
 
