@@ -122,6 +122,8 @@ export interface Stack {
   managed: boolean;
   /** its claims: deleting the stack deletes them, and their LXD volumes */
   claims: string[];
+  /** those no app uses: one an app can take (one app per claim) */
+  free_claims?: string[];
 }
 
 export interface AppSummary {
@@ -172,12 +174,19 @@ export interface AppForm {
   env: EnvVar[];
   secret_env: string[];
   ports: { port: number; protocol: "TCP" | "UDP"; name: string }[];
-  volume: { size_gib: number; mount_path: string; storage_class: "ceph" | "cephfs" } | null;
+  /** claim: an existing claim in the stack, instead of a new volume (K3b) */
+  volume: { size_gib: number; mount_path: string; storage_class: "ceph" | "cephfs"; claim: string } | null;
   cpu: string;
   memory: string;
   command: string[];
   args: string[];
   check: { kind: "http" | "tcp"; port: number; path: string } | null;
+  /** config files, mounted read-only (K3b) */
+  files?: { path: string; content: string }[];
+  /** "": by the tag (latest or none: always) */
+  pull?: "" | "always" | "if-not-present";
+  /** a private registry's host; its credentials are write-only */
+  registry?: string;
 }
 
 export interface AppDetail extends AppSummary {
@@ -191,7 +200,10 @@ export interface AppDetail extends AppSummary {
 /** What the deploy form sends: secret_env holds the values, once. */
 export interface NewApp extends Omit<AppForm, "secret_env"> {
   stack: string;
+  /** names and values; an empty value keeps the one set (when editing) */
   secret_env: Record<string, string>;
+  registry_username?: string;
+  registry_password?: string;
 }
 
 const a = (project: string) => `${p(project)}/apps`;
@@ -202,6 +214,13 @@ export const fetchStacks = (project: string) => api<Stack[]>(`${p(project)}/stac
 export const fetchApps = (project: string) => api<AppSummary[]>(a(project));
 export const fetchApp = (project: string, stack: string, app: string) => api<AppDetail>(one(project, stack, app));
 export const deployApp = (project: string, body: NewApp) => send<{ status: string }>("POST", a(project), body);
+export const editApp = (project: string, stack: string, app: string, body: NewApp) =>
+  send<{ status: string; notes: string[] }>("PUT", one(project, stack, app), body);
+export const setImage = (project: string, stack: string, app: string, image: string) =>
+  send<{ status: string }>("POST", `${one(project, stack, app)}/image`, { image });
+export const fetchYaml = (project: string, stack: string, app: string) => api<Record<string, unknown>>(`${one(project, stack, app)}/yaml`);
+export const putYaml = (project: string, stack: string, app: string, obj: unknown) =>
+  send<{ status: string }>("PUT", `${one(project, stack, app)}/yaml`, obj);
 export const restartApp = (project: string, stack: string, app: string) => send<{ status: string }>("POST", `${one(project, stack, app)}/restart`);
 export const scaleApp = (project: string, stack: string, app: string, replicas: number) =>
   send<{ status: string }>("POST", `${one(project, stack, app)}/scale`, { replicas });

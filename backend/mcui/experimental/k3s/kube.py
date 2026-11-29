@@ -141,7 +141,9 @@ class Kube:
         return await self.request("GET", path, params=params or None)
 
     async def create(self, path: str, obj: dict[str, Any]) -> Any:
-        return await self.request("POST", path, body=obj)
+        """Make ``obj`` (a 409 if it's there), owned by the app's field manager, as an
+        apply would be: so a later apply can drop fields it no longer sends."""
+        return await self.request("POST", path, body=obj, params={"fieldManager": FIELD_MANAGER})
 
     async def apply(self, path: str, obj: dict[str, Any]) -> Any:
         """Server-side apply: makes or updates ``obj`` at ``path`` (its own URL), owning the
@@ -156,8 +158,45 @@ class Kube:
 
     async def patch(self, path: str, patch: dict[str, Any]) -> Any:
         return await self.request(
-            "PATCH", path, body=patch, content_type="application/merge-patch+json"
+            "PATCH",
+            path,
+            body=patch,
+            params={"fieldManager": FIELD_MANAGER},
+            content_type="application/merge-patch+json",
         )
+
+    async def adopt(self, path: str) -> bool:
+        """Drop the "Update" field ownership the app's own creates and patches recorded
+        (and K3a's, whose create named no manager: the client's user agent), so that only
+        its applies own fields and an apply can drop what it no longer sets. Without
+        this, Kubernetes keeps every field an Update ever set (D102 review). As kubectl's
+        csaupgrade does: the managedFields rewritten, guarded by the resourceVersion.
+        Returns whether anything was dropped."""
+        obj = await self.get(path)
+        meta = obj.get("metadata") or {}
+        fields = meta.get("managedFields") or []
+        keep = [f for f in fields if not _ours_update(f)]
+        if len(keep) == len(fields):
+            return False
+        await self.request(
+            "PATCH",
+            path,
+            body=[
+                {
+                    "op": "test",
+                    "path": "/metadata/resourceVersion",
+                    "value": meta.get("resourceVersion"),
+                },
+                {"op": "replace", "path": "/metadata/managedFields", "value": keep},
+            ],
+            content_type="application/json-patch+json",
+        )
+        return True
+
+    async def updated_by_us(self, path: str) -> bool:
+        """Does an "Update" entry of ours still own fields (an app from before adopt)?"""
+        fields = ((await self.get(path)).get("metadata") or {}).get("managedFields") or []
+        return any(_ours_update(f) for f in fields)
 
     async def delete(self, path: str, **params: str) -> Any:
         try:
@@ -199,6 +238,15 @@ class Kube:
                     yield chunk
         except httpx.HTTPError as e:  # the API restarted (an upgrade), a node went
             raise KubeError(f"the cluster's API: {type(e).__name__}: {e}") from e
+
+
+def _ours_update(entry: dict[str, Any]) -> bool:
+    manager = str(entry.get("manager", ""))
+    return (
+        entry.get("operation") == "Update"
+        and not entry.get("subresource")
+        and (manager == FIELD_MANAGER or manager.startswith("python-httpx"))
+    )
 
 
 async def _capped(r: httpx.Response, limit: int, *, keep_tail: bool = False) -> bytes:

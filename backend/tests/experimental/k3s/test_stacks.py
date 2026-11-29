@@ -40,6 +40,8 @@ class FakeK8s:
         }
         self.calls: list[tuple[str, str]] = []
         self.down = False
+        self.fail_apply = False
+        self.json_patches: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.down:
@@ -65,7 +67,23 @@ class FakeK8s:
         if method == "PATCH":
             ctype = request.headers["content-type"]
             if ctype == "application/apply-patch+yaml":
+                if self.fail_apply:
+                    return httpx.Response(422, json={"message": "Deployment is invalid"})
+                kept = {
+                    k: v
+                    for k, v in (self.objects.get(path, {}).get("metadata") or {}).items()
+                    if k in ("managedFields", "resourceVersion")
+                }
+                body.setdefault("metadata", {}).update(kept)  # the server keeps these
                 self.objects[path] = body
+            elif ctype == "application/json-patch+json":  # adopt's managedFields rewrite
+                obj = self.objects[path]
+                for op in body:
+                    if op["op"] == "test":
+                        assert obj["metadata"].get("resourceVersion") == op["value"]
+                    else:
+                        obj["metadata"]["managedFields"] = op["value"]
+                self.json_patches.append(path)
             else:  # merge patch
                 if path not in self.objects:
                     return httpx.Response(404, json={"message": "not found"})
@@ -404,3 +422,293 @@ async def test_a_new_kubeconfig_closes_the_old_client(stacks):
     assert first.http.is_closed
     await s.forget("lab")
     await s.forget("lab")  # twice: fine
+
+
+# --- K3b: edit, image, YAML -------------------------------------------------------------
+
+
+async def test_editing_an_app(k8s, stacks):
+    from dataclasses import replace
+
+    from mcui.experimental.k3s.apps import File
+
+    spec = replace(web(), secret_env=["API_KEY", "OLD"], files=[File("/etc/a.conf", "a=1")])
+    await stacks.deploy("lab", spec, {"API_KEY": "k1", "OLD": "o"}, "admin")
+    base = "/api/v1/namespaces/shop"
+    dep = "/apis/apps/v1/namespaces/shop/deployments/web"
+    k8s.objects[f"{base}/secrets/web-env"]["data"] = {"API_KEY": "azE=", "OLD": "bw=="}
+    assert k8s.objects[f"{base}/configmaps/web-files"]["data"] == {"file-0": "a=1"}
+    assert ("POST", "/apis/apps/v1/namespaces/shop/deployments") in k8s.calls
+    # edit: a new image, OLD dropped, API_KEY kept (no value sent), no files, a volume
+    edited = replace(
+        spec,
+        image="ghcr.io/example/web:1.5",
+        secret_env=["API_KEY"],
+        files=[],
+        volume=Volume(2, "/up"),
+    )
+    assert await stacks.update("lab", edited, {}, "admin") == []
+    c = k8s.objects[dep]["spec"]["template"]["spec"]["containers"][0]
+    assert c["image"] == "ghcr.io/example/web:1.5"
+    assert k8s.objects[f"{base}/secrets/web-env"]["data"] == {"API_KEY": "azE="}
+    assert f"{base}/configmaps/web-files" not in k8s.objects
+    assert k8s.objects[f"{base}/persistentvolumeclaims/web-data"]["spec"]["resources"][
+        "requests"
+    ] == {"storage": "2Gi"}
+    # the volume: grows, never shrinks or changes storage; taken out, it's kept
+    await stacks.update("lab", replace(edited, volume=Volume(4, "/up")), {}, "admin")
+    with pytest.raises(Problem, match="grow, not shrink"):
+        await stacks.update("lab", replace(edited, volume=Volume(1, "/up")), {}, "admin")
+    with pytest.raises(Problem, match="can't change"):
+        await stacks.update("lab", replace(edited, volume=Volume(4, "/up", "cephfs")), {}, "admin")
+    notes = await stacks.update("lab", replace(edited, volume=None), {}, "admin")
+    assert notes == ["its volume web-data is kept: delete it with the app"]
+    assert f"{base}/persistentvolumeclaims/web-data" in k8s.objects
+    # no secret values any more: its Secret goes
+    await stacks.update("lab", replace(edited, volume=None, secret_env=[]), {}, "admin")
+    assert f"{base}/secrets/web-env" not in k8s.objects
+    with pytest.raises(Problem, match="wasn't deployed by microcloud-ui|not found"):
+        await stacks.update("lab", replace(edited, name="nope"), {}, "admin")
+    actions = [a[0][1] for a in stacks.audits]
+    assert actions.count("k3s.app.edit") == 4
+
+
+async def test_registries_and_existing_claims(k8s, stacks):
+    from dataclasses import replace
+
+    base = "/api/v1/namespaces/shop"
+    private = replace(web(), secret_env=[], registry="ghcr.io")
+    with pytest.raises(Problem, match="needs a username and password"):
+        await stacks.deploy("lab", private, {}, "admin")
+    await stacks.deploy("lab", private, {}, "admin", ("me", "tok"))
+    pull = k8s.objects[f"{base}/secrets/web-pull"]
+    assert pull["type"] == "kubernetes.io/dockerconfigjson"
+    await stacks.update("lab", private, {}, "admin")  # credentials kept: none needed
+    await stacks.update("lab", replace(private, registry=""), {}, "admin")
+    assert f"{base}/secrets/web-pull" not in k8s.objects
+    # an existing claim: it must be there; it's never deleted with the app
+    shared = AppSpec("shop", "files", "nginx", volume=Volume(1, "/srv", claim="db-data"))
+    with pytest.raises(Problem, match="no claim db-data in stack shop"):
+        await stacks.deploy("lab", shared, {}, "admin")
+    await stacks.deploy("lab", db(), {}, "admin")
+    await stacks.delete("lab", "shop", "db", True, "admin")
+    await stacks.deploy("lab", shared, {}, "admin")
+    await stacks.delete("lab", "shop", "files", False, "admin")
+    assert f"{base}/persistentvolumeclaims/db-data" in k8s.objects  # not files' own
+
+
+async def test_image_and_yaml(k8s, stacks):
+    await stacks.deploy("lab", web(), {"API_KEY": "k"}, "admin")
+    dep = "/apis/apps/v1/namespaces/shop/deployments/web"
+    await stacks.set_image("lab", "shop", "web", " ghcr.io/example/web:2.0 ", "admin")
+    obj = k8s.objects[dep]
+    assert obj["spec"]["template"]["spec"]["containers"][0]["image"] == "ghcr.io/example/web:2.0"
+    assert apps.form_of(obj)["image"] == "ghcr.io/example/web:2.0"  # the form follows
+    with pytest.raises(Problem, match="image reference"):
+        await stacks.set_image("lab", "shop", "web", "bad image", "admin")
+    # YAML: without the cluster's bookkeeping
+    k8s.objects[dep]["status"] = {"readyReplicas": 1}
+    k8s.objects[dep]["metadata"]["managedFields"] = [{"manager": "x"}]
+    k8s.objects[dep]["metadata"]["resourceVersion"] = "42"
+    y = await stacks.yaml("lab", "shop", "web")
+    assert "status" not in y and "managedFields" not in y["metadata"]
+    assert y["metadata"]["resourceVersion"] == "42"  # an apply of a stale copy is refused
+    y["spec"]["replicas"] = 3
+    await stacks.set_yaml("lab", "shop", "web", y, "admin")
+    assert k8s.objects[dep]["spec"]["replicas"] == 3
+    for bad in (
+        {**y, "kind": "Pod"},
+        {**y, "metadata": {**y["metadata"], "name": "other"}},
+        {**y, "metadata": {**y["metadata"], "namespace": "default"}},
+        {"kind": "Deployment"},
+    ):
+        with pytest.raises(Problem, match="this is for Deployment web in shop"):
+            await stacks.set_yaml("lab", "shop", "web", bad, "admin")
+    with pytest.raises(Problem, match="not found"):
+        await stacks.set_yaml(
+            "lab", "shop", "nope", {**y, "metadata": {**y["metadata"], "name": "nope"}}, "admin"
+        )
+    with pytest.raises(Problem, match="the cluster's own"):
+        await stacks.yaml("lab", "kube-system", "coredns")
+    actions = [a[0][1] for a in stacks.audits]
+    assert "k3s.app.image" in actions and "k3s.app.yaml" in actions
+
+
+async def test_k3b_routes(svc, k8s):  # noqa: F811
+    app = create_app(services=svc, static_dir=None)
+    ops = FakeOps()
+    k = svc.experimental["k3s"]
+    k.ops = lambda: ops
+    k.poll = 0
+    await k.create("web", spec(1), "admin")
+    await finish(k)
+    k._set("web", kubeconfig=KUBECONFIG)
+    base = "/api/experimental/k3s/projects/web"
+    body = {"stack": "shop", "name": "web", "image": "nginx:1.27", "ports": [{"port": 80}]}
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
+        assert (await c.post(f"{base}/apps", json=body, headers=h)).status_code == 200
+        r = await c.put(f"{base}/apps/shop/web", json={**body, "image": "nginx:1.28"}, headers=h)
+        assert r.json() == {"status": "updated", "notes": []}
+        r = await c.put(f"{base}/apps/shop/other", json=body, headers=h)
+        assert r.status_code == 400 and "can't change" in r.text
+        r = await c.post(f"{base}/apps/shop/web/image", json={"image": "nginx:1.29"}, headers=h)
+        assert r.json() == {"status": "updating"}
+        y = (await c.get(f"{base}/apps/shop/web/yaml")).json()
+        assert y["kind"] == "Deployment"
+        r = await c.put(f"{base}/apps/shop/web/yaml", json=y, headers=h)
+        assert r.json() == {"status": "applied"}
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "viewer", "viewerpw")}
+        assert (await c.get(f"{base}/apps/shop/web/yaml")).status_code == 403  # manage
+        assert (await c.put(f"{base}/apps/shop/web/yaml", json=y, headers=h)).status_code == 403
+        assert (await c.put(f"{base}/apps/shop/web", json=body, headers=h)).status_code == 403
+        r = await c.post(f"{base}/apps/shop/web/image", json={"image": "x"}, headers=h)
+        assert r.status_code == 403
+
+
+async def test_a_secret_value_is_needed_once(k8s, stacks):
+    from dataclasses import replace
+
+    with pytest.raises(Problem, match="API_KEY: a secret value is needed") as e:
+        await stacks.deploy("lab", web(), {"API_KEY": ""}, "admin")
+    assert e.value.status == 400
+    await stacks.deploy("lab", web(), {"API_KEY": "k"}, "admin")
+    k8s.objects["/api/v1/namespaces/shop/secrets/web-env"]["data"] = {"API_KEY": "aw=="}
+    await stacks.update("lab", web(), {"API_KEY": ""}, "admin")  # empty: kept
+    sec = k8s.objects["/api/v1/namespaces/shop/secrets/web-env"]
+    assert sec["data"] == {"API_KEY": "aw=="}  # the value wasn't sent again
+    with pytest.raises(Problem, match="NEW: a secret value is needed"):
+        await stacks.update("lab", replace(web(), secret_env=["API_KEY", "NEW"]), {}, "admin")
+
+
+async def test_k3b_review_cases(k8s, stacks):
+    """From the K3b review (D102)."""
+    from dataclasses import replace
+
+    base = "/api/v1/namespaces/shop"
+    # a refused deploy leaves nothing: its checks come before any write, and the idle
+    # Deployment it made first goes again
+    bad = replace(db(), registry="ghcr.io")  # no credentials
+    with pytest.raises(Problem, match="needs a username and password"):
+        await stacks.deploy("lab", bad, {}, "admin")
+    left = [p for p in k8s.objects if p.startswith(base + "/") or "/namespaces/shop/" in p]
+    assert left == []
+    # the Deployment is made first, with no pods, then what it needs, then its replicas
+    k8s.calls.clear()
+    await stacks.deploy("lab", db(), {}, "admin")
+    writes = [(m, p) for m, p in k8s.calls if m != "GET"]
+    assert writes[0] == ("POST", "/apis/apps/v1/namespaces/shop/deployments")
+    assert ("PATCH", "/api/v1/namespaces/shop/persistentvolumeclaims/db-data") in writes[1:]
+    dep = "/apis/apps/v1/namespaces/shop/deployments/db"
+    assert k8s.objects[dep]["spec"]["replicas"] == 1
+    # another host for the registry: new credentials needed
+    await stacks.deploy(
+        "lab", replace(web(), registry="ghcr.io", ports=[]), {"API_KEY": "k"}, "admin", ("u", "p")
+    )
+    k8s.objects[f"{base}/secrets/web-env"]["data"] = {"API_KEY": "aw=="}
+    with pytest.raises(Problem, match="quay.io needs a username"):
+        await stacks.update("lab", replace(web(), registry="quay.io", ports=[]), {}, "admin")
+    # existing claims: one app each; the claim's own class decides
+    with pytest.raises(Problem, match="db uses claim db-data"):
+        await stacks.deploy(
+            "lab",
+            AppSpec("shop", "x", "nginx", volume=Volume(1, "/d", claim="db-data")),
+            {},
+            "admin",
+        )
+    k8s.objects[f"{base}/persistentvolumeclaims/shared"] = {
+        "metadata": {"name": "shared", "namespace": "shop"},
+        "spec": {"storageClassName": "cephfs"},
+    }
+    two = AppSpec(
+        "shop", "files", "nginx", replicas=2, volume=Volume(1, "/d", "ceph", claim="shared")
+    )
+    await stacks.deploy("lab", two, {}, "admin")  # cephfs: several replicas fine
+    d = k8s.objects["/apis/apps/v1/namespaces/shop/deployments/files"]
+    assert d["spec"]["strategy"] == {"type": "RollingUpdate"}
+    k8s.objects[f"{base}/persistentvolumeclaims/rbd"] = {
+        "metadata": {"name": "rbd", "namespace": "shop"},
+        "spec": {"storageClassName": "ceph"},
+    }
+    with pytest.raises(Problem, match="claim rbd takes one writer"):
+        await stacks.deploy(
+            "lab",
+            replace(two, name="other", volume=Volume(1, "/d", "cephfs", claim="rbd")),
+            {},
+            "admin",
+        )
+    [shop] = [s for s in await stacks.stacks("lab") if s["name"] == "shop"]
+    assert shop["claims"] == ["db-data", "rbd", "shared"] and shop["free_claims"] == ["rbd"]
+
+
+async def test_k3b_review_cases_two(k8s, stacks):
+    """Ownership, restarts, scale kept, cleanup after the apply (K3b review, D102)."""
+    from dataclasses import replace
+
+    from mcui.experimental.k3s.apps import File
+
+    spec = replace(web(), files=[File("/etc/a.conf", "a=1")])
+    await stacks.deploy("lab", spec, {"API_KEY": "k"}, "admin")
+    dep = "/apis/apps/v1/namespaces/shop/deployments/web"
+    base = "/api/v1/namespaces/shop"
+    k8s.objects[f"{base}/secrets/web-env"]["data"] = {"API_KEY": "aw=="}
+    tmpl = lambda: k8s.objects[dep]["spec"]["template"]["metadata"].get("annotations", {})  # noqa: E731
+    first = tmpl()["microcloud-ui/files"]
+    # scale goes through the form: a new image keeps the count
+    await stacks.scale("lab", "shop", "web", 3, "admin")
+    await stacks.set_image("lab", "shop", "web", "nginx:2", "admin")
+    assert k8s.objects[dep]["spec"]["replicas"] == 3
+    # a file's content changed: the pods restart (its hash on the template)
+    edited = replace(spec, image="nginx:2", replicas=3, files=[File("/etc/a.conf", "a=2")])
+    await stacks.update("lab", edited, {}, "admin")
+    assert (
+        tmpl()["microcloud-ui/files"] != first and "kubectl.kubernetes.io/restartedAt" not in tmpl()
+    )
+    # a new secret value: a restart stamp, kept by later applies (no extra rollouts)
+    await stacks.update("lab", edited, {"API_KEY": "new"}, "admin")
+    stamp = tmpl()["kubectl.kubernetes.io/restartedAt"]
+    await stacks.scale("lab", "shop", "web", 2, "admin")
+    assert tmpl()["kubectl.kubernetes.io/restartedAt"] == stamp
+    # an app from before: the old Update entries of ours go (python-httpx: K3a's)
+    k8s.objects[dep]["metadata"]["managedFields"] = [
+        {"manager": "python-httpx/0.28", "operation": "Update"},
+        {"manager": "microcloud-ui", "operation": "Apply"},
+        {"manager": "k3s", "operation": "Update", "subresource": "status"},
+    ]
+    k8s.objects[dep]["metadata"]["resourceVersion"] = "7"
+    await stacks.update("lab", edited, {}, "admin")
+    assert [f["manager"] for f in k8s.objects[dep]["metadata"]["managedFields"]] == [
+        "microcloud-ui",
+        "k3s",
+    ]
+    assert dep in k8s.json_patches
+    # a refused apply: what it no longer needs is still there
+    k8s.fail_apply = True
+    with pytest.raises(Problem, match="invalid"):
+        await stacks.update("lab", replace(edited, files=[], secret_env=[]), {}, "admin")
+    assert (
+        f"{base}/configmaps/web-files" in k8s.objects and f"{base}/secrets/web-env" in k8s.objects
+    )
+    k8s.fail_apply = False
+    # a volume of its own, then an existing claim: deleting the app takes its own too
+    await stacks.update("lab", replace(edited, replicas=1, volume=Volume(1, "/v")), {}, "admin")
+    k8s.objects[f"{base}/persistentvolumeclaims/web-data"]["metadata"]["labels"] = {
+        "app.kubernetes.io/name": "web"
+    }
+    k8s.objects[f"{base}/persistentvolumeclaims/spare"] = {
+        "metadata": {"name": "spare"},
+        "spec": {"storageClassName": "cephfs"},
+    }
+    notes = await stacks.update(
+        "lab", replace(edited, volume=Volume(1, "/v", claim="spare")), {}, "admin"
+    )
+    assert notes == ["its volume web-data is kept: delete it with the app"]
+    await stacks.delete("lab", "shop", "web", False, "admin")
+    assert f"{base}/persistentvolumeclaims/web-data" not in k8s.objects
+    assert f"{base}/persistentvolumeclaims/spare" in k8s.objects  # not its own
+    # a file mounted where the volume is: refused before anything
+    with pytest.raises(Problem, match="twice"):
+        await stacks.deploy(
+            "lab", replace(spec, volume=Volume(1, "/etc/a.conf")), {"API_KEY": "k"}, "admin"
+        )

@@ -134,3 +134,74 @@ def test_form_of_others():
     assert apps.form_of({"metadata": {"name": "x"}}) is None  # kubectl's or Helm's
     bad = {"metadata": {"annotations": {apps.SPEC_ANNOTATION: "{not json"}}}
     assert apps.form_of(bad) is None
+
+
+# --- K3b: files, existing claims, pulling, registries, the form back --------------------
+
+
+def test_config_files_claims_pull_and_registries():
+    from mcui.experimental.k3s.apps import File
+
+    spec = web(
+        files=[File("/etc/app/app.toml", "port = 8080\n"), File("/etc/app/extra.conf", "x")],
+        volume=Volume(5, "/data", "ceph", claim="old-data"),
+        registry="ghcr.io",
+        replicas=1,
+    )
+    apps.check(spec, {})
+    d = apps.deployment(spec)
+    pod = d["spec"]["template"]["spec"]
+    c = pod["containers"][0]
+    assert c["volumeMounts"][1:] == [
+        {"name": "files", "mountPath": "/etc/app/app.toml", "subPath": "file-0", "readOnly": True},
+        {
+            "name": "files",
+            "mountPath": "/etc/app/extra.conf",
+            "subPath": "file-1",
+            "readOnly": True,
+        },
+    ]
+    assert {"name": "files", "configMap": {"name": "web-files"}} in pod["volumes"]
+    # an existing claim: mounted, not made
+    assert {"name": "data", "persistentVolumeClaim": {"claimName": "old-data"}} in pod["volumes"]
+    assert apps.claim(spec) is None
+    assert apps.config_files(spec)["data"] == {"file-0": "port = 8080\n", "file-1": "x"}
+    assert apps.config_files(web()) is None
+    assert pod["imagePullSecrets"] == [{"name": "web-pull"}]
+    sec = apps.pull_secret(spec, "me", "tok")
+    cfg = json.loads(sec["stringData"][".dockerconfigjson"])
+    assert sec["type"] == "kubernetes.io/dockerconfigjson"
+    assert cfg["auths"]["ghcr.io"]["auth"] == "bWU6dG9r"  # me:tok
+    # pulling: a moving tag always, a fixed one if not present, a digest never again
+    for image, policy in [
+        ("nginx", "Always"),
+        ("nginx:latest", "Always"),
+        ("nginx:1.27", "IfNotPresent"),
+        ("registry.example:5000/app", "Always"),
+        ("app@sha256:" + "a" * 64, "IfNotPresent"),
+    ]:
+        assert apps.pull_policy(AppSpec("s", "a", image)) == policy, image
+    assert apps.pull_policy(AppSpec("s", "a", "nginx:1.27", pull="always")) == "Always"
+    # the form kept on the app comes back as the same spec
+    assert apps.spec_of("shop", apps.form_of(d)) == spec
+    old = {"name": "web", "image": "nginx"}  # a K3a form: new keys take defaults
+    assert apps.spec_of("shop", old) == AppSpec("shop", "web", "nginx")
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        ({"files": [apps.File("etc/x", "")]}, "file path"),
+        ({"files": [apps.File("/etc/", "")]}, "file path"),
+        ({"files": [apps.File("/a/../b", "")]}, "file path"),
+        ({"files": [apps.File("/a", ""), apps.File("/a", "")]}, "twice"),
+        ({"files": [apps.File(f"/f{i}", "") for i in range(21)]}, "at most 20"),
+        ({"files": [apps.File("/big", "x" * (513 * 1024))]}, "KiB together"),
+        ({"pull": "sometimes"}, "pull"),
+        ({"registry": "https://ghcr.io"}, "registry host"),
+        ({"volume": Volume(5, "/d", claim="Bad Claim")}, "claim name"),
+    ],
+)
+def test_k3b_refused(change, says):
+    with pytest.raises(ValueError, match=says):
+        apps.check(web(**change), {})

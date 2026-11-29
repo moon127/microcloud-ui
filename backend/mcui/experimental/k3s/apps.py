@@ -10,6 +10,8 @@ left out) in an annotation, so Edit can reopen it.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -50,6 +52,15 @@ class Volume:
     size_gib: int
     mount_path: str
     storage_class: str = "ceph"
+    claim: str = ""  # an existing claim in the stack, instead of a new one (K3b)
+
+
+@dataclass
+class File:
+    """A config file, from the app's ConfigMap, mounted at ``path`` (K3b)."""
+
+    path: str
+    content: str
 
 
 @dataclass
@@ -76,6 +87,17 @@ class AppSpec:
     command: list[str] = field(default_factory=list)
     args: list[str] = field(default_factory=list)
     check: Check | None = None
+    files: list[File] = field(default_factory=list)
+    pull: str = ""  # "always" | "if-not-present"; "": by the tag (latest or none: always)
+    registry: str = ""  # a private registry's host, its credentials held apart (K3b)
+
+
+PULLS = ("", "always", "if-not-present")
+REGISTRY = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$")
+MAX_FILES = 20
+# the form (files included) is kept in an annotation: all of an object's are at most
+# 256 KiB, and JSON escaping grows text (D102 review)
+MAX_FILES_BYTES = 96 * 1024
 
 
 def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
@@ -118,13 +140,31 @@ def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
             raise ValueError("a volume is 1 to 4096 GiB")
         if not v.mount_path.startswith("/") or ".." in v.mount_path or "\n" in v.mount_path:
             raise ValueError(f"{v.mount_path!r} isn't a mount path")
-        if v.storage_class == "ceph" and spec.replicas > 1:
+        if v.claim:
+            name(v.claim, "claim name", label=False)
+        # an existing claim's class is the claim's own: checked once it's read (stacks)
+        if v.storage_class == "ceph" and spec.replicas > 1 and not v.claim:
             # one writer at a time (RBD): several replicas would wait for it forever
             raise ValueError("a ceph volume takes one replica; use cephfs to share one")
     if spec.cpu and not CPU.match(spec.cpu):
         raise ValueError(f"{spec.cpu!r} isn't a CPU amount (e.g. 500m or 1)")
     if spec.memory and not MEMORY.match(spec.memory):
         raise ValueError(f"{spec.memory!r} isn't a memory amount (e.g. 256Mi or 1G)")
+    if len(spec.files) > MAX_FILES:
+        raise ValueError(f"at most {MAX_FILES} config files")
+    if sum(len(f.content.encode()) for f in spec.files) > MAX_FILES_BYTES:
+        raise ValueError(f"config files are at most {MAX_FILES_BYTES // 1024} KiB together")
+    paths = {spec.volume.mount_path} if spec.volume else set()
+    for f in spec.files:
+        if not f.path.startswith("/") or f.path.endswith("/") or ".." in f.path or "\n" in f.path:
+            raise ValueError(f"{f.path!r} isn't a file path")
+        if f.path in paths:
+            raise ValueError(f"{f.path} twice")
+        paths.add(f.path)
+    if spec.pull not in PULLS:
+        raise ValueError("pull: always or if-not-present")
+    if spec.registry and not REGISTRY.match(spec.registry):
+        raise ValueError(f"{spec.registry!r} isn't a registry host")
     if c := spec.check:
         if c.kind not in ("http", "tcp") or not 1 <= c.port <= 65535:
             raise ValueError("a health check is http or tcp, on a port")
@@ -157,8 +197,30 @@ def secret_name(spec: AppSpec) -> str:
     return f"{spec.name}-env"
 
 
+def files_name(spec: AppSpec) -> str:
+    return f"{spec.name}-files"
+
+
+def pull_secret_name(spec: AppSpec) -> str:
+    return f"{spec.name}-pull"
+
+
 def claim_name(spec: AppSpec) -> str:
+    """The claim it mounts: an existing one named in the form, or its own."""
+    if spec.volume and spec.volume.claim:
+        return spec.volume.claim
     return f"{spec.name}-data"
+
+
+def pull_policy(spec: AppSpec) -> str:
+    """Always for a moving tag (latest, or none), so a restart pulls it again."""
+    if spec.pull:
+        return "Always" if spec.pull == "always" else "IfNotPresent"
+    tail = spec.image.rsplit("/", 1)[-1]
+    if "@" in tail:
+        return "IfNotPresent"  # a digest never moves
+    tag = tail.split(":", 1)[1] if ":" in tail else ""
+    return "Always" if tag in ("", "latest") else "IfNotPresent"
 
 
 def _env(spec: AppSpec) -> list[dict[str, Any]]:
@@ -184,10 +246,18 @@ def _probe(c: Check) -> dict[str, Any]:
     return {**how, "periodSeconds": 10, "failureThreshold": 3}
 
 
-def deployment(spec: AppSpec) -> dict[str, Any]:
+RESTARTED = "kubectl.kubernetes.io/restartedAt"  # as kubectl's rollout restart
+FILES_HASH = "microcloud-ui/files"
+
+
+def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
+    """``restarted``: the pod template's restart stamp, carried over (else an apply would
+    drop it and roll the pods), or new when only secret values changed: pods read them,
+    and config files (whose hash is on the template too), only when they start."""
     container: dict[str, Any] = {
         "name": spec.name,
         "image": spec.image,
+        "imagePullPolicy": pull_policy(spec),
         "env": _env(spec),
         "ports": [
             {
@@ -213,11 +283,22 @@ def deployment(spec: AppSpec) -> dict[str, Any]:
         container["readinessProbe"] = _probe(spec.check)
         container["livenessProbe"] = {**_probe(spec.check), "initialDelaySeconds": 30}
     pod: dict[str, Any] = {"containers": [container]}
+    mounts: list[dict[str, Any]] = []
+    volumes: list[dict[str, Any]] = []
     if spec.volume:
-        container["volumeMounts"] = [{"name": "data", "mountPath": spec.volume.mount_path}]
-        pod["volumes"] = [
-            {"name": "data", "persistentVolumeClaim": {"claimName": claim_name(spec)}}
+        mounts.append({"name": "data", "mountPath": spec.volume.mount_path})
+        volumes.append({"name": "data", "persistentVolumeClaim": {"claimName": claim_name(spec)}})
+    if spec.files:
+        volumes.append({"name": "files", "configMap": {"name": files_name(spec)}})
+        mounts += [
+            {"name": "files", "mountPath": f.path, "subPath": f"file-{i}", "readOnly": True}
+            for i, f in enumerate(spec.files)
         ]
+    if mounts:
+        container["volumeMounts"] = mounts
+        pod["volumes"] = volumes
+    if spec.registry:
+        pod["imagePullSecrets"] = [{"name": pull_secret_name(spec)}]
     form = {k: v for k, v in asdict(spec).items() if k != "stack"}
     return {
         "apiVersion": "apps/v1",
@@ -235,9 +316,28 @@ def deployment(spec: AppSpec) -> dict[str, Any]:
             "strategy": {"type": "Recreate"}
             if spec.volume and spec.volume.storage_class == "ceph"
             else {"type": "RollingUpdate"},
-            "template": {"metadata": {"labels": labels(spec)}, "spec": pod},
+            "template": {"metadata": _template_meta(spec, restarted), "spec": pod},
         },
     }
+
+
+def _template_meta(spec: AppSpec, restarted: str) -> dict[str, Any]:
+    meta: dict[str, Any] = {"labels": labels(spec)}
+    ann = {}
+    if spec.files:
+        text = json.dumps([[f.path, f.content] for f in spec.files])
+        ann[FILES_HASH] = hashlib.sha256(text.encode()).hexdigest()[:16]
+    if restarted:
+        ann[RESTARTED] = restarted
+    if ann:
+        meta["annotations"] = ann
+    return meta
+
+
+def restarted_of(deploy: dict[str, Any]) -> str:
+    """The pod template's restart stamp, if any."""
+    tmpl = ((deploy.get("spec") or {}).get("template") or {}).get("metadata") or {}
+    return str((tmpl.get("annotations") or {}).get(RESTARTED, ""))
 
 
 def service(spec: AppSpec) -> dict[str, Any] | None:
@@ -265,7 +365,8 @@ def service(spec: AppSpec) -> dict[str, Any] | None:
 
 
 def claim(spec: AppSpec) -> dict[str, Any] | None:
-    if not spec.volume:
+    """Its own claim; None without a volume, or with an existing claim."""
+    if not spec.volume or spec.volume.claim:
         return None
     v = spec.volume
     return {
@@ -293,6 +394,34 @@ def secret(spec: AppSpec, values: dict[str, str]) -> dict[str, Any]:
     }
 
 
+def config_files(spec: AppSpec) -> dict[str, Any] | None:
+    if not spec.files:
+        return None
+    return {
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "metadata": {"name": files_name(spec), "namespace": spec.stack, "labels": labels(spec)},
+        "data": {f"file-{i}": f.content for i, f in enumerate(spec.files)},
+    }
+
+
+def pull_secret(spec: AppSpec, username: str, password: str) -> dict[str, Any]:
+    """The registry's credentials, as kubelet takes them (dockerconfigjson)."""
+    auth = base64.b64encode(f"{username}:{password}".encode()).decode()
+    cfg = {"auths": {spec.registry: {"username": username, "password": password, "auth": auth}}}
+    return {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {
+            "name": pull_secret_name(spec),
+            "namespace": spec.stack,
+            "labels": labels(spec),
+        },
+        "type": "kubernetes.io/dockerconfigjson",
+        "stringData": {".dockerconfigjson": json.dumps(cfg)},
+    }
+
+
 def stack_secret(stack: str, values: dict[str, str]) -> dict[str, Any]:
     for k in values:
         if not SECRET_KEY.match(k):
@@ -317,3 +446,28 @@ def form_of(deploy: dict[str, Any]) -> dict[str, Any] | None:
     except ValueError:
         return None
     return form if isinstance(form, dict) else None
+
+
+def spec_of(stack: str, form: dict[str, Any]) -> AppSpec:
+    """The form kept on an app (``form_of``) as a spec again; keys a later version added
+    take their defaults."""
+    vol = form.get("volume")
+    chk = form.get("check")
+    return AppSpec(
+        stack=stack,
+        name=str(form["name"]),
+        image=str(form["image"]),
+        replicas=int(form.get("replicas", 1)),
+        env=[Env(**e) for e in form.get("env") or []],
+        secret_env=list(form.get("secret_env") or []),
+        ports=[Port(**p) for p in form.get("ports") or []],
+        volume=Volume(**vol) if vol else None,
+        cpu=str(form.get("cpu", "")),
+        memory=str(form.get("memory", "")),
+        command=list(form.get("command") or []),
+        args=list(form.get("args") or []),
+        check=Check(**chk) if chk else None,
+        files=[File(**f) for f in form.get("files") or []],
+        pull=str(form.get("pull", "")),
+        registry=str(form.get("registry", "")),
+    )

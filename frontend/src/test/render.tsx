@@ -11,14 +11,14 @@ export function session(over: Partial<Session> = {}): Session {
 }
 
 /** Render ``ui`` at ``url`` inside a router (matching ``path``) and a session. */
-export function renderAt(ui: ReactNode, { url = "/", path = "*", s = session() } = {}) {
+export function renderAt(ui: ReactNode, { url = "/", path = "*", s = session(), state = undefined as unknown } = {}) {
   return {
     session: s,
     ...render(
       <SessionContext.Provider value={s}>
         <ProjectProvider>
           <ActionsProvider>
-            <MemoryRouter initialEntries={[url]}>
+            <MemoryRouter initialEntries={[state === undefined ? url : { pathname: url, state }]}>
               <Routes>
                 <Route path={path} element={ui} />
               </Routes>

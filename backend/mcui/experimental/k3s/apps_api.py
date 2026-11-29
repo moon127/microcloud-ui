@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from mcui.api.deps import ProjectManageDep, ProjectReadDep, ServicesDep
+from mcui.api.deps import AdminDep, ProjectManageDep, ProjectReadDep, ServicesDep
 from mcui.api.instances import ProjectName
 from mcui.experimental.k3s import apps
 from mcui.experimental.k3s.kube import KubeError
@@ -68,6 +68,12 @@ class VolumeIn(BaseModel):
     size_gib: int = Field(ge=1, le=4096)
     mount_path: str = Field(max_length=1024)
     storage_class: Literal["ceph", "cephfs"] = "ceph"
+    claim: str = Field(default="", max_length=253)  # an existing claim in the stack
+
+
+class FileIn(BaseModel):
+    path: str = Field(max_length=1024)
+    content: str = Field(max_length=apps.MAX_FILES_BYTES)
 
 
 class CheckIn(BaseModel):
@@ -90,6 +96,20 @@ class Deploy(BaseModel):
     command: list[str] = Field(default_factory=list, max_length=50)
     args: list[str] = Field(default_factory=list, max_length=100)
     check: CheckIn | None = None
+    files: list[FileIn] = Field(default_factory=list, max_length=apps.MAX_FILES)
+    pull: Literal["", "always", "if-not-present"] = ""
+    registry: str = Field(default="", max_length=260)
+    registry_username: str = Field(default="", max_length=256)  # write-only, with the
+    registry_password: str = Field(default="", max_length=4096)  # registry's password
+
+    def auth(self) -> tuple[str, str] | None:
+        if self.registry_username and self.registry_password:
+            return self.registry_username, self.registry_password
+        if self.registry_username or self.registry_password:
+            raise HTTPException(
+                status_code=400, detail="a registry needs both a username and a password"
+            )
+        return None
 
     def spec(self) -> apps.AppSpec:
         return apps.AppSpec(
@@ -101,7 +121,10 @@ class Deploy(BaseModel):
             secret_env=sorted(self.secret_env),
             ports=[apps.Port(p.port, p.protocol, p.name) for p in self.ports],
             volume=apps.Volume(
-                self.volume.size_gib, self.volume.mount_path, self.volume.storage_class
+                self.volume.size_gib,
+                self.volume.mount_path,
+                self.volume.storage_class,
+                self.volume.claim.strip(),
             )
             if self.volume
             else None,
@@ -112,6 +135,9 @@ class Deploy(BaseModel):
             check=apps.Check(self.check.kind, self.check.port, self.check.path)
             if self.check
             else None,
+            files=[apps.File(f.path, f.content) for f in self.files],
+            pull=self.pull,
+            registry=self.registry.strip().lower(),
         )
 
 
@@ -137,8 +163,69 @@ async def list_apps(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> lis
 async def deploy(
     project: ProjectName, body: Deploy, session: ProjectManageDep, k3s: K3sDep
 ) -> dict[str, str]:
-    await _do(k3s.stacks.deploy(project, body.spec(), body.secret_env, session.user.username))
+    await _do(
+        k3s.stacks.deploy(project, body.spec(), body.secret_env, session.user.username, body.auth())
+    )
     return {"status": "deployed"}
+
+
+@router.put("/apps/{stack}/{app}")
+async def edit_app(
+    project: ProjectName,
+    stack: Stack,
+    app: App,
+    body: Deploy,
+    session: ProjectManageDep,
+    k3s: K3sDep,
+) -> dict[str, Any]:
+    """The same form, applied as a rolling update. Secret values left out are kept."""
+    if (body.stack, body.name) != (stack, app):
+        raise HTTPException(status_code=400, detail="an app's stack and name can't change")
+    notes = await _do(
+        k3s.stacks.update(project, body.spec(), body.secret_env, session.user.username, body.auth())
+    )
+    return {"status": "updated", "notes": notes}
+
+
+class Image(BaseModel):
+    image: str = Field(min_length=1, max_length=255)
+
+
+@router.post("/apps/{stack}/{app}/image")
+async def set_image(
+    project: ProjectName,
+    stack: Stack,
+    app: App,
+    body: Image,
+    session: ProjectManageDep,
+    k3s: K3sDep,
+) -> dict[str, str]:
+    await _do(k3s.stacks.set_image(project, stack, app, body.image, session.user.username))
+    return {"status": "updating"}
+
+
+@router.get("/apps/{stack}/{app}/yaml")
+async def get_yaml(
+    project: ProjectName, stack: Stack, app: App, _: ProjectManageDep, k3s: K3sDep
+) -> dict[str, Any]:
+    """The app's Deployment as the cluster has it (shown as YAML; JSON is YAML). For those
+    who manage the project: an app made otherwise may hold values only kubeconfig holders
+    saw (D102 review)."""
+    return await _do(k3s.stacks.yaml(project, stack, app))
+
+
+@router.put("/apps/{stack}/{app}/yaml")
+async def put_yaml(
+    project: ProjectName,
+    stack: Stack,
+    app: App,
+    body: dict[str, Any],
+    session: AdminDep,
+    k3s: K3sDep,
+) -> dict[str, str]:
+    """Cluster admins only: YAML can ask for anything the form can't (D102)."""
+    await _do(k3s.stacks.set_yaml(project, stack, app, body, session.user.username))
+    return {"status": "applied"}
 
 
 @router.get("/apps/{stack}/{app}")

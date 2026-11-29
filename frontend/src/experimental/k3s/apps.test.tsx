@@ -4,7 +4,7 @@ import { renderAt, session } from "../../test/render";
 import * as api from "./api";
 import AppPage from "./AppPage";
 import ClusterPage from "./ClusterPage";
-import DeployPage from "./DeployPage";
+import DeployPage, { EditPage } from "./DeployPage";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -42,7 +42,7 @@ const DETAIL: api.AppDetail = {
     env: [{ name: "POSTGRES_PASSWORD", value: "", from_secret: "db-password" }],
     secret_env: ["EXTRA"],
     ports: [{ port: 5432, protocol: "TCP", name: "" }],
-    volume: { size_gib: 10, mount_path: "/var/lib/postgresql/data", storage_class: "ceph" },
+    volume: { size_gib: 10, mount_path: "/var/lib/postgresql/data", storage_class: "ceph", claim: "" },
     cpu: "",
     memory: "",
     command: [],
@@ -138,12 +138,17 @@ describe("k3s apps and stacks (D102, K3a)", () => {
         ],
         secret_env: { TOKEN: "t0k" },
         ports: [{ port: 8080, protocol: "TCP", name: "" }],
-        volume: { size_gib: 5, mount_path: "/data", storage_class: "ceph" },
+        volume: { size_gib: 5, mount_path: "/data", storage_class: "ceph", claim: "" },
+        files: [],
         cpu: "",
         memory: "",
         command: [],
         args: [],
         check: { kind: "http", port: 8080, path: "/" },
+        pull: "",
+        registry: "",
+        registry_username: "",
+        registry_password: "",
       },
     ]);
   });
@@ -252,5 +257,124 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     fireEvent.change(d.getByLabelText("Replicas"), { target: { value: "" } });
     expect(d.getByRole("button", { name: "Scale" })).toBeDisabled();
     expect(scale).not.toHaveBeenCalled();
+  });
+
+  it("edits an app: the form filled in, secret values kept unless typed, and saved as an update", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue({
+      ...DETAIL,
+      form: { ...DETAIL.form!, files: [{ path: "/etc/pg.conf", content: "x=1" }], registry: "ghcr.io" },
+    });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([DB]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: ["db-password"] });
+    const edit = vi.spyOn(api, "editApp").mockResolvedValue({ status: "updated", notes: [] });
+    renderAt(<EditPage />, { url: "/kubernetes/lab/apps/shop/db/edit", path: "/kubernetes/:project/apps/:stack/:app/edit" });
+    const form = within(await screen.findByRole("form", { name: "Edit db" }));
+    expect(form.getByLabelText("Image")).toHaveValue("postgres:17");
+    expect(form.queryByLabelText("Name")).toBeNull(); // a name and stack don't change
+    expect(form.getByLabelText("Variable 1 stack secret")).toHaveValue("db-password");
+    const kept = form.getByLabelText("Variable 2 value");
+    expect(kept).toHaveAttribute("placeholder", "set: empty keeps it");
+    expect(kept).not.toBeRequired();
+    expect(form.getByLabelText("File 1 content")).toHaveValue("x=1");
+    expect(form.getByLabelText("Size (GiB)")).toHaveAttribute("min", "10"); // grows, never shrinks
+    fireEvent.change(form.getByLabelText("Image"), { target: { value: "postgres:18" } });
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(edit).toHaveBeenCalled());
+    const [p, st, app, body] = edit.mock.calls[0];
+    expect([p, st, app]).toEqual(["lab", "shop", "db"]);
+    expect(body).toEqual(
+      expect.objectContaining({
+        image: "postgres:18",
+        secret_env: { EXTRA: "" }, // kept
+        files: [{ path: "/etc/pg.conf", content: "x=1" }],
+        registry: "ghcr.io",
+        registry_password: "", // kept
+      }),
+    );
+  });
+
+  it("updates an app's image, pulls a moving tag again, and shows its YAML (editable by cluster admins)", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue({ ...DETAIL, form: { ...DETAIL.form!, image: "nginx:latest", volume: null } });
+    const img = vi.spyOn(api, "setImage").mockResolvedValue({ status: "updating" });
+    const restart = vi.spyOn(api, "restartApp").mockResolvedValue({ status: "restarting" });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(""));
+    vi.spyOn(api, "fetchYaml").mockResolvedValue({ kind: "Deployment", spec: { replicas: 1 } });
+    const put = vi.spyOn(api, "putYaml").mockResolvedValue({ status: "applied" });
+    const view = renderAt(<AppPage />, { url: "/kubernetes/lab/apps/shop/db", path: "/kubernetes/:project/apps/:stack/:app" });
+    expect(await screen.findByRole("link", { name: "Edit" })).toHaveAttribute("href", "/kubernetes/lab/apps/shop/db/edit");
+    fireEvent.click(screen.getByRole("button", { name: "Pull again" })); // latest moves
+    await waitFor(() => expect(restart).toHaveBeenCalledWith("lab", "shop", "db"));
+    fireEvent.click(screen.getByRole("button", { name: "Update image" }));
+    const d = within(screen.getByRole("dialog"));
+    expect(d.getByRole("button", { name: "Update" })).toBeDisabled(); // unchanged
+    fireEvent.change(d.getByLabelText("Image"), { target: { value: "nginx:1.27" } });
+    fireEvent.click(d.getByRole("button", { name: "Update" }));
+    await waitFor(() => expect(img).toHaveBeenCalledWith("lab", "shop", "db", "nginx:1.27"));
+    fireEvent.click(screen.getByRole("button", { name: "Show its YAML" }));
+    const yaml = await screen.findByRole("textbox", { name: "YAML" });
+    expect((yaml as HTMLTextAreaElement).value).toContain('"replicas": 1');
+    fireEvent.change(yaml, { target: { value: "{not json" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByText(/Not valid JSON/)).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.change(yaml, { target: { value: '{"kind": "Deployment", "spec": {"replicas": 2}}' } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith("lab", "shop", "db", { kind: "Deployment", spec: { replicas: 2 } }));
+    view.unmount();
+    // a fixed tag: no Pull again; a project admin sees the YAML, can't change it
+    vi.spyOn(api, "fetchApp").mockResolvedValue(DETAIL);
+    renderAt(<AppPage />, {
+      url: "/kubernetes/lab/apps/shop/db",
+      path: "/kubernetes/:project/apps/:stack/:app",
+      s: session({ user: { username: "pa", role: "project", grants: { lab: "admin" } } }),
+    });
+    await screen.findByText(/In the stack/);
+    expect(screen.queryByRole("button", { name: "Pull again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show its YAML" }));
+    await screen.findByRole("region", { name: "YAML" });
+    expect(screen.queryByRole("textbox", { name: "YAML" })).toBeNull();
+  });
+
+  it("K3b review: a new registry host needs credentials, a re-ticked volume is the app's own, a secret switched back stays set", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue({
+      ...DETAIL,
+      form: { ...DETAIL.form!, volume: { size_gib: 10, mount_path: "/pg", storage_class: "cephfs", claim: "" }, registry: "ghcr.io" },
+    });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([DB]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    renderAt(<EditPage />, { url: "/kubernetes/lab/apps/shop/db/edit", path: "/kubernetes/:project/apps/:stack/:app/edit" });
+    const form = within(await screen.findByRole("form", { name: "Edit db" }));
+    expect(form.getByLabelText("Username")).not.toBeRequired(); // same host: kept
+    fireEvent.change(form.getByLabelText("Private registry"), { target: { value: "quay.io" } });
+    expect(form.getByLabelText("Username")).toBeRequired();
+    expect(form.getByLabelText("Password or token")).toBeRequired();
+    const box = form.getByLabelText(/Keep data on a volume/);
+    fireEvent.click(box);
+    fireEvent.click(box);
+    expect(form.getByLabelText("Size (GiB)")).toHaveValue(10);
+    expect(form.getByLabelText("Mounted at")).toHaveValue("/pg");
+    fireEvent.change(form.getByLabelText("Variable 2 kind"), { target: { value: "plain" } });
+    fireEvent.change(form.getByLabelText("Variable 2 kind"), { target: { value: "secret" } });
+    expect(form.getByLabelText("Variable 2 value")).not.toBeRequired(); // EXTRA is set
+  });
+
+  it("shows an edit's notes once, and a viewer no Edit, image or YAML", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue(DETAIL);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(""));
+    const first = renderAt(<AppPage />, {
+      url: "/kubernetes/lab/apps/shop/db",
+      path: "/kubernetes/:project/apps/:stack/:app",
+      state: { notes: ["its volume db-data is kept: delete it with the app"] },
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("its volume db-data is kept");
+    first.unmount();
+    vi.restoreAllMocks();
+    vi.spyOn(api, "fetchApp").mockResolvedValue(DETAIL);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(""));
+    renderAt(<AppPage />, { url: "/kubernetes/lab/apps/shop/db", path: "/kubernetes/:project/apps/:stack/:app", s: session({ user: { username: "vic", role: "viewer" } }) });
+    await screen.findByText(/In the stack/);
+    expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Update image" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show its YAML" })).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 # Kubernetes clusters with k3s (experimental)
 
-*Agreed with the owner (D102, 2026-11-28). K1 (clusters), K2 (upgrades) and K3a (apps and stacks) are built; K3b (editing apps) next. Experimental feature `k3s` (D101): switched off unless the
+*Agreed with the owner (D102, 2026-11-28). K1 (clusters), K2 (upgrades), K3a (apps and stacks) and K3b (editing apps) are built; K3c (Compose files) next. Experimental feature `k3s` (D101): switched off unless the
 config's `[experimental]` table has `features = ["k3s"]`.*
 
 ## Using it (K1)
@@ -117,9 +117,44 @@ routers the next address there without checking load balancers.
   section says so.
 - Deploys, restarts, scaling, deletes and stack secrets are audited (`k3s.app.*`,
   `k3s.stack.*`), never with a value.
-- Not yet (K3b): editing an app, updating its image, YAML, config files, an existing
-  claim, private registries. Reaching apps from outside the cluster is K4; until then,
-  `kubectl port-forward` with the kubeconfig.
+- **Editing an app (K3b):** **Edit** on its page opens the same form, filled in; **Save**
+  applies it as a rolling update (pods replaced one by one, all at once with a `ceph`
+  volume). Its stack and name don't change. What the form no longer sets goes: a
+  variable, a port, a config file, the registry (the app owns its fields through
+  Kubernetes' server-side apply; apps deployed before this are taken over on their
+  first edit). Secret values aren't shown: one left empty keeps its value, a new one
+  needs a value. Pods read secret values and config files when they start, so a change
+  to either restarts them. A volume can grow, not shrink or change storage; taken out of
+  the form, it's kept until the app is deleted (the page says so). Scale goes through
+  the form too, so an edit or a new image keeps the replica count. A refused edit
+  changes nothing: what it no longer needs goes only once the update is applied.
+  ![Editing an app](../screenshots/k3s-edit.png)
+- **Update image** changes only the image (a rolling update). **Pull again** (for a tag
+  that moves, such as `latest`) restarts the app, which pulls it again. **Pull the
+  image** in the form: by its tag (the default: `latest` or no tag on every start, a
+  fixed tag once), on every start, or once.
+- **Config files:** a path and its content, mounted read-only from a ConfigMap (at most
+  20, 96 KiB together: the form, files included, is kept on the app). **Not secret:**
+  anyone who can see the project can read them; put passwords in secret values or stack
+  secrets.
+- **An existing claim** in the stack instead of a new volume (one kept from a deleted
+  app, say): only claims no app uses are offered, one app per claim, and the claim's own
+  storage decides one writer or shared. It isn't deleted with the app that uses it (the
+  app's own `-data` claim is, when asked).
+- **A private registry:** its host (e.g. `ghcr.io`), a username and a password or token,
+  kept write-only in a pull secret; editing, an empty password keeps the one set (a new
+  host needs both again).
+- **YAML:** **Show its YAML** shows the app's Deployment as the cluster has it (as JSON,
+  which is YAML), to those who manage the project. Cluster admins can change it and
+  **Apply**: it's applied as it is (what's taken out goes), refused if the app changed
+  since it was shown. In stacks made here Pod Security still holds, but it refuses the
+  pods, not the Deployment: a change it forbids is "applied" and its pods don't start
+  (see the app's events). The form shows only what it set itself: saving the form,
+  Update image and Scale drop what only the YAML set.
+- Edits, image changes and YAML are audited (`k3s.app.edit`, `.image`, `.yaml`).
+- StatefulSets (several replicas, each with its own volume) moved to K5: an app of one
+  replica on a `ceph` volume covers a database. Reaching apps from outside the cluster
+  is K4; until then, `kubectl port-forward` with the kubeconfig.
 
 **Volumes:** two StorageClasses, `ceph` (Ceph RBD, ReadWriteOnce, the default) and
 `cephfs` (ReadWriteMany), when the pools exist. A claim becomes an LXD custom volume
@@ -194,7 +229,7 @@ made, by name, are deleted. The project must have its own storage volumes
   is fixed. Until then a project admin can see a cluster, and nothing more: making,
   upgrading and deleting one, and its kubeconfig, are for cluster admins.
 - **One cluster per project.** Nodes are VMs only.
-- **Not yet:** restoring a snapshot, adding nodes, editing apps (K3b), Compose files (K3c),
+- **Not yet:** restoring a snapshot, adding nodes, Compose files (K3c),
   exposing apps (K4).
 
 ## Live tests
@@ -212,6 +247,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K6 | A cluster on an older release (e.g. the previous minor's newest): its page offers the next; Upgrade, with a volume in use | The steps shown; Ready on the new version; the volume's data and the kubeconfig still work; the snapshot listed on the first node |
 | K7 | Three nodes, Upgrade | Each node drained, upgraded and uncordoned in turn; the API answers throughout |
 | K8 | Deploy an app into a new stack: a database (postgres, a ceph volume, its password from a stack secret) and an app that uses it (another app's address, the same stack secret) | Both ready; the app's logs show it connected; the claim on the Volumes page as an LXD volume |
+| K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
 ## What it's for
@@ -420,7 +456,7 @@ named after it, so the others in the stack reach it by name (`db:5432`), as unde
   database password, used by several apps (`POSTGRES_PASSWORD` in the database,
   `DB_PASSWORD` in the app).
 - A database gets its own Ceph volume (`ceph`, one writer). In K3a that's a Deployment of
-  one replica, replaced rather than rolled; StatefulSets come in K3b.
+  one replica, replaced rather than rolled; StatefulSets later (K5).
 
 ### Compose files (K3c)
 
@@ -565,10 +601,10 @@ role matching the app's role) could come later.
 | **K1** | Clusters: create (one or three VMs), the CSI driver and storage classes, the API address, the cluster page, the kubeconfig, delete | large |
 | **K2** | Upgrades: channels, the info alert, rolling upgrade with an etcd snapshot | medium |
 | **K3a** | Apps and stacks: the API client, Pod Security baseline, the apps list, the deploy form (image, replicas, env and secret values, ports in the cluster, a new claim, resources, health check, stack secrets, another app's address), the app's page (pods, logs and follow, events, restart, scale, delete) | large |
-| **K3b** | Edit, image updates and pull again, YAML view and edit (cluster admins), config files, existing claims, private registries, StatefulSets | medium |
+| **K3b** | Edit, image updates and pull again, YAML view and edit (cluster admins), config files, existing claims, private registries | medium |
 | **K3c** | Compose import into a stack | medium |
 | **K4** | Exposing: the load-balancer controller (OVN), web addresses through Traefik with uploaded certificates | medium |
-| **K5** | Later: stack templates (PostgreSQL, app + PostgreSQL, Redis), Helm install, image update checks, add nodes, snapshots and restore, CronJobs, Helm listing, cert-manager, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
+| **K5** | Later: StatefulSets, stack templates (PostgreSQL, app + PostgreSQL, Redis), Helm install, image update checks, add nodes, snapshots and restore, CronJobs, Helm listing, cert-manager, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each
 pushes to edge with the feature switched off.

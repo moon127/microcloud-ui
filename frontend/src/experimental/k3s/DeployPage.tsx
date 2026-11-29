@@ -3,32 +3,66 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import { useApi } from "../../useApi";
-import { deployApp, fetchApps, fetchStacks, fetchStackSecrets, setStackSecrets, type AppSummary, type EnvVar, type NewApp } from "./api";
+import {
+  deployApp,
+  editApp,
+  fetchApp,
+  fetchApps,
+  fetchStacks,
+  fetchStackSecrets,
+  setStackSecrets,
+  type AppDetail,
+  type AppForm,
+  type AppSummary,
+  type EnvVar,
+  type NewApp,
+  type Stack,
+} from "./api";
 
-const NAME = "[a-z]([a-z0-9\\-]{0,61}[a-z0-9])?";
-const NAME_TITLE = "lower-case letters, digits and -; starting with a letter";
+const NAME = "[a-z]([a-z0-9\\-]{0,38}[a-z0-9])?";
+const NAME_TITLE = "lower-case letters, digits and -, starting with a letter; at most 40";
 
 /** Deploy an app into a stack (D102, K3a): an app and its database, say. */
 export default function DeployPage() {
   const { project = "" } = useParams();
+  return <FormPage project={project} />;
+}
+
+/** Edit an app (K3b): the same form, as a rolling update. */
+export function EditPage() {
+  const { project = "", stack = "", app = "" } = useParams();
+  const detail = useApi(`k3s:edit:${project}:${stack}:${app}`, () => fetchApp(project, stack, app));
+  if (detail.error) return <p role="alert">{detail.error}</p>;
+  if (!detail.data) return <p role="status">Loading…</p>;
+  if (!detail.data.form) return <p>{app} has no form to edit (it wasn&apos;t deployed here): use its YAML.</p>;
+  return <FormPage project={project} editing={detail.data} />;
+}
+
+function FormPage({ project, editing }: { project: string; editing?: AppDetail }) {
   const access = useAccess();
   const { version } = useActions();
   const stacks = useApi(`k3s:stacks:${project}:${version}`, () => fetchStacks(project));
   const apps = useApi(`k3s:apps:${project}`, () => fetchApps(project));
+  const q = encodeURIComponent(project);
   return (
     <>
       <h1>
-        Deploy an app <span className="experimental-badge">experimental</span>
+        {editing ? `Edit ${editing.name}` : "Deploy an app"} <span className="experimental-badge">experimental</span>
       </h1>
       <p>
-        <Link to={`/kubernetes/${encodeURIComponent(project)}`}>Kubernetes in {project}</Link>
+        <Link to={`/kubernetes/${q}`}>Kubernetes in {project}</Link>
+        {editing && (
+          <>
+            {" "}
+            · <Link to={`/kubernetes/${q}/apps/${encodeURIComponent(editing.stack)}/${encodeURIComponent(editing.name)}`}>{editing.name}</Link>
+          </>
+        )}
       </p>
       {(stacks.error || apps.error) && <p role="alert">{stacks.error || apps.error}</p>}
       {!access.can(project, "manage") ? (
         <p>Deploying needs manage in {project}.</p>
       ) : (
-        stacks.data &&
-        apps.data && <Form project={project} stacks={stacks.data.filter((s) => s.managed).map((s) => s.name)} apps={apps.data} />
+        stacks.data && apps.data && <Form project={project} stacks={stacks.data.filter((s) => s.managed)} apps={apps.data} editing={editing} />
       )}
     </>
   );
@@ -38,32 +72,56 @@ interface Row {
   name: string;
   value: string;
   kind: "plain" | "secret" | "stack";
+  /** a secret value already set (editing): empty keeps it */
+  kept?: boolean;
 }
 
-function Form({ project, stacks, apps }: { project: string; stacks: string[]; apps: AppSummary[] }) {
+type Vol = NonNullable<AppForm["volume"]>;
+
+function rowsOf(d?: AppDetail): Row[] {
+  if (!d?.form) return [];
+  return [
+    ...d.form.env.map((e): Row => (e.from_secret ? { name: e.name, value: e.from_secret, kind: "stack" } : { name: e.name, value: e.value, kind: "plain" })),
+    ...d.form.secret_env.map((n): Row => ({ name: n, value: "", kind: "secret", kept: d.secret_keys_set.includes(n) })),
+  ];
+}
+
+function Form({ project, stacks, apps, editing }: { project: string; stacks: Stack[]; apps: AppSummary[]; editing?: AppDetail }) {
   const { run, version } = useActions();
   const navigate = useNavigate();
-  const [stack, setStack] = useState(stacks[0] ?? "");
-  const [newStack, setNewStack] = useState(stacks.length === 0);
-  const [name, setName] = useState("");
-  const [image, setImage] = useState("");
-  const [replicas, setReplicas] = useState(1);
-  const [env, setEnv] = useState<Row[]>([]);
-  const [ports, setPorts] = useState<{ port: number; protocol: "TCP" | "UDP" }[]>([]);
-  const [vol, setVol] = useState<{ size_gib: number; mount_path: string; storage_class: "ceph" | "cephfs" } | null>(null);
-  const [cpu, setCpu] = useState("");
-  const [memory, setMemory] = useState("");
-  const [check, setCheck] = useState<{ kind: "http" | "tcp"; port: number; path: string } | null>(null);
-  const [command, setCommand] = useState("");
-  const [args, setArgs] = useState("");
+  const f = editing?.form;
+  const names = stacks.map((s) => s.name);
+  const [stack, setStack] = useState(editing?.stack ?? names[0] ?? "");
+  const [newStack, setNewStack] = useState(!editing && names.length === 0);
+  const [name, setName] = useState(editing?.name ?? "");
+  const [image, setImage] = useState(f?.image ?? "");
+  const [replicas, setReplicas] = useState(f?.replicas ?? 1);
+  const [env, setEnv] = useState<Row[]>(rowsOf(editing));
+  const [ports, setPorts] = useState<{ port: number; protocol: "TCP" | "UDP" }[]>(f?.ports.map((p) => ({ port: p.port, protocol: p.protocol })) ?? []);
+  const [vol, setVol] = useState<Vol | null>(f?.volume ? { ...f.volume, claim: f.volume.claim ?? "" } : null);
+  const [files, setFiles] = useState(f?.files ?? []);
+  const [cpu, setCpu] = useState(f?.cpu ?? "");
+  const [memory, setMemory] = useState(f?.memory ?? "");
+  const [check, setCheck] = useState(f?.check ?? null);
+  const [command, setCommand] = useState(f?.command.join("\n") ?? "");
+  const [args, setArgs] = useState(f?.args.join("\n") ?? "");
+  const [pull, setPull] = useState<NonNullable<AppForm["pull"]>>(f?.pull ?? "");
+  const [registry, setRegistry] = useState(f?.registry ?? "");
+  const [regUser, setRegUser] = useState("");
+  const [regPass, setRegPass] = useState("");
   const secrets = useApi(`k3s:stack-secrets:${project}:${stack}:${version}`, () =>
     stack && !newStack ? fetchStackSecrets(project, stack) : Promise.resolve({ keys: [] as string[] }),
   );
   const [newSecret, setNewSecret] = useState({ key: "", value: "" });
   // the stack's apps others can reach: those with a port (a Service by their name)
-  const others = apps.filter((a) => a.stack === stack && a.managed && a.ports.length > 0);
+  const others = apps.filter((a) => a.stack === stack && a.managed && a.ports.length > 0 && a.name !== editing?.name);
+  // claims no app uses, and the one it has (one app per claim, D102 review)
+  const here = stacks.find((s) => s.name === stack);
+  const claims = [...new Set([...(here?.free_claims ?? here?.claims ?? []), ...(f?.volume?.claim ? [f.volume.claim] : [])])];
+  const newRegistry = registry.trim() !== (f?.registry ?? "");
   const stackOk = new RegExp(`^${NAME}$`).test(stack);
-  const oneWriter = vol?.storage_class === "ceph";
+  const oneWriter = !!vol && !vol.claim && vol.storage_class === "ceph";
+  const hadVolume = !!f?.volume && !f.volume.claim;
 
   const setSecret = () => {
     if (!newSecret.key || !newSecret.value) return;
@@ -98,50 +156,64 @@ function Form({ project, stacks, apps }: { project: string; stacks: string[]; ap
       secret_env: Object.fromEntries(env.filter((r) => r.kind === "secret" && r.name).map((r) => [r.name, r.value])),
       ports: ports.map((p) => ({ ...p, name: "" })),
       volume: vol,
+      files: files.filter((x) => x.path),
       cpu,
       memory,
       command: lines(command),
       args: lines(args),
       check,
+      pull,
+      registry: registry.trim(),
+      registry_username: regUser,
+      registry_password: regPass,
     };
-    void run(`Deploy ${name} into ${stack}`, () =>
-      deployApp(project, body).then(() => navigate(`/kubernetes/${encodeURIComponent(project)}/apps/${encodeURIComponent(stack)}/${encodeURIComponent(name)}`)),
-    );
+    const page = `/kubernetes/${encodeURIComponent(project)}/apps/${encodeURIComponent(stack)}/${encodeURIComponent(name)}`;
+    if (editing) void run(`Update ${name}`, () => editApp(project, stack, name, body).then((r) => navigate(page, { state: { notes: r.notes } })));
+    else void run(`Deploy ${name} into ${stack}`, () => deployApp(project, body).then(() => navigate(page)));
   };
 
   return (
     <form
-      aria-label="Deploy an app"
+      aria-label={editing ? `Edit ${editing.name}` : "Deploy an app"}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
       }}
     >
-      <fieldset>
-        <legend>Stack</legend>
+      {editing ? (
         <p className="muted">
-          A stack groups related apps, like a Compose project: each reaches the others by name (<code>db:5432</code>). Apps
-          deploy only into stacks made here, where Pod Security (baseline) applies.
+          In stack {stack}. Saving updates it in place: pods are replaced one by one (all at once with a ceph volume). A secret value left
+          empty keeps the one set.
         </p>
-        {stacks.length > 0 && (
+      ) : (
+        <fieldset>
+          <legend>Stack</legend>
+          <p className="muted">
+            A stack groups related apps, like a Compose project: each reaches the others by name (<code>db:5432</code>). Apps deploy only into
+            stacks made here, where Pod Security (baseline) applies.
+          </p>
+          {names.length > 0 && (
+            <label>
+              <input type="radio" name="stack-kind" checked={!newStack} onChange={() => (setNewStack(false), setStack(names[0]))} /> An existing one{" "}
+              <select aria-label="Stack" value={newStack ? "" : stack} disabled={newStack} onChange={(e) => setStack(e.target.value)}>
+                {names.map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
-            <input type="radio" name="stack-kind" checked={!newStack} onChange={() => (setNewStack(false), setStack(stacks[0]))} /> An existing one{" "}
-            <select aria-label="Stack" value={newStack ? "" : stack} disabled={newStack} onChange={(e) => setStack(e.target.value)}>
-              {stacks.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
+            <input type="radio" name="stack-kind" checked={newStack} onChange={() => (setNewStack(true), setStack(""))} /> A new one{" "}
+            <input aria-label="New stack" value={newStack ? stack : ""} disabled={!newStack} required={newStack} pattern={NAME} title={NAME_TITLE} onChange={(e) => setStack(e.target.value)} />
           </label>
-        )}
-        <label>
-          <input type="radio" name="stack-kind" checked={newStack} onChange={() => (setNewStack(true), setStack(""))} /> A new one{" "}
-          <input aria-label="New stack" value={newStack ? stack : ""} disabled={!newStack} required={newStack} pattern={NAME} title={NAME_TITLE} onChange={(e) => setStack(e.target.value)} />
+        </fieldset>
+      )}
+      {!editing && (
+        <label className="field">
+          Name
+          <input value={name} required pattern={NAME} title={NAME_TITLE} maxLength={40} placeholder="e.g. web or db" onChange={(e) => setName(e.target.value)} />
         </label>
-      </fieldset>
-      <label className="field">
-        Name
-        <input value={name} required pattern={NAME} title={NAME_TITLE} maxLength={63} placeholder="e.g. web or db" onChange={(e) => setName(e.target.value)} />
-      </label>
+      )}
       <label className="field">
         Image
         <input value={image} required placeholder="e.g. postgres:17 or ghcr.io/org/app:1.4" onChange={(e) => setImage(e.target.value.trim())} />
@@ -156,7 +228,15 @@ function Form({ project, stacks, apps }: { project: string; stacks: string[]; ap
         {env.map((r, i) => (
           <p className="actions" key={i}>
             <input aria-label={`Variable ${i + 1} name`} value={r.name} placeholder="NAME" onChange={(e) => setRow(i, { name: e.target.value })} />
-            <select aria-label={`Variable ${i + 1} kind`} value={r.kind} onChange={(e) => setRow(i, { kind: e.target.value as Row["kind"], value: "" })}>
+            <select
+              aria-label={`Variable ${i + 1} kind`}
+              value={r.kind}
+              onChange={(e) => {
+                const kind = e.target.value as Row["kind"];
+                // back to secret: still set on the server (D102 review)
+                setRow(i, { kind, value: "", kept: kind === "secret" && !!editing?.secret_keys_set.includes(r.name) });
+              }}
+            >
               <option value="plain">value</option>
               <option value="secret">secret value (write-only)</option>
               <option value="stack">from the stack&apos;s secrets</option>
@@ -164,7 +244,7 @@ function Form({ project, stacks, apps }: { project: string; stacks: string[]; ap
             {r.kind === "stack" ? (
               <select aria-label={`Variable ${i + 1} stack secret`} value={r.value} required onChange={(e) => setRow(i, { value: e.target.value })}>
                 <option value="">a stack secret…</option>
-                {(secrets.data?.keys ?? []).map((k) => (
+                {[...new Set([...(secrets.data?.keys ?? []), ...(r.value ? [r.value] : [])])].map((k) => (
                   <option key={k}>{k}</option>
                 ))}
               </select>
@@ -173,6 +253,8 @@ function Form({ project, stacks, apps }: { project: string; stacks: string[]; ap
                 aria-label={`Variable ${i + 1} value`}
                 type={r.kind === "secret" ? "password" : "text"}
                 autoComplete="off"
+                placeholder={r.kept ? "set: empty keeps it" : undefined}
+                required={r.kind === "secret" && !r.kept}
                 value={r.value}
                 onChange={(e) => setRow(i, { value: e.target.value })}
               />
@@ -241,27 +323,86 @@ function Form({ project, stacks, apps }: { project: string; stacks: string[]; ap
       <fieldset>
         <legend>Volume</legend>
         <label>
-          <input type="checkbox" checked={!!vol} onChange={(e) => setVol(e.target.checked ? { size_gib: 5, mount_path: "/data", storage_class: "ceph" } : null)} /> Keep data on a
-          volume
+          <input
+            type="checkbox"
+            checked={!!vol}
+            onChange={(e) =>
+              // ticked again while editing: the volume it had (D102 review)
+              setVol(e.target.checked ? (f?.volume ? { ...f.volume, claim: f.volume.claim ?? "" } : { size_gib: 5, mount_path: "/data", storage_class: "ceph", claim: "" }) : null)
+            }
+          />{" "}
+          Keep data on a volume
         </label>
         {vol && (
           <p className="actions">
-            <label>
-              Size (GiB) <input type="number" min={1} max={4096} className="narrow" value={vol.size_gib} onChange={(e) => setVol({ ...vol, size_gib: Number(e.target.value) })} />
-            </label>
+            {claims.length > 0 && !hadVolume && (
+              <select aria-label="Volume source" value={vol.claim} onChange={(e) => setVol({ ...vol, claim: e.target.value })}>
+                <option value="">a new volume</option>
+                {claims.map((c) => (
+                  <option key={c} value={c}>
+                    existing claim {c}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!vol.claim && (
+              <>
+                <label>
+                  Size (GiB){" "}
+                  <input
+                    type="number"
+                    min={hadVolume ? f!.volume!.size_gib : 1}
+                    max={4096}
+                    className="narrow"
+                    value={vol.size_gib}
+                    onChange={(e) => setVol({ ...vol, size_gib: Number(e.target.value) })}
+                  />
+                </label>
+                <label>
+                  On{" "}
+                  <select value={vol.storage_class} disabled={hadVolume} onChange={(e) => setVol({ ...vol, storage_class: e.target.value as "ceph" | "cephfs" })}>
+                    <option value="ceph">ceph (one writer: a database)</option>
+                    <option value="cephfs">cephfs (shared by replicas)</option>
+                  </select>
+                </label>
+              </>
+            )}
             <label>
               Mounted at <input value={vol.mount_path} required onChange={(e) => setVol({ ...vol, mount_path: e.target.value })} />
-            </label>
-            <label>
-              On{" "}
-              <select value={vol.storage_class} onChange={(e) => setVol({ ...vol, storage_class: e.target.value as "ceph" | "cephfs" })}>
-                <option value="ceph">ceph (one writer: a database)</option>
-                <option value="cephfs">cephfs (shared by replicas)</option>
-              </select>
             </label>
           </p>
         )}
         {oneWriter && <p className="muted">One replica at a time, replaced rather than rolled (the volume has one writer).</p>}
+        {editing && <p className="muted">A volume can grow, not shrink. Taken out, it&apos;s kept until the app is deleted.</p>}
+      </fieldset>
+
+      <fieldset>
+        <legend>Config files (optional)</legend>
+        <p className="muted">Not secret: anyone who can see the project can read them. Put passwords in secret values or stack secrets.</p>
+        {files.map((x, i) => (
+          <div key={i}>
+            <p className="actions">
+              <input
+                aria-label={`File ${i + 1} path`}
+                value={x.path}
+                required
+                placeholder="/etc/app/config.toml"
+                pattern="/.*[^/]"
+                title="a file's full path"
+                onChange={(e) => setFiles(files.map((y, j) => (j === i ? { ...y, path: e.target.value } : y)))}
+              />
+              <button type="button" className="link" onClick={() => setFiles(files.filter((_, j) => j !== i))}>
+                Remove
+              </button>
+            </p>
+            <textarea aria-label={`File ${i + 1} content`} rows={4} value={x.content} onChange={(e) => setFiles(files.map((y, j) => (j === i ? { ...y, content: e.target.value } : y)))} />
+          </div>
+        ))}
+        <p className="actions">
+          <button type="button" onClick={() => setFiles([...files, { path: "", content: "" }])}>
+            Add a file
+          </button>
+        </p>
       </fieldset>
 
       <fieldset>
@@ -298,20 +439,51 @@ function Form({ project, stacks, apps }: { project: string; stacks: string[]; ap
         )}
       </fieldset>
 
-      <details>
-        <summary>Command and arguments (optional: the image&apos;s own otherwise)</summary>
+      <details open={!!f?.registry || !!f?.command.length || !!f?.args.length || !!f?.pull}>
+        <summary>More: command, image pulling, a private registry</summary>
         <label className="field">
-          Command, one part per line
+          Command, one part per line (the image&apos;s own otherwise)
           <textarea rows={2} value={command} onChange={(e) => setCommand(e.target.value)} />
         </label>
         <label className="field">
           Arguments, one per line
           <textarea rows={3} value={args} onChange={(e) => setArgs(e.target.value)} />
         </label>
+        <label className="field">
+          Pull the image
+          <select value={pull} onChange={(e) => setPull(e.target.value as NonNullable<AppForm["pull"]>)}>
+            <option value="">by its tag (latest or none: on every start)</option>
+            <option value="always">on every start (a tag that moves)</option>
+            <option value="if-not-present">once (a fixed tag)</option>
+          </select>
+        </label>
+        <p className="actions">
+          <label>
+            Private registry <input value={registry} placeholder="e.g. ghcr.io" onChange={(e) => setRegistry(e.target.value)} />
+          </label>
+          {registry && (
+            <>
+              <label>
+                Username <input value={regUser} autoComplete="off" required={newRegistry || !!regPass} onChange={(e) => setRegUser(e.target.value)} />
+              </label>
+              <label>
+                Password or token{" "}
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={regPass}
+                  required={newRegistry || !!regUser}
+                  placeholder={newRegistry ? undefined : "set: empty keeps it"}
+                  onChange={(e) => setRegPass(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+        </p>
       </details>
 
       <button type="submit" className="primary" disabled={!stack || !name || !image}>
-        Deploy
+        {editing ? "Save" : "Deploy"}
       </button>
     </form>
   );

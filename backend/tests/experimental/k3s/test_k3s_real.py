@@ -75,6 +75,37 @@ async def test_a_stack_on_a_real_cluster():
         await k.create("/api/v1/namespaces/shop/pods", bad)
     await k.aclose()
 
+    # K3b: an edit drops what the form no longer sets, on a real API server (field
+    # ownership: the Deployment was created by the same field manager)
+    from dataclasses import replace
+
+    from mcui.experimental.k3s.apps import File
+
+    with_file = replace(web, files=[File("/etc/nginx/conf.d/extra.conf", "# extra\n")])
+    await s.update("ci", with_file, {}, "ci")
+    k = Kube(kube.credentials(text))
+    dep = "/apis/apps/v1/namespaces/shop/deployments/web"
+    c = (await k.get(dep))["spec"]["template"]["spec"]["containers"][0]
+    assert any(m["mountPath"] == "/etc/nginx/conf.d/extra.conf" for m in c["volumeMounts"])
+    await s.update("ci", replace(web, env=[Env("DB_PASSWORD", "", "db-password")]), {}, "ci")
+    c = (await k.get(dep))["spec"]["template"]["spec"]["containers"][0]
+    assert [e["name"] for e in c["env"]] == ["DB_PASSWORD", "TOKEN"]  # GREETING gone
+    assert not c.get("volumeMounts")  # the file gone
+    with pytest.raises(KubeError):
+        await k.get("/api/v1/namespaces/shop/configmaps/web-files")
+    await s.set_image("ci", "shop", "web", "nginx:1.27", "ci")
+    y = await s.yaml("ci", "shop", "web")
+    assert y["spec"]["template"]["spec"]["containers"][0]["image"] == "nginx:1.27"
+    y["metadata"]["labels"]["extra"] = "yes"
+    await s.set_yaml("ci", "shop", "web", y, "ci")
+    assert (await k.get(dep))["metadata"]["labels"]["extra"] == "yes"
+    await k.aclose()
+
+    async def settled():
+        a = await s.app("ci", "shop", "web")
+        return a["ready"] == 1 and a["updated"] == 1
+
+    await until("web updated", settled)
     await s.scale("ci", "shop", "web", 2, "ci")
 
     async def two():
@@ -91,6 +122,10 @@ async def test_a_stack_on_a_real_cluster():
     assert audits == [
         "k3s.stack.secrets",
         "k3s.app.deploy",
+        "k3s.app.edit",
+        "k3s.app.edit",
+        "k3s.app.image",
+        "k3s.app.yaml",
         "k3s.app.scale",
         "k3s.app.restart",
         "k3s.app.delete",

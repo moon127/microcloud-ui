@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import { ApiError } from "../../api";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
-import { deleteApp, fetchApp, logsUrl, restartApp, scaleApp, type AppDetail, type PodRow } from "./api";
+import { deleteApp, fetchApp, fetchYaml, logsUrl, putYaml, restartApp, scaleApp, setImage, type AppDetail, type AppForm, type PodRow } from "./api";
 
 /** One app in a cluster's stack (D102, K3a): pods, logs, events, and what can be done. */
 export default function AppPage() {
@@ -36,6 +36,14 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
   const [deleting, setDeleting] = useState(false);
   const [keep, setKeep] = useState(true);
   const [pod, setPod] = useState("");
+  const [newImage, setNewImage] = useState<string | null>(null);
+  // an edit's notes, once: not again on reload or back (D102 review)
+  const location = useLocation();
+  const [notes] = useState<string[]>(() => (location.state as { notes?: string[] } | null)?.notes ?? []);
+  useEffect(() => {
+    if (notes.length) navigate(location.pathname, { replace: true, state: null });
+  }, [notes, navigate, location.pathname]);
+  const q = encodeURIComponent(project);
   const shown = d.pods.find((p) => p.name === pod) ?? d.pods[0];
   const volume = d.form?.volume;
   const oneWriter = volume?.storage_class === "ceph";
@@ -69,8 +77,28 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           )}
         </ul>
       )}
+      {notes.map((n) => (
+        <p role="status" key={n}>
+          {n}
+        </p>
+      ))}
       {manage && (
         <p className="actions">
+          {d.form && (
+            <Link className="button" to={`/kubernetes/${q}/apps/${encodeURIComponent(d.stack)}/${encodeURIComponent(d.name)}/edit`}>
+              Edit
+            </Link>
+          )}
+          {d.form && (
+            <button type="button" onClick={() => setNewImage(d.form!.image)}>
+              Update image
+            </button>
+          )}
+          {d.form && pullsAlways(d.form) && (
+            <button type="button" onClick={() => void run(`Pull ${d.name}'s image again`, () => restartApp(project, d.stack, d.name).then(() => undefined))}>
+              Pull again
+            </button>
+          )}
           <button type="button" onClick={() => void run(`Restart ${d.name}`, () => restartApp(project, d.stack, d.name).then(() => undefined))}>
             Restart
           </button>
@@ -81,6 +109,25 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
             Delete
           </button>
         </p>
+      )}
+      {newImage !== null && (
+        <Confirm
+          title={`Update ${d.name}'s image`}
+          confirmLabel="Update"
+          confirmDisabled={!newImage.trim() || newImage.trim() === d.form?.image}
+          onCancel={() => setNewImage(null)}
+          onConfirm={() => {
+            const img = newImage.trim();
+            setNewImage(null);
+            void run(`Update ${d.name} to ${img}`, () => setImage(project, d.stack, d.name, img).then(() => undefined));
+          }}
+        >
+          <label className="field">
+            Image
+            <input value={newImage} onChange={(e) => setNewImage(e.target.value)} />
+          </label>
+          <p className="muted">A rolling update: pods are replaced one by one{d.form?.volume?.storage_class === "ceph" ? " (all at once: its ceph volume has one writer)" : ""}.</p>
+        </Confirm>
       )}
       {scaling !== null && (
         <Confirm
@@ -166,6 +213,7 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           <Logs key={shown.name} project={project} stack={d.stack} app={d.name} pod={shown} />
         </>
       )}
+      {access.can(project, "manage") && <Yaml project={project} d={d} />}
       <h2>Events</h2>
       {d.events.length === 0 ? (
         <p className="muted">None recently.</p>
@@ -282,4 +330,77 @@ async function fetchText(url: string): Promise<string> {
   const res = await fetch(url, { credentials: "same-origin" });
   if (!res.ok) throw new ApiError(res.status, await detailOf(res));
   return res.text();
+}
+
+/** Does a restart pull the image again (a moving tag)? As the backend decides. */
+function pullsAlways(form: AppForm): boolean {
+  if (form.pull) return form.pull === "always";
+  const tail = form.image.split("/").pop() ?? "";
+  if (tail.includes("@")) return false;
+  const tag = tail.includes(":") ? tail.split(":")[1] : "";
+  return tag === "" || tag === "latest";
+}
+
+/** The app's Deployment as the cluster has it; cluster admins may change it (K3b). */
+function Yaml({ project, d }: { project: string; d: AppDetail }) {
+  const access = useAccess();
+  const { run } = useActions();
+  const [shown, setShown] = useState(false);
+  const [round, setRound] = useState(0);
+  const y = useApi(`k3s:yaml:${project}:${d.stack}:${d.name}:${round}`, () => (shown ? fetchYaml(project, d.stack, d.name) : Promise.resolve(null)));
+  const [text, setText] = useState<string | null>(null);
+  const [bad, setBad] = useState("");
+  const shownText = text ?? (y.data ? JSON.stringify(y.data, null, 2) : "");
+  if (!shown)
+    return (
+      <p>
+        <button type="button" onClick={() => (setShown(true), setRound((r) => r + 1))}>
+          Show its YAML
+        </button>
+      </p>
+    );
+  const apply = () => {
+    let obj: unknown;
+    try {
+      obj = JSON.parse(shownText);
+    } catch (e) {
+      setBad(`Not valid JSON (which is YAML): ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    setBad("");
+    void run(`Apply ${d.name}'s YAML`, () =>
+      putYaml(project, d.stack, d.name, obj).then(() => {
+        setText(null);
+        setRound((r) => r + 1);
+      }),
+    );
+  };
+  return (
+    <section aria-label="YAML">
+      <h2>YAML</h2>
+      <p className="muted">
+        Its Deployment, as JSON (which is YAML).
+        {access.clusterAdmin
+          ? " Cluster admins can change it: it's applied as it is (in stacks made here, Pod Security still holds). The form shows only what it set itself: saving the form, Update image or Scale drops what only the YAML set."
+          : ""}
+      </p>
+      {y.error && <p role="alert">{y.error}</p>}
+      {access.clusterAdmin ? (
+        <>
+          <textarea aria-label="YAML" rows={20} className="log" value={shownText} spellCheck={false} onChange={(e) => setText(e.target.value)} />
+          {bad && <p role="alert">{bad}</p>}
+          <p className="actions">
+            <button type="button" className="primary" disabled={text === null} onClick={apply}>
+              Apply
+            </button>
+            <button type="button" disabled={text === null} onClick={() => setText(null)}>
+              Undo changes
+            </button>
+          </p>
+        </>
+      ) : (
+        <pre className="log">{shownText}</pre>
+      )}
+    </section>
+  );
 }

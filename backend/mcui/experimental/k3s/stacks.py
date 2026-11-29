@@ -14,6 +14,7 @@ import hashlib
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from dataclasses import replace
 from typing import Any
 
 from mcui.experimental.k3s import apps, kube
@@ -111,7 +112,7 @@ class Stacks:
             for c in (await k.get("/api/v1/persistentvolumeclaims")).get("items") or []:
                 meta = c.get("metadata") or {}
                 claims.setdefault(str(meta.get("namespace")), []).append(str(meta.get("name")))
-            out = []
+            out: list[dict[str, Any]] = []
             for ns in nss:
                 meta = ns.get("metadata") or {}
                 n = str(meta.get("name", ""))
@@ -120,6 +121,12 @@ class Stacks:
                 labels = meta.get("labels") or {}
                 ours = labels.get("app.kubernetes.io/managed-by") == "microcloud-ui"
                 out.append({"name": n, "managed": ours, "claims": sorted(claims.get(n, []))})
+            for st in out:
+                if st["managed"] and st["claims"]:
+                    used = await self._claim_users(k, st["name"])
+                    st["free_claims"] = [c for c in st["claims"] if c not in used]
+                else:
+                    st["free_claims"] = list(st["claims"])
             return sorted(out, key=lambda s: (not s["managed"], s["name"]))
 
         result: list[dict[str, Any]] = await self._call(project, go)
@@ -263,10 +270,15 @@ class Stacks:
             )
 
     async def deploy(
-        self, project: str, spec: AppSpec, secret_values: dict[str, str], user: str
+        self,
+        project: str,
+        spec: AppSpec,
+        secret_values: dict[str, str],
+        user: str,
+        registry_auth: tuple[str, str] | None = None,
     ) -> None:
-        """A new app (Edit is K3b): its stack if new, claim, secret values, Deployment and
-        Service."""
+        """A new app: its stack if new, what it needs (claim, secret values, config files,
+        the registry's credentials), then its Deployment and Service."""
         try:
             apps.check(spec, secret_values)
         except ValueError as e:
@@ -281,24 +293,27 @@ class Stacks:
                     raise
             else:
                 raise KubeError(f"{spec.stack} has an app {spec.name} already", 409)
-            # created, not applied, so two at once can't both win (D102 review)
+            # created first, with no pods, so two at once can't both win and a refused one
+            # leaves nothing behind (D102 reviews); by the same field manager as later
+            # edits, so an edit can drop what it no longer sets
+            idle = replace(spec, replicas=0)
             try:
                 await k.create(
-                    f"/apis/apps/v1/namespaces/{spec.stack}/deployments", apps.deployment(spec)
+                    f"/apis/apps/v1/namespaces/{spec.stack}/deployments", apps.deployment(idle)
                 )
             except KubeError as e:
                 if e.status == 409:
                     raise KubeError(f"{spec.stack} has an app {spec.name} already", 409) from e
                 raise
-            if pvc := apps.claim(spec):
-                path = f"{_ns(spec.stack)}/persistentvolumeclaims/{apps.claim_name(spec)}"
-                await k.apply(path, pvc)
-            if spec.secret_env:
-                await self._put_secret(
-                    k, spec.stack, apps.secret_name(spec), apps.secret(spec, secret_values)
-                )
-            if svc := apps.service(spec):
-                await k.apply(f"{_ns(spec.stack)}/services/{spec.name}", svc)
+            path = _deploy_path(spec.stack, spec.name)
+            try:
+                await self._needs(k, spec, secret_values, registry_auth, None)
+                await k.apply(path, apps.deployment(spec))
+            except KubeError:
+                await k.delete(path)  # the one it just made; nothing runs it
+                raise
+            await k.adopt(path)  # the create's fields: the apply's alone (review)
+            await self._service(k, spec)
 
         await self._call(project, go)
         self.audit(
@@ -307,6 +322,212 @@ class Stacks:
             project,
             detail={"stack": spec.stack, "app": spec.name, "image": spec.image},
         )
+
+    async def update(
+        self,
+        project: str,
+        spec: AppSpec,
+        secret_values: dict[str, str],
+        user: str,
+        registry_auth: tuple[str, str] | None = None,
+    ) -> list[str]:
+        """Edit an app of ours: the same form, applied as a rolling update (Recreate with
+        a ceph volume). Returns notes on what it left as it was."""
+        try:
+            apps.check(spec, secret_values)
+        except ValueError as e:
+            raise Problem(str(e), 400) from e
+
+        async def go(k: Kube) -> list[str]:
+            path = _deploy_path(spec.stack, spec.name)
+            d = await self._ours(k, spec.stack, spec.name)
+            old = apps.form_of(d) or {}
+            stamp = apps.restarted_of(d)
+            if old and await k.updated_by_us(path):
+                # an app from before: its fields taken over by an apply of the form it
+                # has, so this edit can drop what it no longer sets (review)
+                await k.apply(path, apps.deployment(apps.spec_of(spec.stack, old), stamp))
+                await k.adopt(path)
+            notes, after = await self._needs(k, spec, secret_values, registry_auth, old)
+            if any(secret_values.values()) or registry_auth:
+                # new secret values or credentials: the pods read them when they start
+                stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
+            await k.apply(path, apps.deployment(spec, stamp))
+            await k.adopt(path)
+            await self._service(k, spec)
+            for op, target, body in after:  # what it no longer needs, once it's applied
+                if op == "delete":
+                    await k.delete(target)
+                else:
+                    await k.patch(target, body)
+            return notes
+
+        notes: list[str] = await self._call(project, go)
+        self.audit(
+            user,
+            "k3s.app.edit",
+            project,
+            detail={"stack": spec.stack, "app": spec.name, "image": spec.image},
+        )
+        return notes
+
+    async def _needs(
+        self,
+        k: Kube,
+        spec: AppSpec,
+        secret_values: dict[str, str],
+        registry_auth: tuple[str, str] | None,
+        old: dict[str, Any] | None,
+    ) -> tuple[list[str], list[tuple[str, str, dict[str, Any]]]]:
+        """What the app needs, before its pods start: the claim, its secret values,
+        config files and the registry's credentials. Everything is checked before
+        anything is written, so a refusal changes nothing (D102 review). For an edit
+        (``old``: the form it had), what it no longer needs is returned, to go once the
+        Deployment no longer uses it (a volume is kept)."""
+        ns = _ns(spec.stack)
+        notes: list[str] = []
+        after: list[tuple[str, str, dict[str, Any]]] = []
+        before = (old or {}).get("volume") or {}
+        v = spec.volume
+        secret = f"{ns}/secrets/{kube.name(apps.secret_name(spec), label=False)}"
+        given = {n: val for n, val in secret_values.items() if val}  # empty: keep the set
+        # --- checks
+        if v and v.claim:
+            try:
+                pvc = await k.get(f"{ns}/persistentvolumeclaims/{kube.name(v.claim, label=False)}")
+            except KubeError as e:
+                if e.status == 404:
+                    raise KubeError(f"no claim {v.claim} in stack {spec.stack}", 409) from e
+                raise
+            others = (await self._claim_users(k, spec.stack)).get(v.claim, set()) - {spec.name}
+            if others:
+                who = ", ".join(sorted(others))
+                raise KubeError(f"{who} uses claim {v.claim}: one app per claim", 409)
+            # its class decides one writer or shared, whatever the form said (review)
+            pvc_spec = pvc.get("spec") or {}
+            v.storage_class = str(pvc_spec.get("storageClassName") or v.storage_class)
+            if "ReadWriteOnce" in (pvc_spec.get("accessModes") or []):
+                v.storage_class = "ceph"  # one writer, whatever it's called
+            if v.storage_class == "ceph" and spec.replicas > 1:
+                raise KubeError(f"claim {v.claim} takes one writer: one replica", 409)
+        elif v and before and not before.get("claim"):
+            if before.get("storage_class") != v.storage_class:
+                raise KubeError("a volume's storage can't change: make a new app", 409)
+            if int(before.get("size_gib", 0)) > v.size_gib:
+                raise KubeError("a volume can grow, not shrink", 409)
+        if spec.secret_env:
+            have: set[str] = set()
+            if old is not None:
+                try:
+                    have = set(((await k.get(secret)).get("data") or {}).keys())
+                except KubeError as e:
+                    if e.status != 404:
+                        raise
+            missing = [n for n in spec.secret_env if n not in have and n not in given]
+            if missing:
+                raise KubeError(f"{', '.join(missing)}: a secret value is needed", 400)
+        if spec.registry and not registry_auth and (old or {}).get("registry") != spec.registry:
+            raise KubeError(f"{spec.registry} needs a username and password", 409)  # new host
+        # --- writes
+        if v and not v.claim and (pvc_new := apps.claim(spec)):
+            await k.apply(f"{ns}/persistentvolumeclaims/{apps.claim_name(spec)}", pvc_new)
+        if before and not before.get("claim") and (not v or v.claim):
+            notes.append(f"its volume {spec.name}-data is kept: delete it with the app")
+        if spec.secret_env:
+            await self._put_secret(k, spec.stack, apps.secret_name(spec), apps.secret(spec, given))
+            gone = set((old or {}).get("secret_env") or []) - set(spec.secret_env)
+            if gone:
+                after.append(("patch", secret, {"data": {n: None for n in sorted(gone)}}))
+        elif old and old.get("secret_env"):
+            after.append(("delete", secret, {}))
+        files = f"{ns}/configmaps/{kube.name(apps.files_name(spec), label=False)}"
+        if cm := apps.config_files(spec):
+            await k.apply(files, cm)
+        elif old and old.get("files"):
+            after.append(("delete", files, {}))
+        pull = f"{ns}/secrets/{kube.name(apps.pull_secret_name(spec), label=False)}"
+        if spec.registry and registry_auth:
+            await k.apply(pull, apps.pull_secret(spec, *registry_auth))
+        elif not spec.registry and old and old.get("registry"):
+            after.append(("delete", pull, {}))
+        return notes, after
+
+    async def _claim_users(self, k: Kube, stack: str) -> dict[str, set[str]]:
+        """Claim -> the apps (Deployments) mounting it, in the stack."""
+        users: dict[str, set[str]] = {}
+        path = f"/apis/apps/v1/namespaces/{kube.name(stack)}/deployments"
+        for d in (await k.get(path)).get("items") or []:
+            vols = (((d.get("spec") or {}).get("template") or {}).get("spec") or {}).get(
+                "volumes"
+            ) or []
+            for vol in vols:
+                c = (vol.get("persistentVolumeClaim") or {}).get("claimName")
+                if c:
+                    users.setdefault(str(c), set()).add(str((d.get("metadata") or {}).get("name")))
+        return users
+
+    async def _service(self, k: Kube, spec: AppSpec) -> None:
+        path = f"{_ns(spec.stack)}/services/{spec.name}"
+        if svc := apps.service(spec):
+            await k.apply(path, svc)
+        else:
+            await k.delete(path)
+
+    async def set_image(self, project: str, stack: str, name: str, image: str, user: str) -> None:
+        """Only the image: a rolling update (Recreate with a ceph volume)."""
+
+        async def go(k: Kube) -> None:
+            d = await self._ours(k, stack, name)
+            form = apps.form_of(d)
+            if form is None:
+                raise KubeError(f"{name} has no form to change: use its YAML", 409)
+            spec = apps.spec_of(stack, form)
+            spec.image = image.strip()
+            try:
+                apps.check(spec, {})
+            except ValueError as e:
+                raise KubeError(str(e), 400) from e
+            await k.apply(_deploy_path(stack, name), apps.deployment(spec, apps.restarted_of(d)))
+
+        await self._call(project, go)
+        self.audit(
+            user, "k3s.app.image", project, detail={"stack": stack, "app": name, "image": image}
+        )
+
+    async def yaml(self, project: str, stack: str, name: str) -> dict[str, Any]:
+        """The app's Deployment as the cluster has it, without its bookkeeping."""
+        _not_system(stack)
+
+        async def go(k: Kube) -> dict[str, Any]:
+            return _clean(await k.get(_deploy_path(stack, name)))
+
+        result: dict[str, Any] = await self._call(project, go)
+        return result
+
+    async def set_yaml(
+        self, project: str, stack: str, name: str, obj: dict[str, Any], user: str
+    ) -> None:
+        """A Deployment as edited (cluster admins): applied as given, by the app's field
+        manager, so what's taken out goes. Pod Security still applies in its stacks."""
+        _not_system(stack)
+        meta = obj.get("metadata") if isinstance(obj, dict) else None
+        if (
+            not isinstance(meta, dict)
+            or obj.get("kind") != "Deployment"
+            or obj.get("apiVersion") != "apps/v1"
+            or meta.get("name") != name
+            or meta.get("namespace", stack) != stack
+        ):
+            raise Problem(f"this is for Deployment {name} in {stack} (apps/v1)", 400)
+        body = _clean(obj)
+        body["metadata"]["namespace"] = stack
+
+        async def go(k: Kube) -> None:
+            await k.get(_deploy_path(stack, name))  # it's there: YAML doesn't make apps
+            await k.apply(_deploy_path(stack, name), body)
+
+        await self._call(project, go)
+        self.audit(user, "k3s.app.yaml", project, detail={"stack": stack, "app": name})
 
     async def _put_secret(self, k: Kube, stack: str, secret: str, obj: dict[str, Any]) -> None:
         """Create the Secret, or merge in only the values given (others kept)."""
@@ -367,11 +588,17 @@ class Stacks:
 
         async def go(k: Kube) -> None:
             d = await self._ours(k, stack, name)
-            form = apps.form_of(d) or {}
-            vol = form.get("volume") or {}
-            if replicas > 1 and vol.get("storage_class") == "ceph":
-                raise KubeError("a ceph volume takes one replica; use cephfs to share one", 409)
-            await k.patch(_deploy_path(stack, name), {"spec": {"replicas": replicas}})
+            form = apps.form_of(d)
+            if form is None:
+                raise KubeError(f"{name} has no form to change: use its YAML", 409)
+            spec = apps.spec_of(stack, form)
+            spec.replicas = replicas
+            try:
+                apps.check(spec, {})
+            except ValueError as e:
+                raise KubeError(str(e), 409) from e
+            # through the form, so an edit or a new image keeps the count (review)
+            await k.apply(_deploy_path(stack, name), apps.deployment(spec, apps.restarted_of(d)))
 
         await self._call(project, go)
         self.audit(
@@ -386,12 +613,25 @@ class Stacks:
     ) -> None:
         async def go(k: Kube) -> None:
             await self._ours(k, stack, name)
+            ns = _ns(stack)
             await k.delete(_deploy_path(stack, name))
-            await k.delete(f"{_ns(stack)}/services/{kube.name(name)}")
-            await k.delete(f"{_ns(stack)}/secrets/{kube.name(f'{name}-env', label=False)}")
-            if not keep_volume:
-                claim = kube.name(f"{name}-data", label=False)
-                await k.delete(f"{_ns(stack)}/persistentvolumeclaims/{claim}")
+            await k.delete(f"{ns}/services/{kube.name(name)}")
+            for suffix in ("env", "pull"):
+                await k.delete(f"{ns}/secrets/{kube.name(f'{name}-{suffix}', label=False)}")
+            await k.delete(f"{ns}/configmaps/{kube.name(f'{name}-files', label=False)}")
+            if not keep_volume:  # its own claim, even if the form now names another (review)
+                path = f"{ns}/persistentvolumeclaims/{kube.name(f'{name}-data', label=False)}"
+                try:
+                    pvc = await k.get(path)
+                except KubeError as e:
+                    if e.status != 404:
+                        raise
+                else:
+                    owner = ((pvc.get("metadata") or {}).get("labels") or {}).get(
+                        "app.kubernetes.io/name"
+                    )
+                    if owner == name:
+                        await k.delete(path)
 
         await self._call(project, go)
         self.audit(
@@ -426,6 +666,27 @@ class Stacks:
 
         names = await self._call(project, go)
         self.audit(user, "k3s.stack.delete", project, detail={"stack": stack, "volumes": names})
+
+
+# resourceVersion stays: an apply with it is refused if the app changed since (review)
+BOOKKEEPING = ("managedFields", "uid", "creationTimestamp", "generation")
+
+
+def _clean(obj: dict[str, Any]) -> dict[str, Any]:
+    """An object without what the cluster keeps for itself (status, managed fields...)."""
+    out = {k: v for k, v in obj.items() if k != "status"}
+    meta = {k: v for k, v in (obj.get("metadata") or {}).items() if k not in BOOKKEEPING}
+    ann = {
+        k: v
+        for k, v in (meta.get("annotations") or {}).items()
+        if k != "deployment.kubernetes.io/revision"
+    }
+    if ann:
+        meta["annotations"] = ann
+    else:
+        meta.pop("annotations", None)
+    out["metadata"] = meta
+    return out
 
 
 def _not_system(stack: str) -> None:
