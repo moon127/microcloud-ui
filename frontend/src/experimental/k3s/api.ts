@@ -36,7 +36,8 @@ export interface Cluster {
 export interface Options {
   restricted: boolean;
   pools: { name: string; driver: string }[];
-  networks: { name: string; type: string }[];
+  /** next_address: what "auto" would take now, or null and next_note says why */
+  networks: { name: string; type: string; next_address?: string | null; next_note?: string }[];
   members: number;
   presets: Record<string, { cpu: number; memory_gib: number; disk_gib: number }>;
   has_cluster: boolean;
@@ -56,6 +57,34 @@ export interface NewCluster {
   api_address: string;
 }
 
+/** A load balancer address pool on an uplink (cluster admins). */
+export interface Pool {
+  id: number;
+  uplink: string;
+  first: string;
+  last: string;
+  use: "api" | "services";
+  project: string;
+  created_by: string;
+  next: string | null;
+  error: string;
+}
+
+export interface Uplink {
+  name: string;
+  missing: boolean;
+  error: string;
+  gateway?: string;
+  subnet?: string;
+  ovn_ranges?: string;
+  routes?: string;
+  bgp?: boolean;
+  pools: Pool[];
+}
+
+/** api_address until the cluster's job picks one from the uplink's pools */
+export const AUTO = "auto";
+
 export const STATE: Record<Cluster["state"], string> = {
   creating: "being made",
   ready: "ready",
@@ -74,4 +103,8 @@ export const createCluster = (project: string, body: NewCluster) =>
   send<{ cluster: Cluster }>("POST", `${p(project)}/cluster`, body);
 export const deleteCluster = (project: string, keepVolumes: boolean) =>
   send<{ status: string }>("DELETE", `${p(project)}/cluster?keep_volumes=${keepVolumes}`);
+export const fetchUplinks = () => api<Uplink[]>(`${base}/uplinks`);
+export const addPool = (uplink: string, body: { addresses: string; use: Pool["use"]; project: string }) =>
+  send<{ id: number }>("POST", `${base}/uplinks/${encodeURIComponent(uplink)}/pools`, body);
+export const deletePool = (id: number) => send<{ status: string }>("DELETE", `${base}/pools/${id}`);
 export const kubeconfigUrl = (project: string) => `${p(project)}/cluster/kubeconfig`;

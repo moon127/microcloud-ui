@@ -22,9 +22,11 @@ to `/kubernetes/<project>`. The form asks for:
 - the node size (Small, Medium, Large or custom);
 - the pool for the root disks (Ceph RBD or local; not CephFS);
 - the network;
-- on an OVN network, the API's address: an address on the uplink, for an OVN load
-  balancer. With none, the API is on the first node's address, reachable only from its
-  network;
+- on an OVN network, the API's address, for an OVN load balancer on the uplink:
+  - **the next free one in the uplink's pools** (the default on a network whose uplink
+    has an API pool; see below). Otherwise the form says why there's none;
+  - **this one:** an address you type;
+  - **none:** the API is on the first node's address, reachable only from its network;
 - the k3s release (the `stable` channel by default);
 - the nodes' DNS servers (optional).
 
@@ -32,6 +34,47 @@ Making one takes a few minutes; the page shows each step. When it's **ready**: t
 (VM state, cluster member, address, Ready and version), the API address and **Download
 kubeconfig**. Then `kubectl --kubeconfig <file> get nodes` from anywhere the API's
 address is reachable.
+
+**Load balancer address pools (cluster admins):** at the bottom of the **Kubernetes**
+page, each uplink lists its pools and the next free address in each, with a form to add
+one.
+
+![The Kubernetes page with an uplink's address pools](../screenshots/k3s-clusters.png)
+
+- **Addresses:** a subnet (`192.0.2.64/26`, without its network and broadcast
+  addresses), a range (`192.0.2.11-192.0.2.49`), an open range (`192.0.2.11-`, up to the
+  address before the next OVN routers' range, or the end of the uplink's subnet) or one
+  address.
+- **For:** *Kubernetes APIs* (each cluster's API load balancer) or *Services* (for
+  exposing apps, K4; nothing takes from these yet).
+- **Cluster:** *all* (shared), or one project's cluster, which takes from its own pools
+  before the shared ones.
+
+A pool is refused unless LXD would take load balancers there and something routes to it:
+- it must be inside the uplink's **`ipv4.routes`**. LXD refuses a load balancer anywhere
+  else, even in the uplink's own subnet;
+- it must be clear of the OVN routers' range (`ipv4.ovn.ranges`), the gateway, the
+  subnet's network and broadcast addresses, and the uplink's other pools;
+- **inside the uplink's subnet** it's answered on that subnet. **Outside it** it's
+  reached only through BGP: LXD advertises each load balancer's address to the uplink's
+  BGP peers (`bgp.peers.*`), so a pool there needs those. A pool can't be partly in.
+
+So, for example, on a BGP uplink routing `203.0.113.0/24`, `203.0.113.0/26` could take the
+clusters' APIs, `203.0.113.64/26` shared Services, and `203.0.113.128/26` one project's
+Services. On an uplink without BGP, a range below the OVN routers' range does.
+
+A new cluster takes the first address in the pools that LXD doesn't already count as in
+use in any project: forwards and load balancers, instances' addresses, networks' subnets,
+OVN routers' uplink and SNAT addresses, and NICs' external routes. One pick at a time:
+LXD doesn't serialise load balancers on different networks. If something outside the app
+takes the address meanwhile, LXD refuses it and the job tries the next, up to five. If
+the uplink changes so that a pool no longer fits, the page says why and nothing is
+picked from it. A pool on an uplink that's gone is listed so it can be deleted. IPv4 only.
+
+Why not LXD's own pick (a load balancer asked for on `0.0.0.0`)? LXD chooses at random
+anywhere in the uplink's `ipv4.routes`, which on a BGP uplink can be broad and cover
+networks LXD knows nothing about. And the OVN routers' range can't be shared: LXD gives
+routers the next address there without checking load balancers.
 
 **Volumes:** two StorageClasses, `ceph` (Ceph RBD, ReadWriteOnce, the default) and
 `cephfs` (ReadWriteMany), when the pools exist. A claim becomes an LXD custom volume
@@ -68,7 +111,8 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 
 | # | Steps | Expect |
 |---|---|---|
-| K1 | Kubernetes → make a one-node cluster with an API address on the uplink | Each step shown; ready in about five minutes; the nodes table Ready |
+| K0 | Kubernetes → Load balancer address pools: add an API pool below the OVN range (`first-`); a subnet outside the uplink's subnet (BGP); one inside the OVN range | The pools and their next free addresses; the last refused ("overlaps") |
+| K1 | Kubernetes → make a one-node cluster, the API on the next free address in the pools | Each step shown; ready in about five minutes; the nodes table Ready; the API on the address offered |
 | K2 | Download kubeconfig; `kubectl get nodes`, `kubectl get storageclass` | The node; `ceph` (default) and `cephfs` |
 | K3 | A PVC on `ceph` and one on `cephfs`, used by a pod | Bound; `csi-…` volumes on the Volumes page |
 | K4 | Delete the cluster, keeping volumes off | VMs, load balancer and identity gone; the `csi-…` volumes too |

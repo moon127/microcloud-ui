@@ -216,3 +216,69 @@ async def test_csi_identity_volumes_and_lb(ops):
     )
     with pytest.raises(LXDError):
         await ops.delete_lb("web", "ovn1", "192.0.2.200")
+
+
+@respx.mock
+async def test_uplinks_and_used_addresses(ops):
+    respx.get(f"{EP1}/1.0/networks/ovn1").mock(return_value=lxd_ok({"config": {"network": "UP"}}))
+    assert await ops.uplink_of("web", "ovn1") == "UP"
+    nets = respx.get(f"{EP1}/1.0/networks").mock(
+        return_value=lxd_ok(
+            [
+                {"name": "UP", "type": "physical", "managed": True, "config": {"a": "1"}},
+                {"name": "eno1", "type": "physical", "managed": False},
+                {
+                    "name": "ovn1",
+                    "type": "ovn",
+                    "managed": True,
+                    "config": {
+                        "network": "UP",
+                        "volatile.network.ipv4.address": "198.51.100.50",
+                        "ipv4.nat.address": "198.51.100.51",
+                    },
+                },
+                {
+                    "name": "ovn2",
+                    "type": "ovn",
+                    "config": {"network": "OTHER", "volatile.network.ipv4.address": "192.0.2.50"},
+                },
+                {"name": "ovn3", "type": "ovn", "config": {"network": "UP"}},  # none yet
+            ]
+        )
+    )
+    assert await ops.uplinks() == [("UP", {"a": "1"})]
+    alloc = respx.get(f"{EP1}/1.0/network-allocations").mock(
+        return_value=lxd_ok(
+            [
+                {"addresses": "198.51.100.11/32", "type": "network-forward"},
+                {"addresses": "198.51.100.64/28", "type": "network", "nat": False},
+                {"addresses": "2001:db8::1/128", "type": "network-forward"},
+                {"addresses": "", "type": "instance"},
+            ]
+        )
+    )
+    insts = respx.get(f"{EP1}/1.0/instances").mock(
+        return_value=lxd_ok(
+            [
+                {
+                    "expanded_devices": {
+                        "eth0": {"type": "nic", "ipv4.routes.external": "203.0.113.8/29, x"},
+                        "root": {"type": "disk"},
+                    }
+                },
+                {},
+            ]
+        )
+    )
+    used = {str(n) for n in await ops.used_addresses("UP")}
+    # the allocations, the router's uplink address and SNAT address, a NIC's external
+    # route: what LXD counts as in use (D102 review)
+    assert used == {
+        "198.51.100.11/32",
+        "198.51.100.64/28",
+        "198.51.100.50/32",
+        "198.51.100.51/32",
+        "203.0.113.8/29",
+    }
+    for route in (alloc, nets, insts):
+        assert route.calls.last.request.url.params["all-projects"] == "true"

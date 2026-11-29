@@ -10,6 +10,7 @@ import {
   fetchCluster,
   fetchOptions,
   fetchVersions,
+  AUTO,
   kubeconfigUrl,
   STATE,
   type Cluster,
@@ -131,7 +132,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
             void run(`Delete cluster ${c.name}`, () => deleteCluster(c.project, keep).then(onDeleted));
           }}
         >
-          <p>Its VMs{c.api_address ? ", the API's load balancer" : ""} and the CSI driver's identity go.</p>
+          <p>Its VMs{c.api_address && c.api_address !== AUTO ? ", the API's load balancer" : ""} and the CSI driver's identity go.</p>
           <label>
             <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep its volumes (LXD
             custom volumes named csi-…, in {c.project})
@@ -173,19 +174,28 @@ function Form({
 }) {
   const { run } = useActions();
   const pools = o.pools.filter((p) => p.driver !== "cephfs");
+  const firstNet = o.networks.find((n) => n.type === "ovn") ?? o.networks[0];
   const [f, setF] = useState<NewCluster>({
     name: "dev",
     nodes: 1,
     preset: "small",
     pool: pools[0]?.name ?? "",
-    network: (o.networks.find((n) => n.type === "ovn") ?? o.networks[0])?.name ?? "",
+    network: firstNet?.name ?? "",
     version: dflt,
     dns: [],
     api_address: "",
   });
   const [dns, setDns] = useState("");
+  // the API's address: the next free one in the uplink's pools where there is one, on
+  // whichever network is picked, until the user chooses (D102 review)
+  const [lb, setLb] = useState<"auto" | "typed" | "none" | null>(null);
   const set = (patch: Partial<NewCluster>) => setF({ ...f, ...patch });
-  const ovn = o.networks.find((n) => n.name === f.network)?.type === "ovn";
+  const net = o.networks.find((n) => n.name === f.network);
+  const ovn = net?.type === "ovn";
+  const next = ovn ? net?.next_address : null;
+  const chosen = lb ?? (next ? "auto" : "none");
+  const mode = chosen === "auto" && !next ? "none" : chosen;
+  const apiAddress = !ovn ? "" : mode === "auto" ? AUTO : mode === "typed" ? f.api_address : "";
   const versions = [...new Set(Object.values(channels))].sort().reverse();
   const tooFew = f.nodes === 3 && o.members > 0 && o.members < 3;
   return (
@@ -193,7 +203,7 @@ function Form({
       aria-label="Make a cluster"
       onSubmit={(e) => {
         e.preventDefault();
-        const body = { ...f, dns: dns.split(/[\s,]+/).filter(Boolean), api_address: ovn ? f.api_address : "" };
+        const body = { ...f, dns: dns.split(/[\s,]+/).filter(Boolean), api_address: apiAddress };
         void run(`Make cluster ${f.name}`, () => createCluster(project, body).then(onMade));
       }}
     >
@@ -278,10 +288,33 @@ function Form({
         </select>
       </label>
       {ovn && (
-        <label className="field">
-          The API&apos;s address (an OVN load balancer on the uplink; empty: none, the API on a node&apos;s address)
-          <input value={f.api_address} placeholder="e.g. 192.0.2.20" onChange={(e) => set({ api_address: e.target.value })} />
-        </label>
+        <fieldset>
+          <legend>The API&apos;s address (an OVN load balancer on the uplink)</legend>
+          {next && (
+            <label>
+              <input type="radio" name="lb" checked={mode === "auto"} onChange={() => setLb("auto")} /> The next free one in the
+              uplink&apos;s pools (now {next})
+            </label>
+          )}
+          <label>
+            <input type="radio" name="lb" checked={mode === "typed"} onChange={() => setLb("typed")} /> This one:{" "}
+            <input
+              aria-label="API address"
+              value={f.api_address}
+              placeholder="e.g. 192.0.2.20"
+              required={mode === "typed"}
+              onChange={(e) => {
+                setLb("typed"); // typing in it picks it; tabbing through doesn't (D102 review)
+                set({ api_address: e.target.value });
+              }}
+            />
+          </label>
+          <label>
+            <input type="radio" name="lb" checked={mode === "none"} onChange={() => setLb("none")} /> None: the API on a node&apos;s
+            address, reachable only from its network
+          </label>
+          {!next && net?.next_note && <p className="muted">No address to pick: {net.next_note}.</p>}
+        </fieldset>
       )}
       <label className="field">
         k3s version

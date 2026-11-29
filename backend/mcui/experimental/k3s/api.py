@@ -12,11 +12,12 @@ import time
 from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from mcui.api.deps import (
+    AdminDep,
     ProjectManageDep,
     ProjectReadDep,
     ScopeDep,
@@ -54,7 +55,7 @@ class Create(BaseModel):
     network: str = Field(pattern=NAME, max_length=63)
     version: str = Field(default=DEFAULT_VERSION, max_length=40)
     dns: list[str] = Field(default_factory=list, max_length=3)
-    api_address: str = Field(default="", max_length=45)
+    api_address: str = Field(default="", max_length=45)  # or "auto": the uplink's next free
 
     def spec(self) -> Spec:
         if self.preset == "custom":
@@ -113,7 +114,7 @@ def _usable(version: str) -> bool:
 
 
 @router.get("/projects/{project}/options")
-async def options(project: ProjectName, _: ProjectManageDep, k3s: K3sDep) -> dict[str, Any]:
+async def options(project: ProjectName, session: ProjectManageDep, k3s: K3sDep) -> dict[str, Any]:
     """What the create form offers in this project: for those who may make one, as it
     tells of the cluster's pools and members (D81's cluster views; D102 review)."""
     ops = k3s.ops()
@@ -126,10 +127,34 @@ async def options(project: ProjectName, _: ProjectManageDep, k3s: K3sDep) -> dic
         members = await ops.members()
     except LXDError as e:
         raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+    # what "auto" would take now on each OVN network, or why not; for cluster admins only,
+    # as it's worked out from every project's addresses (D102 review). A failure here
+    # leaves the rest of the form working.
+    auto: dict[str, tuple[str | None, str]] = {}
+    cache: dict[str, Any] = {}
+    for n, t in nets:
+        if t != "ovn":
+            continue
+        if not session.user.is_admin:
+            auto[n] = (None, "only cluster admins see the pools")
+            continue
+        try:
+            auto[n] = await k3s.next_address(project, n, cache=cache)
+        except (Problem, LXDError) as e:
+            auto[n] = (None, str(e))
     return {
         "restricted": config.get("restricted") == "true",
         "pools": [{"name": n, "driver": d} for n, d in pools],
-        "networks": [{"name": n, "type": t} for n, t in nets if t in ("ovn", "bridge")],
+        "networks": [
+            {
+                "name": n,
+                "type": t,
+                "next_address": auto.get(n, (None, ""))[0],
+                "next_note": auto.get(n, (None, ""))[1],
+            }
+            for n, t in nets
+            if t in ("ovn", "bridge")
+        ],
         "members": len(members),
         "presets": {k: vars(v) for k, v in nodes.PRESETS.items()},
         "has_cluster": k3s.row(project) is not None,
@@ -182,6 +207,50 @@ async def kubeconfig(
             "cache-control": "no-store",
         },
     )
+
+
+class NewPool(BaseModel):
+    # a subnet, first-last, first- (to the OVN range or the subnet's end) or one address
+    addresses: str = Field(max_length=40)
+    use: Literal["api", "services"] = "api"
+    project: str = Field(default="", pattern=r"^$|" + NAME, max_length=63)  # "": shared
+
+
+@router.get("/uplinks")
+async def uplinks(_: AdminDep, k3s: K3sDep) -> list[dict[str, Any]]:
+    """Each uplink's load balancer address pools (cluster admins)."""
+    try:
+        return await k3s.uplinks()
+    except Problem as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except LXDError as e:
+        raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+
+
+@router.post("/uplinks/{uplink}/pools")
+async def add_pool(
+    uplink: Annotated[str, Path(pattern=NAME, max_length=63)],
+    body: NewPool,
+    session: AdminDep,
+    k3s: K3sDep,
+) -> dict[str, Any]:
+    try:
+        return await k3s.add_pool(
+            uplink, body.addresses, body.use, body.project, session.user.username
+        )
+    except Problem as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except LXDError as e:
+        raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+
+
+@router.delete("/pools/{pool_id}")
+async def delete_pool(pool_id: int, session: AdminDep, k3s: K3sDep) -> dict[str, str]:
+    try:
+        k3s.delete_pool(pool_id, session.user.username)
+    except Problem as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    return {"status": "deleted"}
 
 
 def make(services: Services) -> K3s:

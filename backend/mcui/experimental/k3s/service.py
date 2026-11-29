@@ -10,6 +10,7 @@ why, and the cluster can then be deleted (which cleans up whatever was made).
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import secrets
@@ -20,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from mcui import experimental
-from mcui.experimental.k3s import nodes
+from mcui.experimental.k3s import addresses, nodes
 from mcui.experimental.k3s.nodes import Size
 from mcui.experimental.k3s.ops import Ops
 from mcui.lxd.client import LXDError
@@ -51,7 +52,21 @@ TABLES = [
         created_by TEXT NOT NULL,
         created_at REAL NOT NULL,
         updated_at REAL NOT NULL
-    )"""
+    )""",
+    # load balancer address pools on uplinks (addresses.py); lb_address: the API load
+    # balancer's address once it's being made, so a delete removes only its own
+    """CREATE TABLE exp_k3s_pools (
+        id INTEGER PRIMARY KEY,
+        uplink TEXT NOT NULL,
+        first TEXT NOT NULL,
+        last TEXT NOT NULL,
+        use TEXT NOT NULL,
+        project TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_at REAL NOT NULL
+    );
+    ALTER TABLE exp_k3s_clusters ADD COLUMN lb_address TEXT NOT NULL DEFAULT '';
+    UPDATE exp_k3s_clusters SET lb_address = api_address""",
 ]
 SECRET_COLUMNS = ("token", "kubeconfig")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
@@ -62,6 +77,10 @@ RESTRICTED_REFUSAL = (
     "Use an unrestricted project for now."
 )
 API_PORT = 6443
+AUTO = "auto"  # the API address to pick from the uplink's pools when the cluster is made
+PICK_TRIES = 5  # something outside the app may take the one picked first
+USES = ("api", "services")  # what a pool is for: clusters' APIs; Services (K4)
+IN_USE = "overlaps with another network or NIC"  # LXD's refusal of an address in use
 
 
 class Problem(Exception):
@@ -96,6 +115,7 @@ class K3s:
         self.deadlines = {"ready": 900.0, "csi": 900.0, **(deadlines or {})}
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self._status: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._pick_lock = asyncio.Lock()
         experimental.tables(self.db, "k3s", TABLES)
         # a job a restart cut short can't be resumed: say so, so it can be deleted
         self.db.execute(
@@ -172,7 +192,13 @@ class K3s:
         nets = dict(await ops.networks(project))
         if spec.network not in nets:
             raise Problem(f"no network {spec.network} in project {project}")
-        if spec.api_address:
+        if spec.api_address == AUTO:
+            if nets[spec.network] != "ovn":
+                raise Problem("the API's address needs an OVN network (a load balancer)")
+            got, why = await self.next_address(project, spec.network)
+            if got is None:
+                raise Problem(f"no load balancer address for the API: {why}")
+        elif spec.api_address:
             try:
                 spec.api_address = nodes.check_ip(spec.api_address)
             except ValueError as e:
@@ -291,9 +317,14 @@ class K3s:
             for n in names:
                 await self._run(ops, project, n, nodes.dns_script(row["dns"]), "setting DNS")
 
-        if row["api_address"]:
+        if row["api_address"] == AUTO:
+            step("the API's load balancer, on the uplink's next free address")
+            row["api_address"] = await self._auto_lb(ops, project, row["network"], addrs)
+        elif row["api_address"]:
             step(f"the API's load balancer on {row['api_address']}")
-            await ops.create_lb(project, row["network"], row["api_address"], addrs, API_PORT)
+            listen = row["api_address"]
+            if not await self._create_lb(ops, project, row["network"], listen, addrs):
+                raise Problem(f"{listen} is in use already: delete this cluster, pick another")
 
         sans = [a for a in [row["api_address"], *addrs.values()] if a]
         first = names[0]
@@ -338,6 +369,194 @@ class K3s:
         self._set(
             project, kubeconfig=nodes.kubeconfig(raw, server), state="ready", step="", note=note
         )
+
+    async def _create_lb(
+        self, ops: Ops, project: str, network: str, listen: str, backends: dict[str, str]
+    ) -> bool:
+        """The API's load balancer on ``listen``; ``False`` if LXD refused the address as in
+        use. Its address is recorded first, so a delete removes it even if the app stopped
+        before LXD answered; and cleared on that refusal, so a delete never removes someone
+        else's (D102 review)."""
+        self._set(project, lb_address=listen)
+        try:
+            await ops.create_lb(project, network, listen, backends, API_PORT)
+        except LXDError as e:
+            if IN_USE not in str(e):
+                raise
+            self._set(project, lb_address="")
+            return False
+        return True
+
+    async def _auto_lb(self, ops: Ops, project: str, network: str, backends: dict[str, str]) -> str:
+        """A load balancer on the first free address of the uplink's API pools; the next one
+        if LXD says it's in use. One pick at a time: LXD doesn't serialise them, and two
+        networks' load balancers could otherwise share an address (D102 review)."""
+        tried: set[str] = set()
+        async with self._pick_lock:
+            for _ in range(PICK_TRIES):
+                listen, why = await self.next_address(project, network, "api", tried)
+                if listen is None:
+                    raise Problem(f"no load balancer address for the API: {why}")
+                if await self._create_lb(ops, project, network, listen, backends):
+                    self._set(project, api_address=listen)
+                    return listen
+                tried.add(listen)
+        raise Problem(f"the load balancer addresses tried were all in use: {sorted(tried)}")
+
+    # --- load balancer address pools --------------------------------------------------
+
+    def pools(self, uplink: str | None = None) -> list[dict[str, Any]]:
+        q = "SELECT id, uplink, first, last, use, project, created_by FROM exp_k3s_pools"
+        args: tuple[str, ...] = ()
+        if uplink is not None:
+            q += " WHERE uplink = ?"
+            args = (uplink,)
+        cur = self.db.execute(q + " ORDER BY id", args)
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
+
+    async def _uplink(self, ops: Ops, name: str, cache: dict[str, Any]) -> addresses.Uplink:
+        """The uplink ``name`` (once per ``cache``); a Problem if it isn't one."""
+        if "configs" not in cache:
+            cache["configs"] = dict(await ops.uplinks())
+        config = cache["configs"].get(name)
+        if config is None:
+            raise Problem(f"{name} isn't a physical uplink network: type an address instead")
+        try:
+            return addresses.Uplink.of(name, config)
+        except ValueError as e:  # a value LXD took that Python's parser doesn't
+            raise Problem(f"uplink {name}'s IPv4 settings can't be read: {e}") from e
+
+    async def _used(self, ops: Ops, uplink: str, cache: dict[str, Any]) -> list[Any]:
+        key = "used:" + uplink
+        if key not in cache:
+            cache[key] = await ops.used_addresses(uplink)
+        return list(cache[key])
+
+    def _pool_error(self, up: addresses.Uplink, pool: dict[str, Any]) -> str:
+        """Why a stored pool no longer fits its uplink (it changed since), or ''."""
+        others = [
+            (addresses.address(p["first"]), addresses.address(p["last"]))
+            for p in self.pools(up.name)
+            if p["id"] != pool["id"]
+        ]
+        try:
+            lo, hi = addresses.address(pool["first"]), addresses.address(pool["last"])
+            addresses.check_pool(up, lo, hi, others)
+        except ValueError as e:
+            return str(e)
+        return ""
+
+    async def uplinks(self) -> list[dict[str, Any]]:
+        """Each uplink with its pools and their next free addresses; pools of an uplink
+        that's gone too, so they can be removed."""
+        ops = self._ops()
+        cache: dict[str, Any] = {}
+        out = []
+        names = [n for n, _ in await ops.uplinks()]
+        for name in names:
+            item: dict[str, Any] = {"name": name, "missing": False, "error": "", "pools": []}
+            try:
+                up = await self._uplink(ops, name, cache)
+            except Problem as e:
+                item["error"] = str(e)
+                item["pools"] = [{**p, "next": None, "error": ""} for p in self.pools(name)]
+                out.append(item)
+                continue
+            item.update(
+                gateway=str(up.gateway or ""),
+                subnet=str(up.subnet or ""),
+                ovn_ranges=cache["configs"][name].get("ipv4.ovn.ranges", ""),
+                routes=", ".join(map(str, up.routes)),
+                bgp=up.bgp,
+            )
+            used = await self._used(ops, name, cache)
+            for p in self.pools(name):
+                error = self._pool_error(up, p)
+                lo, hi = addresses.address(p["first"]), addresses.address(p["last"])
+                nxt = None if error else addresses.pick(lo, hi, used)
+                item["pools"].append({**p, "next": nxt, "error": error})
+            out.append(item)
+        gone = sorted({p["uplink"] for p in self.pools()} - set(names))
+        for name in gone:
+            out.append(
+                {
+                    "name": name,
+                    "missing": True,
+                    "error": "this uplink is gone",
+                    "pools": [{**p, "next": None, "error": ""} for p in self.pools(name)],
+                }
+            )
+        return out
+
+    async def add_pool(
+        self, uplink: str, text: str, use: str, project: str, user: str
+    ) -> dict[str, Any]:
+        ops = self._ops()
+        up = await self._uplink(ops, uplink, {})
+        if use not in USES:
+            raise Problem(f"a pool is for {' or '.join(USES)}")
+        if project:
+            try:
+                await ops.project_config(project)
+            except LXDError as e:
+                raise Problem(f"no project {project}") from e
+        others = [
+            (addresses.address(p["first"]), addresses.address(p["last"]))
+            for p in self.pools(uplink)
+        ]
+        try:
+            lo, hi = addresses.parse_pool(up, text)
+            addresses.check_pool(up, lo, hi, others)
+        except ValueError as e:
+            raise Problem(str(e)) from e
+        cur = self.db.execute(
+            "INSERT INTO exp_k3s_pools (uplink, first, last, use, project, created_by, "
+            "created_at) VALUES (?,?,?,?,?,?,?)",
+            (uplink, str(lo), str(hi), use, project, user, self.clock()),
+        )
+        detail = {"uplink": uplink, "pool": f"{lo}-{hi}", "use": use, "project": project}
+        self.store.audit(user, "k3s.pool.add", project or None, detail=detail)
+        return {"id": cur.lastrowid, **detail}
+
+    def delete_pool(self, pool_id: int, user: str) -> None:
+        found = [p for p in self.pools() if p["id"] == pool_id]
+        if not found:
+            raise Problem(f"no pool {pool_id}")
+        p = found[0]
+        self.db.execute("DELETE FROM exp_k3s_pools WHERE id = ?", (pool_id,))
+        detail = {"uplink": p["uplink"], "pool": f"{p['first']}-{p['last']}", "use": p["use"]}
+        self.store.audit(user, "k3s.pool.delete", p["project"] or None, detail=detail)
+
+    async def next_address(
+        self,
+        project: str,
+        network: str,
+        use: str = "api",
+        skip: Iterable[str] = (),
+        cache: dict[str, Any] | None = None,
+    ) -> tuple[str | None, str]:
+        """The first free address for ``use`` on ``network``'s uplink: the project's own
+        pools first, then shared ones. (address, '') or (None, why not)."""
+        ops = self._ops()
+        cache = {} if cache is None else cache
+        uplink = await ops.uplink_of(project, network)
+        up = await self._uplink(ops, uplink, cache)
+        pools = [p for p in self.pools(uplink) if p["use"] == use]
+        pools = [p for p in pools if p["project"] == project] + [
+            p for p in pools if not p["project"]
+        ]
+        if not pools:
+            return None, f"uplink {uplink} has no {use} pool (cluster admins: the Kubernetes page)"
+        used = await self._used(ops, uplink, cache)
+        used += [ipaddress.IPv4Network(s) for s in skip]
+        for p in pools:
+            if self._pool_error(up, p):
+                continue
+            got = addresses.pick(addresses.address(p["first"]), addresses.address(p["last"]), used)
+            if got:
+                return got, ""
+        return None, f"uplink {uplink}'s {use} pools have no free address"
 
     async def _run(
         self, ops: Ops, project: str, node: str, script: str, what: str, timeout: float = 900
@@ -445,9 +664,9 @@ class K3s:
             # every csi-* in the project, which may hold a kept one (D102 review)
             step("listing the cluster's volumes")
             theirs = await self._volumes(ops, project, row)
-        if row["api_address"]:
+        if row["lb_address"]:  # only one it made (or was making)
             step("removing the API's load balancer")
-            await ops.delete_lb(project, row["network"], row["api_address"])
+            await ops.delete_lb(project, row["network"], row["lb_address"])
         step("deleting the node VMs")
         for inst in await self._ours(ops, project, row):
             await ops.delete_vm(project, inst["name"])

@@ -229,6 +229,7 @@ export const PAGES: {
   { file: "users.png", path: "/users", wait: "ops-oncall" },
   { file: "audit.png", path: "/audit", wait: "before-upgrade" },
   { file: "k3s-cluster.png", path: "/kubernetes/lab", wait: "apps-3", experimental: ["k3s"] }, // experimental: k3s
+  { file: "k3s-clusters.png", path: "/kubernetes", wait: "203.0.113.65", experimental: ["k3s"] }, // experimental: k3s
   // what a project user sees: ops-oncall, operator in web and lab
   { file: "project-user.png", path: "/?range=86400", wait: "web-1", full: true, user: "ops-oncall" },
   { file: "project-user-instance.png", path: "/instances/web/web-1?range=86400", wait: "Console", user: "ops-oncall" },

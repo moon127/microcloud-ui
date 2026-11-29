@@ -3,6 +3,7 @@ LXD), and the routes."""
 
 import asyncio
 import json
+from ipaddress import ip_network
 
 import httpx
 import pytest
@@ -57,6 +58,25 @@ class FakeOps:
         self.volumes = [("remote", "csi-abc"), ("remote-fs", "csi-def"), ("remote", "csi-old")]
         self.pvs = ["pvc-a-bc", "pvc-d-ef"]
         self.identity = False
+        self.uplink_config = {
+            "ipv4.gateway": "198.51.100.1/24",
+            "ipv4.ovn.ranges": "198.51.100.50-198.51.100.254",
+            "ipv4.routes": "198.51.100.0/24,203.0.113.0/24",
+            "bgp.peers.gw.address": "198.51.100.1",
+        }
+        # a forward, a router, a NIC's external route
+        self.used = [ip_network("198.51.100.11/32"), ip_network("198.51.100.50/32")]
+        self.used.append(ip_network("203.0.113.0/30"))
+        self.lb_taken: set[str] = set()  # taken by someone else after the pick
+
+    async def uplink_of(self, project, network):
+        return "UP"
+
+    async def uplinks(self):
+        return [("UP", dict(self.uplink_config))]
+
+    async def used_addresses(self, uplink):
+        return self.used + [ip_network(lb[1]) for lb in self.lbs]
 
     async def project_config(self, project):
         return dict(self.config)
@@ -149,6 +169,9 @@ class FakeOps:
         self.volumes.remove((pool, name))
 
     async def create_lb(self, project, network, listen, backends, port):
+        await asyncio.sleep(0)  # another job may run meanwhile
+        if listen in self.lb_taken or any(lb[1] == listen for lb in self.lbs):
+            raise LXDError(f'Listen address "{listen}" overlaps with another network or NIC', 400)
         self.lbs.append((network, listen, dict(backends), port))
 
     async def delete_lb(self, project, network, listen):
@@ -161,15 +184,8 @@ def k3s_with(ops, **kw):
 
 
 def spec(n=1, **kw):
-    return Spec(
-        name="dev",
-        nodes=n,
-        size=SIZE,
-        pool="remote",
-        network="ovn1",
-        version=nodes.DEFAULT_VERSION,
-        **kw,
-    )
+    kw = {"network": "ovn1", **kw}
+    return Spec(name="dev", nodes=n, size=SIZE, pool="remote", version=nodes.DEFAULT_VERSION, **kw)
 
 
 async def finish(k, project="web"):
@@ -420,8 +436,13 @@ async def test_routes(svc):
         assert v == {"default": "v1.37.2+k3s1", "channels": {"stable": "v1.37.2+k3s1"}}
         o = (await c.get("/api/experimental/k3s/projects/web/options")).json()
         assert o["networks"] == [
-            {"name": "ovn1", "type": "ovn"},
-            {"name": "lxdbr0", "type": "bridge"},
+            {
+                "name": "ovn1",
+                "type": "ovn",
+                "next_address": None,
+                "next_note": "uplink UP has no api pool (cluster admins: the Kubernetes page)",
+            },
+            {"name": "lxdbr0", "type": "bridge", "next_address": None, "next_note": ""},
         ]
         assert o["members"] == 3 and not o["restricted"] and not o["has_cluster"]
         assert o["presets"]["small"] == {"cpu": 2, "memory_gib": 4, "disk_gib": 20}

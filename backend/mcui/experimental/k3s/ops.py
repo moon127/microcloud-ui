@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 from typing import Any
 
 from mcui.lxd import operations
 from mcui.lxd.client import LXDClient, LXDError
 
 MAX_OUTPUT = 256 * 1024  # of a command's recorded output kept
+ALL = {"all-projects": "true"}
 CSI_PERMISSIONS = ("can_view", "storage_volume_manager", "can_edit_instances")
 
 
@@ -63,6 +65,47 @@ class Ops:
     async def networks(self, project: str) -> list[tuple[str, str]]:
         nets = await self.lxd.get("/1.0/networks", recursion=1, project=project) or []
         return [(n["name"], n["type"]) for n in nets if n.get("managed")]
+
+    async def uplink_of(self, project: str, network: str) -> str:
+        """The uplink an OVN network sits on."""
+        n = await self.lxd.get(f"/1.0/networks/{network}", project=project)
+        return str(((n or {}).get("config") or {}).get("network", ""))
+
+    async def uplinks(self) -> list[tuple[str, dict[str, str]]]:
+        """The physical (uplink) networks and their config."""
+        nets = await self.lxd.get("/1.0/networks", recursion=1) or []
+        return [
+            (n["name"], dict(n.get("config") or {}))
+            for n in nets
+            if n.get("managed") and n.get("type") == "physical"
+        ]
+
+    async def used_addresses(self, uplink: str) -> list[ipaddress.IPv4Network]:
+        """What LXD counts as in use when it checks a listen address, in every project
+        (``checkAddressNotInUse``; D102 review): its allocations (forwards, load balancers,
+        NICs, networks' subnets), and what they leave out: OVN routers' uplink addresses and
+        SNAT addresses, and instance NICs' external routes."""
+        used: list[ipaddress.IPv4Network] = []
+
+        def add(value: object) -> None:
+            for part in str(value or "").split(","):
+                with contextlib.suppress(ValueError):
+                    net = ipaddress.ip_network(part.strip(), strict=False)
+                    if isinstance(net, ipaddress.IPv4Network):
+                        used.append(net)
+
+        for a in await self.lxd.get("/1.0/network-allocations", **ALL) or []:
+            add(a.get("addresses"))
+        for n in await self.lxd.get("/1.0/networks", recursion=1, **ALL) or []:
+            config = n.get("config") or {}
+            if n.get("type") == "ovn" and config.get("network") == uplink:
+                add(config.get("volatile.network.ipv4.address"))
+                add(config.get("ipv4.nat.address"))
+        for i in await self.lxd.get("/1.0/instances", recursion=1, **ALL) or []:
+            for dev in (i.get("expanded_devices") or {}).values():
+                if dev.get("type") == "nic":
+                    add(dev.get("ipv4.routes.external"))
+        return used
 
     # --- nodes ------------------------------------------------------------------------
 

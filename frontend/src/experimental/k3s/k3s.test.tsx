@@ -53,6 +53,7 @@ const at = (s = session()) => renderAt(<ClusterPage />, { url: "/kubernetes/lab"
 describe("k3s clusters (D102)", () => {
   it("lists clusters and starts one in a project without", async () => {
     vi.spyOn(api, "fetchClusters").mockResolvedValue([CLUSTER]);
+    vi.spyOn(api, "fetchUplinks").mockResolvedValue([]);
     vi.spyOn(core, "fetchProjects").mockResolvedValue([{ name: "lab" }, { name: "web" }] as core.Project[]);
     renderAt(<ClustersPage />, { url: "/kubernetes" });
     const row = (await screen.findByRole("link", { name: "lab" })).closest("tr")!;
@@ -76,7 +77,10 @@ describe("k3s clusters (D102)", () => {
     fireEvent.click(form.getByLabelText(/High availability/));
     fireEvent.change(form.getByLabelText(/Node size/), { target: { value: "custom" } });
     fireEvent.change(form.getByLabelText("CPU"), { target: { value: "3" } });
-    fireEvent.change(form.getByLabelText(/The API's address/), { target: { value: "192.0.2.20" } });
+    expect(form.queryByLabelText(/next free one/)).toBeNull(); // no range on the uplink
+    expect(form.getByLabelText(/None: the API/)).toBeChecked();
+    fireEvent.click(form.getByLabelText(/This one/));
+    fireEvent.change(form.getByLabelText("API address"), { target: { value: "192.0.2.20" } });
     fireEvent.change(form.getByLabelText(/DNS servers/), { target: { value: "192.0.2.53, 1.1.1.1" } });
     fireEvent.click(form.getByRole("button", { name: "Make the cluster" }));
     await waitFor(() => expect(make).toHaveBeenCalled());
@@ -87,10 +91,75 @@ describe("k3s clusters (D102)", () => {
     ]);
     // on a bridge: no load balancer, so no address field and none sent
     fireEvent.change(form.getByLabelText(/^Network/), { target: { value: "lxdbr0" } });
-    expect(form.queryByLabelText(/The API's address/)).toBeNull();
+    expect(form.queryByRole("group", { name: /The API's address/ })).toBeNull();
     fireEvent.click(form.getByRole("button", { name: "Make the cluster" }));
     await waitFor(() => expect(make).toHaveBeenCalledTimes(2));
     expect(make.mock.calls[1][1]).toEqual(expect.objectContaining({ network: "lxdbr0", api_address: "" }));
+  });
+
+  it("picks the API's address from the uplink's pools, or takes one typed", async () => {
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: null });
+    vi.spyOn(api, "fetchOptions").mockResolvedValue({
+      ...OPTIONS,
+      networks: [
+        { name: "ovn0", type: "ovn", next_address: null, next_note: "uplink UP has no api pool" },
+        { name: "ovn1", type: "ovn", next_address: "192.0.2.11", next_note: "" },
+      ],
+    });
+    vi.spyOn(api, "fetchVersions").mockResolvedValue({ default: "v1.37.2+k3s1", channels: {} });
+    const make = vi.spyOn(api, "createCluster").mockResolvedValue({ cluster: CLUSTER });
+    at();
+    const form = within(await screen.findByRole("form", { name: "Make a cluster" }));
+    // the first network has no pool: none, and why
+    expect(form.getByLabelText(/None: the API/)).toBeChecked();
+    expect(form.getByText(/No address to pick: uplink UP has no api pool/)).toBeInTheDocument();
+    // another network with one: picked by default there too (D102 review)
+    fireEvent.change(form.getByLabelText(/^Network/), { target: { value: "ovn1" } });
+    expect(form.getByLabelText(/next free one.*now 192.0.2.11/)).toBeChecked();
+    // tabbing through the text box doesn't switch to it; typing does (D102 review)
+    fireEvent.focus(form.getByLabelText("API address"));
+    expect(form.getByLabelText(/next free one/)).toBeChecked();
+    fireEvent.click(form.getByRole("button", { name: "Make the cluster" }));
+    await waitFor(() => expect(make).toHaveBeenCalled());
+    expect(make.mock.calls[0][1]).toEqual(expect.objectContaining({ network: "ovn1", api_address: api.AUTO }));
+    fireEvent.change(form.getByLabelText("API address"), { target: { value: "192.0.2.30" } });
+    expect(form.getByLabelText(/This one/)).toBeChecked();
+    fireEvent.click(form.getByRole("button", { name: "Make the cluster" }));
+    await waitFor(() => expect(make).toHaveBeenCalledTimes(2));
+    expect(make.mock.calls[1][1]).toEqual(expect.objectContaining({ api_address: "192.0.2.30" }));
+  });
+
+  it("lets a cluster admin add and delete an uplink's pools", async () => {
+    vi.spyOn(api, "fetchClusters").mockResolvedValue([]);
+    vi.spyOn(core, "fetchProjects").mockResolvedValue([{ name: "lab" }] as core.Project[]);
+    const p: api.Pool = { id: 1, uplink: "UP", first: "192.0.2.11", last: "192.0.2.49", use: "api", project: "", created_by: "admin", next: "192.0.2.12", error: "" };
+    const up: api.Uplink = { name: "UP", missing: false, error: "", gateway: "192.0.2.1", subnet: "192.0.2.0/24", ovn_ranges: "192.0.2.50-192.0.2.254", routes: "192.0.2.0/24, 198.51.100.0/24", bgp: true, pools: [p, { ...p, id: 2, first: "198.51.100.1", last: "198.51.100.14", use: "services", project: "lab", next: null, error: "overlaps the OVN routers' range" }] };
+    vi.spyOn(api, "fetchUplinks").mockResolvedValue([up, { name: "OLD", missing: true, error: "this uplink is gone", pools: [{ ...p, id: 3, uplink: "OLD" }] }]);
+    const add = vi.spyOn(api, "addPool").mockResolvedValue({ id: 4 });
+    const del = vi.spyOn(api, "deletePool").mockResolvedValue({ status: "deleted" });
+    const view = renderAt(<ClustersPage />, { url: "/kubernetes" });
+    const table = within(await screen.findByRole("table", { name: "Pools on UP" }));
+    const rows = table.getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("192.0.2.11–192.0.2.49Kubernetes APIsall192.0.2.12");
+    expect(rows[2]).toHaveTextContent("Serviceslab");
+    expect(within(rows[2]).getByRole("alert")).toHaveTextContent("overlaps");
+    expect(screen.getByText(/routes 192.0.2.0\/24, 198.51.100.0\/24 · BGP/)).toBeInTheDocument();
+    // a gone uplink's pools can still be deleted, but no more added
+    expect(screen.getByText("this uplink is gone")).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Add a pool on OLD" })).toBeNull();
+    const form = within(screen.getByRole("form", { name: "Add a pool on UP" }));
+    fireEvent.change(form.getByLabelText("Addresses"), { target: { value: "198.51.100.64/26" } });
+    fireEvent.change(form.getByLabelText("For"), { target: { value: "services" } });
+    fireEvent.change(form.getByLabelText("Cluster"), { target: { value: "lab" } });
+    fireEvent.click(form.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(add).toHaveBeenCalledWith("UP", { addresses: "198.51.100.64/26", use: "services", project: "lab" }));
+    await waitFor(() => expect(form.getByLabelText("Addresses")).toHaveValue("")); // ready for the next
+    fireEvent.click(within(rows[1]).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith(1));
+    view.unmount();
+    renderAt(<ClustersPage />, { url: "/kubernetes", s: session({ user: { username: "ann", role: "project", grants: { lab: "admin" } } }) });
+    await screen.findByText("No clusters yet.");
+    expect(screen.queryByRole("region", { name: "Load balancer address pools" })).toBeNull(); // cluster admins only
   });
 
   it("says why it can't: a restricted project, too few members, no right", async () => {
