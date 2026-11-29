@@ -119,6 +119,27 @@ export const fetchUplinks = () => api<Uplink[]>(`${base}/uplinks`);
 export const addPool = (uplink: string, body: { addresses: string; use: Pool["use"]; project: string }) =>
   send<{ id: number }>("POST", `${base}/uplinks/${encodeURIComponent(uplink)}/pools`, body);
 export const deletePool = (id: number) => send<{ status: string }>("DELETE", `${base}/pools/${id}`);
+
+/** An OVN network and its own pools: inside its subnet, clear of its DHCP ranges (K4c). */
+export interface OvnNetwork {
+  project: string;
+  name: string;
+  error: string;
+  subnet?: string;
+  router?: string;
+  /** NAT'd: its own pools aren't used (reachable from inside it only) */
+  nat?: boolean;
+  dhcp?: boolean;
+  dhcp_ranges?: string;
+  uplink?: string;
+  /** where a pool could start: after its own address, clear of DHCP */
+  suggest?: string | null;
+  pools: Pool[];
+}
+
+export const fetchNetworks = () => api<OvnNetwork[]>(`${base}/networks`);
+export const addNetworkPool = (project: string, network: string, body: { addresses: string; use: Pool["use"]; project: string }) =>
+  send<{ id: number }>("POST", `${base}/networks/${encodeURIComponent(project)}/${encodeURIComponent(network)}/pools`, body);
 export const upgradeCluster = (project: string, version: string) =>
   send<{ status: string }>("POST", `${p(project)}/cluster/upgrade`, { version });
 export const kubeconfigUrl = (project: string) => `${p(project)}/cluster/kubeconfig`;

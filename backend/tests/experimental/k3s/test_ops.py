@@ -333,3 +333,56 @@ async def test_lb_operations_are_waited_for(ops):
     wait_with(status="Failure", err="OVN busy")
     with pytest.raises(LXDError, match="OVN busy"):
         await ops.delete_lb("web", "ovn1", "198.51.100.20")
+
+
+@respx.mock
+async def test_what_a_network_holds(ops):
+    """K4c: allocations on the network (not the subnet itself), and fixed NIC addresses,
+    stopped instances' too (review)."""
+    respx.get(f"{EP1}/1.0/network-allocations").mock(
+        return_value=lxd_ok(
+            [
+                {"addresses": "10.1.0.1/24", "type": "network", "network": "blue"},
+                {"addresses": "10.1.0.150/32", "type": "instance", "network": "blue"},
+                {
+                    "addresses": "10.1.0.20/32,2001:db8::1/128",
+                    "type": "network-load-balancer",
+                    "network": "blue",
+                },
+                {"addresses": "10.9.0.5/32", "type": "instance", "network": "green"},
+            ]
+        )
+    )
+    respx.get(f"{EP1}/1.0/instances").mock(
+        return_value=lxd_ok(
+            [
+                {
+                    "expanded_devices": {
+                        "e": {"type": "nic", "network": "blue", "ipv4.address": "10.1.0.10"}
+                    }
+                },
+                {
+                    "expanded_devices": {
+                        "e": {"type": "nic", "network": "green", "ipv4.address": "10.9.0.9"}
+                    }
+                },
+                {},
+            ]
+        )
+    )
+    respx.get(f"{EP1}/1.0/networks").mock(
+        return_value=lxd_ok(
+            [
+                {"name": "blue", "type": "ovn", "project": "lab", "config": {"a": "1"}},
+                {"name": "UP", "type": "physical"},
+            ]
+        )
+    )
+    respx.get(f"{EP1}/1.0/projects/lab").mock(
+        return_value=lxd_ok({"config": {"features.networks": "true"}})
+    )
+    respx.get(f"{EP1}/1.0/projects/web").mock(return_value=lxd_ok({"config": {}}))
+    used = {str(n) for n in await ops.network_used("blue")}
+    assert used == {"10.1.0.150/32", "10.1.0.20/32", "10.1.0.10/32"}
+    assert await ops.ovn_networks() == [("lab", "blue", {"a": "1"})]
+    assert await ops.network_home("lab") == "lab" and await ops.network_home("web") == "default"

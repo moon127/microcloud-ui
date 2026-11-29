@@ -142,6 +142,14 @@ describe("k3s clusters (D102)", () => {
     const up: api.Uplink = { name: "UP", missing: false, error: "", gateway: "192.0.2.1", subnet: "192.0.2.0/24", ovn_ranges: "192.0.2.50-192.0.2.254", routes: "192.0.2.0/24, 198.51.100.0/24", bgp: true, pools: [p, { ...p, id: 2, first: "198.51.100.1", last: "198.51.100.14", use: "services", project: "lab", next: null, error: "overlaps the OVN routers' range" }] };
     vi.spyOn(api, "fetchUplinks").mockResolvedValue([up, { name: "OLD", missing: true, error: "this uplink is gone", pools: [{ ...p, id: 3, uplink: "OLD" }] }]);
     const add = vi.spyOn(api, "addPool").mockResolvedValue({ id: 4 });
+    vi.spyOn(api, "fetchNetworks").mockResolvedValue([
+      { project: "default", name: "blue", error: "", subnet: "198.51.100.0/24", router: "198.51.100.1", nat: false, dhcp: true, dhcp_ranges: "198.51.100.100-198.51.100.199", uplink: "UP", suggest: "198.51.100.2", pools: [{ ...p, id: 5, first: "198.51.100.10", last: "198.51.100.19", next: "198.51.100.10" }] },
+      { project: "lab", name: "green", error: "", subnet: "10.0.0.0/24", nat: false, dhcp: false, dhcp_ranges: "", suggest: "10.0.0.2", pools: [] },
+      { project: "lab", name: "nat", error: "", subnet: "10.0.0.0/24", nat: true, dhcp: true, dhcp_ranges: "", suggest: null, pools: [] },
+      { project: "default", name: "full", error: "", subnet: "10.9.0.0/24", nat: false, dhcp: true, dhcp_ranges: "", suggest: null, pools: [] },
+      { project: "default", name: "odd", error: "its IPv4 settings can't be read", pools: [] },
+    ]);
+    const addNet = vi.spyOn(api, "addNetworkPool").mockResolvedValue({ id: 6 });
     const del = vi.spyOn(api, "deletePool").mockResolvedValue({ status: "deleted" });
     const view = renderAt(<ClustersPage />, { url: "/kubernetes" });
     const table = within(await screen.findByRole("table", { name: "Pools on UP" }));
@@ -162,6 +170,24 @@ describe("k3s clusters (D102)", () => {
     await waitFor(() => expect(form.getByLabelText("Addresses")).toHaveValue("")); // ready for the next
     fireEvent.click(within(rows[1]).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith(1));
+    // inside OVN networks (K4c)
+    const blue = within(screen.getByRole("group", { name: "Pools on blue" }));
+    expect(blue.getByText(/198.51.100.0\/24 · no NAT · DHCP 198.51.100.100-198.51.100.199/)).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Pools on green (lab)" })).getByText(/no DHCP/)).toBeInTheDocument();
+    // the rest on one line, with why
+    expect(screen.getByText(/Without room for a pool: nat \(lab\) \(NAT'd\), full \(DHCP has the whole subnet\), odd \(its settings can't be read\)/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Pools on nat (lab)" })).toBeNull();
+    const gf = within(screen.getByRole("form", { name: "Add a pool on green (lab)" }));
+    fireEvent.change(gf.getByLabelText("Addresses"), { target: { value: "10.0.0.20-" } });
+    fireEvent.click(gf.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(addNet).toHaveBeenCalledWith("lab", "green", { addresses: "10.0.0.20-", use: "api", project: "" }));
+    const nf = within(screen.getByRole("form", { name: "Add a pool on blue" }));
+    expect(nf.getByLabelText("Addresses")).toHaveAttribute("placeholder", "e.g. 198.51.100.2-");
+    fireEvent.change(nf.getByLabelText("Addresses"), { target: { value: "198.51.100.20-" } });
+    fireEvent.click(nf.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(addNet).toHaveBeenCalledWith("default", "blue", { addresses: "198.51.100.20-", use: "api", project: "" }));
+    fireEvent.click(within(blue.getByRole("table")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith(5));
     view.unmount();
     renderAt(<ClustersPage />, { url: "/kubernetes", s: session({ user: { username: "ann", role: "project", grants: { lab: "admin" } } }) });
     await screen.findByText("No clusters yet.");
@@ -261,5 +287,18 @@ describe("k3s clusters (D102)", () => {
     at(session({ user: { username: "vic", role: "viewer" } }));
     expect(await screen.findByText("No cluster in lab.")).toBeInTheDocument();
     expect(opts).not.toHaveBeenCalled(); // the options are for those who may make one
+  });
+
+  it("says when there are no OVN networks, or they can't be listed", async () => {
+    vi.spyOn(api, "fetchClusters").mockResolvedValue([]);
+    vi.spyOn(core, "fetchProjects").mockResolvedValue([] as core.Project[]);
+    vi.spyOn(api, "fetchUplinks").mockResolvedValue([{ name: "UP", missing: false, error: "", pools: [] }]);
+    const nets = vi.spyOn(api, "fetchNetworks").mockResolvedValue([]);
+    const view = renderAt(<ClustersPage />, { url: "/kubernetes" });
+    expect(await screen.findByText("No OVN networks.")).toBeInTheDocument();
+    view.unmount();
+    nets.mockRejectedValue(new Error("LXD: busy"));
+    renderAt(<ClustersPage />, { url: "/kubernetes" });
+    expect(await screen.findByText("LXD: busy")).toBeInTheDocument();
   });
 });

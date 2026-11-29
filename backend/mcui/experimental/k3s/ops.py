@@ -80,6 +80,44 @@ class Ops:
             if n.get("managed") and n.get("type") == "physical"
         ]
 
+    async def ovn_networks(self) -> list[tuple[str, str, dict[str, str]]]:
+        """Every OVN network: (its project, name, config) (K4c)."""
+        nets = await self.lxd.get("/1.0/networks", recursion=1, **ALL) or []
+        return [
+            (str(n.get("project") or "default"), n["name"], dict(n.get("config") or {}))
+            for n in nets
+            if n.get("type") == "ovn"
+        ]
+
+    async def network_home(self, project: str) -> str:
+        """The project a project's networks live in: its own with features.networks,
+        else default's."""
+        features = (await self.project_config(project)).get("features.networks", "false")
+        return project if features == "true" else "default"
+
+    async def network_used(self, network: str) -> list[ipaddress.IPv4Network]:
+        """What's taken inside an OVN network's subnet: its instances' addresses, its load
+        balancers and forwards (not the subnet itself), and the fixed addresses of NICs on
+        it, stopped instances' too, which the allocations leave out (K4c review). By name
+        across projects: a same-named network elsewhere only takes more."""
+        used: list[ipaddress.IPv4Network] = []
+
+        def add(value: object) -> None:
+            for part in str(value or "").split(","):
+                with contextlib.suppress(ValueError):
+                    net = ipaddress.ip_network(part.strip(), strict=False)
+                    if isinstance(net, ipaddress.IPv4Network):
+                        used.append(net)
+
+        for a in await self.lxd.get("/1.0/network-allocations", **ALL) or []:
+            if a.get("network") == network and a.get("type") != "network":
+                add(a.get("addresses"))
+        for i in await self.lxd.get("/1.0/instances", recursion=1, **ALL) or []:
+            for dev in (i.get("expanded_devices") or {}).values():
+                if dev.get("type") == "nic" and dev.get("network") == network:
+                    add(dev.get("ipv4.address"))
+        return used
+
     async def used_addresses(self, uplink: str) -> list[ipaddress.IPv4Network]:
         """What LXD counts as in use when it checks a listen address, in every project
         (``checkAddressNotInUse``; D102 review): its allocations (forwards, load balancers,

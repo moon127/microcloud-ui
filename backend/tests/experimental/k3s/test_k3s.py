@@ -85,6 +85,16 @@ class FakeOps:
         self.cordoned: set[str] = set()
         self.ran: list[tuple[str, str]] = []  # (node, script)
         self.svc_lbs: dict[str, dict] = {}  # Services' load balancers (K4a), by address
+        # OVN networks (K4c): (project, name, config); ovn1 is the clusters' (NAT'd)
+        self.ovn = [
+            (
+                "default",
+                "ovn1",
+                {"ipv4.address": "10.1.0.1/24", "ipv4.nat": "true", "network": "UP"},
+            )
+        ]
+        self.net_used: list = []
+        self.features_networks = "false"
         self.fail_lbs_list = False
 
     async def uplink_of(self, project, network):
@@ -223,6 +233,17 @@ class FakeOps:
     async def delete_lb(self, project, network, listen):
         self.lbs = [lb for lb in self.lbs if lb[1] != listen]
         self.svc_lbs.pop(listen, None)
+
+    async def ovn_networks(self):
+        return list(self.ovn)
+
+    async def network_home(self, project):
+        return project if self.features_networks == "true" else "default"
+
+    async def network_used(self, network):
+        return list(self.net_used) + [
+            ip_network(a) for a in self.svc_lbs if ip_network(a).subnet_of(ip_network("10.0.0.0/8"))
+        ]
 
     async def load_balancers(self, project, network):
         if self.fail_lbs_list:

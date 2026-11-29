@@ -273,6 +273,35 @@ async def add_pool(
         raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
 
 
+@router.get("/networks")
+async def networks(_: AdminDep, k3s: K3sDep) -> list[dict[str, Any]]:
+    """Each OVN network's own load balancer address pools (cluster admins; K4c)."""
+    try:
+        return await k3s.networks()
+    except Problem as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except LXDError as e:
+        raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+
+
+@router.post("/networks/{net_project}/{network}/pools")
+async def add_network_pool(
+    net_project: Annotated[str, Path(pattern=NAME, max_length=63)],
+    network: Annotated[str, Path(pattern=NAME, max_length=63)],
+    body: NewPool,
+    session: AdminDep,
+    k3s: K3sDep,
+) -> dict[str, Any]:
+    try:
+        return await k3s.add_network_pool(
+            net_project, network, body.addresses, body.use, body.project, session.user.username
+        )
+    except Problem as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except LXDError as e:
+        raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+
+
 @router.delete("/pools/{pool_id}")
 async def delete_pool(pool_id: int, session: AdminDep, k3s: K3sDep) -> dict[str, str]:
     try:

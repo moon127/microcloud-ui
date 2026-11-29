@@ -454,3 +454,188 @@ async def test_a_public_service_not_its_own(cluster, k8s):  # noqa: F811
     assert (await k.stacks.app("web", "shop", "web"))["public"] == {}  # not shown as its own
     await k.stacks.delete("web", "shop", "web", False, "admin")
     assert f"{SVC}/web-public" in k8s.objects  # not deleted with it
+
+
+async def test_network_pools_first_on_a_routed_network(cluster, k8s):  # noqa: F811
+    """K4c: a routed OVN network's own pools before the uplink's; not on a NAT'd one."""
+    k, ops = cluster
+    routed = {
+        "ipv4.address": "10.1.0.1/24",
+        "ipv4.nat": "false",
+        "ipv4.dhcp.ranges": "10.1.0.100-10.1.0.199",
+        "network": "UP",
+    }
+    ops.ovn = [("default", "ovn1", dict(routed))]
+    await k.add_pool("UP", "203.0.113.16/29", "services", "", "admin")
+    with pytest.raises(Exception, match="overlaps the network's DHCP range"):
+        await k.add_network_pool("default", "ovn1", "10.1.0.150-", "services", "", "admin")
+    with pytest.raises(Exception, match="no OVN network"):
+        await k.add_network_pool("default", "nope", "10.1.0.10-", "services", "", "admin")
+    with pytest.raises(Exception, match="a pool is for"):
+        await k.add_network_pool("default", "ovn1", "10.1.0.10-", "magic", "", "admin")
+    ops.features_networks = "true"  # web's clusters use its own networks, not default's
+    with pytest.raises(Exception, match="can't use ovn1: their networks are web's"):
+        await k.add_network_pool("default", "ovn1", "10.1.0.10-", "services", "web", "admin")
+    ops.features_networks = "false"
+    added = await k.add_network_pool(
+        "default", "ovn1", "10.1.0.10-10.1.0.11", "services", "web", "admin"
+    )
+    assert added["network"] == "default/ovn1" and added["pool"] == "10.1.0.10-10.1.0.11"
+    assert [n["suggest"] for n in await k.networks()] == ["10.1.0.2"]
+    # uplink pools don't list it; the network's do, with its next free address
+    assert all(p["network"] == "" for p in k.pools("UP"))
+    [n] = await k.networks()
+    assert (n["subnet"], n["nat"], n["dhcp_ranges"]) == (
+        "10.1.0.0/24",
+        False,
+        "10.1.0.100-10.1.0.199",
+    )
+    assert [(p["next"], p["error"]) for p in n["pools"]] == [("10.1.0.10", "")]
+    # Services take the network's first, then the uplink's when it's full
+    k8s.objects[f"{SVC}/a"] = lb_service("a", "ua")
+    k8s.objects[f"{SVC}/b"] = lb_service("b", "ub")
+    k8s.objects[f"{SVC}/c"] = lb_service("c", "uc")
+    state = await k.lbs.sync("web")
+    assert [state.services[f"shop/{x}"]["address"] for x in "abc"] == [
+        "10.1.0.10",
+        "10.1.0.11",
+        "203.0.113.17",
+    ]
+    # an asked-for address in the network's pool is allowed
+    assert await k.in_pool("web", "ovn1", "services", "10.1.0.11") == ""
+    # NAT'd: its pools aren't used, and said
+    ops.ovn = [("default", "ovn1", {**routed, "ipv4.nat": "true"})]
+    got, why = await k.next_address(
+        "web",
+        "ovn1",
+        "services",
+        [
+            "203.0.113.17",
+            "203.0.113.18",
+            "203.0.113.19",
+            "203.0.113.20",
+            "203.0.113.21",
+            "203.0.113.22",
+        ],
+    )
+    assert got is None and "it's NAT'd" in why
+    assert "isn't in a services pool" in await k.in_pool("web", "ovn1", "services", "10.1.0.11")
+    # full: said; a network changed since: its pool shown with why
+    ops.ovn = [("default", "ovn1", dict(routed))]
+    ops.net_used = [__import__("ipaddress").ip_network("10.1.0.10/31")]
+    got, why = await k.next_address(
+        "web",
+        "ovn1",
+        "services",
+        [
+            "203.0.113.17",
+            "203.0.113.18",
+            "203.0.113.19",
+            "203.0.113.20",
+            "203.0.113.21",
+            "203.0.113.22",
+        ],
+    )
+    assert got is None and "own services pools have no free address" in why
+    ops.ovn = [("default", "ovn1", {**routed, "ipv4.dhcp.ranges": "10.1.0.5-10.1.0.199"})]
+    [n] = await k.networks()
+    assert "overlaps the network's DHCP range" in n["pools"][0]["error"]
+    got, _ = await k.next_address("web", "ovn1", "services")
+    assert got is not None and got.startswith("203.0.113.")  # skipped: the uplink's
+    # odd settings: said, not a crash
+    ops.ovn = [("default", "ovn1", {"ipv4.address": "nonsense"})]
+    [n] = await k.networks()
+    assert "can't be read" in n["error"]
+    assert await k.in_pool("web", "ovn1", "services", "10.1.0.11") != ""
+    with pytest.raises(Exception, match="can't be read"):
+        await k.add_network_pool("default", "ovn1", "10.1.0.12", "services", "", "admin")
+    # the pool goes, audited with its network
+    k.delete_pool(added["id"], "admin")
+    assert k.pools(network=("default", "ovn1")) == []
+
+
+async def test_network_pool_routes(svc):  # noqa: F811
+    from mcui.api.deps import CSRF_HEADER
+    from mcui.main import create_app
+    from tests.test_api import client, login
+
+    app = create_app(services=svc, static_dir=None)
+    ops = FakeOps()
+    ops.ovn = [
+        (
+            "default",
+            "blue",
+            {
+                "ipv4.address": "10.1.0.1/24",
+                "ipv4.dhcp": "false",
+                "ipv4.dhcp.ranges": "10.1.0.200-10.1.0.254",
+                "network": "UP",
+            },
+        )
+    ]
+    k = svc.experimental["k3s"]
+    k.ops = lambda: ops
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
+        r = await c.post(
+            "/api/experimental/k3s/networks/default/blue/pools",
+            json={"addresses": "10.1.0.10-", "use": "api"},
+            headers=h,
+        )
+        assert r.status_code == 200, r.text
+        r = await c.post(
+            "/api/experimental/k3s/networks/default/blue/pools",
+            json={"addresses": "10.1.0.0", "use": "api"},
+            headers=h,
+        )
+        assert r.status_code == 400
+        [n] = (await c.get("/api/experimental/k3s/networks")).json()
+        assert n["pools"][0]["first"] == "10.1.0.10" and n["pools"][0]["last"] == "10.1.0.199"
+
+        async def down():
+            raise LXDError("busy", 503)
+
+        ops.ovn_networks = down
+        assert (await c.get("/api/experimental/k3s/networks")).status_code == 502
+        r = await c.post(
+            "/api/experimental/k3s/networks/default/blue/pools",
+            json={"addresses": "10.1.0.5", "use": "api"},
+            headers=h,
+        )
+        assert r.status_code == 502
+    async with client(app) as c:
+        await login(c, "viewer", "viewerpw")
+        assert (await c.get("/api/experimental/k3s/networks")).status_code == 403
+    k.ops = lambda: None
+    async with client(app) as c:
+        await login(c, "admin", "adminpw")
+        assert (await c.get("/api/experimental/k3s/networks")).status_code == 503
+
+
+async def test_network_pools_review_cases(cluster, k8s):  # noqa: F811
+    k, ops = cluster
+    routed = {
+        "ipv4.address": "10.1.0.1/24",
+        "ipv4.dhcp.ranges": "10.1.0.100-10.1.0.199",
+        "network": "UP",
+    }
+    ops.ovn = [("default", "ovn1", dict(routed))]
+    await k.add_network_pool("default", "ovn1", "10.1.0.10-10.1.0.19", "services", "other", "admin")
+    # another project's pool isn't this cluster's
+    got, _ = await k.next_address("web", "ovn1", "services")
+    assert got is None
+    assert "isn't in a services pool" in await k.in_pool("web", "ovn1", "services", "10.1.0.11")
+    mine = await k.add_network_pool(
+        "default", "ovn1", "10.1.0.20-10.1.0.29", "services", "web", "admin"
+    )
+    assert await k.in_pool("web", "ovn1", "services", "10.1.0.21") == ""
+    # the DHCP ranges grew over it: no longer offered, nor accepted when asked for
+    ops.ovn = [("default", "ovn1", {**routed, "ipv4.dhcp.ranges": "10.1.0.5-10.1.0.199"})]
+    got, why = await k.next_address("web", "ovn1", "services")
+    assert got is None and "1 of ovn1's own services pools no longer fit it" in why
+    assert "no longer fits ovn1" in await k.in_pool("web", "ovn1", "services", "10.1.0.21")
+    # the network deleted: its pools still listed, to be deleted
+    ops.ovn = []
+    gone = [n for n in await k.networks() if n["name"] == "ovn1"]
+    assert gone[0]["error"] == "this network is gone" and len(gone[0]["pools"]) == 2
+    k.delete_pool(mine["id"], "admin")

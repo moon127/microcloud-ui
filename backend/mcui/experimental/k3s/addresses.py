@@ -133,3 +133,97 @@ def pick(lo: IPv4, hi: IPv4, used: Iterable[ipaddress.IPv4Network]) -> str | Non
             break
         a = max(a, end + 1)
     return str(IPv4(a)) if a <= int(hi) else None
+
+
+# --- network pools (K4c) ------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Network:
+    """An OVN network's own IPv4 subnet, for load balancers on its internal addresses
+    (LXD's ``ovn_internal_load_balancer``). On a routed network (no NAT) its subnet is
+    advertised or routed to it, so they're reachable from outside without an uplink
+    address; on a NAT'd one only from inside the network."""
+
+    name: str
+    project: str  # the project it lives in
+    router: IPv4 | None  # its own address (ipv4.address), the instances' gateway
+    subnet: ipaddress.IPv4Network | None
+    dhcp: bool
+    dhcp_ranges: list[tuple[IPv4, IPv4]]
+    nat: bool
+
+    @classmethod
+    def of(cls, name: str, project: str, config: dict[str, str]) -> Network:
+        router = subnet = None
+        raw = config.get("ipv4.address", "")
+        if raw and raw not in ("none", "auto"):
+            iface = ipaddress.IPv4Interface(raw)
+            router, subnet = iface.ip, iface.network
+        return cls(
+            name,
+            project,
+            router,
+            subnet,
+            config.get("ipv4.dhcp", "true") != "false",
+            parse_ranges(config.get("ipv4.dhcp.ranges", "")),
+            config.get("ipv4.nat", "false") == "true",
+        )
+
+
+def suggest(net: Network) -> str | None:
+    """The first address after the network's own that DHCP doesn't hand out: where a
+    pool could start (shown as an example, review)."""
+    if net.subnet is None or net.router is None:
+        return None
+    if not net.dhcp_ranges:
+        return None
+    taken = []
+    for lo, hi in net.dhcp_ranges:
+        taken += list(ipaddress.summarize_address_range(lo, hi))
+    return pick(net.router + 1, net.subnet.broadcast_address - 1, taken)
+
+
+def parse_network_pool(net: Network, text: str) -> tuple[IPv4, IPv4]:
+    """As ``parse_pool``; an open range ``first-`` ends before the next DHCP range or the
+    subnet's end."""
+    text = text.strip()
+    first, dash, last = text.partition("-")
+    if "/" in text or not dash or last.strip():
+        return parse_pool(Uplink(net.name, None, None, [], [], False), text)
+    lo = address(first)
+    if net.subnet is None or lo not in net.subnet:
+        raise ValueError(f"{lo}-: an open range needs to start in the network's subnet")
+    above = [o for o, _ in net.dhcp_ranges if o > lo]
+    return lo, (min(above) - 1 if above else net.subnet.broadcast_address - 1)
+
+
+def check_network_pool(
+    net: Network, lo: IPv4, hi: IPv4, others: Iterable[tuple[IPv4, IPv4]] = ()
+) -> None:
+    """Refuse a pool outside the network's subnet, on its router's address, or where its
+    DHCP hands out addresses (an instance could be given one of the pool's)."""
+    if hi < lo:
+        raise ValueError(f"{hi} is before {lo}")
+    sub = net.subnet
+    if sub is None:
+        raise ValueError(f"{net.name} has no IPv4 subnet (ipv4.address)")
+    if lo not in sub or hi not in sub:
+        raise ValueError(f"{lo}-{hi} isn't inside {net.name}'s subnet {sub}")
+    if lo <= sub.network_address or hi >= sub.broadcast_address:
+        raise ValueError(f"{lo}-{hi} includes {sub}'s network or broadcast address")
+    if net.router is not None and lo <= net.router <= hi:
+        raise ValueError(f"{lo}-{hi} includes the network's own address {net.router}")
+    # OVN gives instances addresses from the whole subnet bar what's outside
+    # ipv4.dhcp.ranges, even with DHCP off: the ranges are needed either way (review)
+    if not net.dhcp_ranges:
+        raise ValueError(
+            f"{net.name} hands out its whole subnet to instances: give it ipv4.dhcp.ranges "
+            "that leave room for the pool"
+        )
+    for dlo, dhi in net.dhcp_ranges:
+        if lo <= dhi and dlo <= hi:
+            raise ValueError(f"{lo}-{hi} overlaps the network's DHCP range {dlo}-{dhi}")
+    for olo, ohi in others:
+        if lo <= ohi and olo <= hi:
+            raise ValueError(f"{lo}-{hi} overlaps the pool {olo}-{ohi}")

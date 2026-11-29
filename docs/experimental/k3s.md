@@ -37,16 +37,17 @@ address is reachable.
 
 **Load balancer address pools (cluster admins):** at the bottom of the **Kubernetes**
 page, each uplink lists its pools and the next free address in each, with a form to add
-one.
+one; under it, **Inside OVN networks** does the same for each OVN network's own subnet
+(K4c, below).
 
-![The Kubernetes page with an uplink's address pools](../screenshots/k3s-clusters.png)
+![The Kubernetes page with address pools on an uplink and inside an OVN network](../screenshots/k3s-clusters.png)
 
 - **Addresses:** a subnet (`192.0.2.64/26`, without its network and broadcast
   addresses), a range (`192.0.2.11-192.0.2.49`), an open range (`192.0.2.11-`, up to the
   address before the next OVN routers' range, or the end of the uplink's subnet) or one
   address.
-- **For:** *Kubernetes APIs* (each cluster's API load balancer) or *Services* (for
-  exposing apps, K4; nothing takes from these yet).
+- **For:** *Kubernetes APIs* (each cluster's API load balancer) or *Services* (apps on
+  MicroCloud addresses, and the web address).
 - **Cluster:** *all* (shared), or one project's cluster, which takes from its own pools
   before the shared ones.
 
@@ -58,6 +59,23 @@ A pool is refused unless LXD would take load balancers there and something route
 - **inside the uplink's subnet** it's answered on that subnet. **Outside it** it's
   reached only through BGP: LXD advertises each load balancer's address to the uplink's
   BGP peers (`bgp.peers.*`), so a pool there needs those. A pool can't be partly in.
+
+**Network pools (K4c):** inside an OVN network's own subnet, for clusters on that
+network. Its load balancers then use none of the uplink's addresses.
+- Only for a network that isn't NAT'd (`ipv4.nat` isn't `true`) and whose subnet your
+  router or BGP sends to it: else the address answers only inside the network, so a
+  NAT'd network's pools aren't used. The page lists the others on one line, saying why.
+- Clear of its DHCP ranges (`ipv4.dhcp.ranges`), its own address, and the subnet's
+  network and broadcast addresses. OVN gives instances addresses from the whole subnet
+  bar what's outside those ranges, even with DHCP off, so a network without ranges
+  can't have a pool: give it ranges that leave room. Instances' fixed addresses
+  (`ipv4.address` on a NIC, running or not) and the network's other load balancers and
+  forwards are skipped when picking. An open range `first-` ends before the next
+  DHCP range, or the subnet's end; the example offered starts where there's room.
+- A cluster on the network takes its pools first (its project's, then shared), then
+  the uplink's. A pool for one project is refused if that project's clusters can't use
+  the network (a project with its own networks doesn't see default's, and the other way
+  round).
 
 So, for example, on a BGP uplink routing `203.0.113.0/24`, `203.0.113.0/26` could take the
 clusters' APIs, `203.0.113.64/26` shared Services, and `203.0.113.128/26` one project's
@@ -320,8 +338,7 @@ made, by name, are deleted. The project must have its own storage volumes
   is fixed. Until then a project admin can see a cluster, and nothing more: making,
   upgrading and deleting one, and its kubeconfig, are for cluster admins.
 - **One cluster per project.** Nodes are VMs only.
-- **Not yet:** restoring a snapshot, adding nodes, Let's Encrypt (K4b-2), network pools
-  (K4c).
+- **Not yet:** restoring a snapshot, adding nodes, Let's Encrypt (K4b-2).
 
 ## Live tests
 
@@ -341,6 +358,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K11 | Import a Compose file with two services (an app and its database, a named volume, a password marked Secret) into a new stack | Both deployed, the database first; the app reaches it by name; the password write-only |
 | K12 | A services pool; deploy an app with a port on a MicroCloud address (empty: the next free one), then one asking for an address; `kubectl expose deployment … --type=LoadBalancer` | Each reached from the LAN on its address; `kubectl get svc` shows it; deleting the app or Service removes its load balancer (Networks → Load balancers) |
 | K13 | Switch the web address on with a CA domain; deploy an app with a host name and HTTPS from the cluster's CA, one with plain http, one with a certificate of mine; trust the CA on a laptop | Traefik on an address; each answers by its name (http to https where it's on); the browser trusts the CA's; with the cluster's CA, a name outside its domain is refused |
+| K14 | A routed OVN network with DHCP ranges leaving room: add an API pool and a Services pool inside it; make a cluster on it with the API on the next free address; an app on a MicroCloud address | The API and the app on the network's own addresses, reached from the LAN; a pool overlapping DHCP refused |
 | K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
@@ -635,20 +653,20 @@ balancer.
 
 - **Uplink pools** (built, for the API): addresses in the uplink's routes. Always
   reachable from outside, whatever the network; the only choice for a NAT'd network.
-- **Network pools** (K4): a range inside an OVN network's own subnet, clear of its DHCP
-  range (`ipv4.dhcp.ranges`) and of instances' addresses. LXD takes a load balancer on
-  an internal address (API extension `ovn_internal_load_balancer`). On a **routed**
-  network (`ipv4.nat=false`, its subnet advertised over BGP or routed to it) that
-  address is reachable from outside too, using no uplink address and staying inside the
-  tenant's network; on a NAT'd one it's reachable only from inside the network.
+- **Network pools** (K4c, built): a range inside an OVN network's own subnet, clear of
+  its DHCP ranges (`ipv4.dhcp.ranges`), its own address and its instances'. LXD takes a
+  load balancer on an internal address (API extension `ovn_internal_load_balancer`). On
+  a **routed** network (`ipv4.nat` not `true`: its subnet routed or advertised to it)
+  that address is reachable from outside too, using no uplink address; on a NAT'd one
+  it'd be reachable only from inside the network, so its pools aren't used.
 
-The app reads the network: routed, it offers the network's own pool first, then the
-uplink's; NAT'd, the uplink's only, and says why. The cluster's API address can come
-from either. **To check live first:** that an internal load balancer on a routed
-network is reachable from the LAN. The owner's routed networks have no addresses
-outside DHCP, so the test makes a temporary OVN network `mcui-test-*` on
-172.20.250.0/24 (no NAT, a small DHCP range), tries it, and deletes it (owner's
-go-ahead, 2026-11-29).
+The app reads the network: routed, a cluster on it takes the network's own pools first
+(its project's, then shared), then the uplink's; NAT'd, the uplink's only, and says
+why when there's none. The API's address and Services' come from either. A network
+whose DHCP hands out its whole subnet (no `ipv4.dhcp.ranges`) can't have a pool: give
+it ranges that leave room. Checked live (2026-11-29) on a temporary routed network
+`mcui-test-routed` (a /24, DHCP .100–.199): the API on .10 and an app on .20,
+both reached from the LAN; a pool overlapping DHCP refused; the network deleted after.
 
 ### Storage
 

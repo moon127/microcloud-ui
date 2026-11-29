@@ -80,6 +80,10 @@ TABLES = [
     """ALTER TABLE exp_k3s_clusters ADD COLUMN web INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE exp_k3s_clusters ADD COLUMN web_address TEXT NOT NULL DEFAULT '';
     ALTER TABLE exp_k3s_clusters ADD COLUMN ca_domain TEXT NOT NULL DEFAULT ''""",
+    # network pools (K4c): inside an OVN network's own subnet (network, the project it
+    # lives in); '' for uplink pools
+    """ALTER TABLE exp_k3s_pools ADD COLUMN network TEXT NOT NULL DEFAULT '';
+    ALTER TABLE exp_k3s_pools ADD COLUMN net_project TEXT NOT NULL DEFAULT ''""",
 ]
 SECRET_COLUMNS = ("token", "kubeconfig")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
@@ -378,7 +382,7 @@ class K3s:
                 await self._run(ops, project, n, nodes.dns_script(row["dns"]), "setting DNS")
 
         if row["api_address"] == AUTO:
-            step("the API's load balancer, on the uplink's next free address")
+            step("the API's load balancer, on its pools' next free address")
             row["api_address"] = await self._auto_lb(ops, project, row["network"], addrs)
         elif row["api_address"]:
             step(f"the API's load balancer on {row['api_address']}")
@@ -465,12 +469,28 @@ class K3s:
 
     # --- load balancer address pools --------------------------------------------------
 
-    def pools(self, uplink: str | None = None) -> list[dict[str, Any]]:
-        q = "SELECT id, uplink, first, last, use, project, created_by FROM exp_k3s_pools"
+    def pools(
+        self,
+        uplink: str | None = None,
+        *,
+        network: tuple[str, str] | None = None,
+        every: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Uplink pools (of ``uplink``), or a network's (``(project, name)``, K4c), or
+        ``every`` pool."""
+        q = (
+            "SELECT id, uplink, first, last, use, project, created_by, network, net_project "
+            "FROM exp_k3s_pools"
+        )
         args: tuple[str, ...] = ()
-        if uplink is not None:
-            q += " WHERE uplink = ?"
-            args = (uplink,)
+        if network is not None:
+            q += " WHERE net_project = ? AND network = ?"
+            args = network
+        elif not every:
+            q += " WHERE network = ''"
+            if uplink is not None:
+                q += " AND uplink = ?"
+                args = (uplink,)
         cur = self.db.execute(q + " ORDER BY id", args)
         cols = [c[0] for c in cur.description]
         return [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
@@ -580,12 +600,14 @@ class K3s:
         return {"id": cur.lastrowid, **detail}
 
     def delete_pool(self, pool_id: int, user: str) -> None:
-        found = [p for p in self.pools() if p["id"] == pool_id]
+        found = [p for p in self.pools(every=True) if p["id"] == pool_id]
         if not found:
             raise Problem(f"no pool {pool_id}")
         p = found[0]
         self.db.execute("DELETE FROM exp_k3s_pools WHERE id = ?", (pool_id,))
         detail = {"uplink": p["uplink"], "pool": f"{p['first']}-{p['last']}", "use": p["use"]}
+        if p["network"]:
+            detail["network"] = f"{p['net_project']}/{p['network']}"
         self.store.audit(user, "k3s.pool.delete", p["project"] or None, detail=detail)
 
     async def next_address(
@@ -600,6 +622,9 @@ class K3s:
         pools first, then shared ones. (address, '') or (None, why not)."""
         ops = self._ops()
         cache = {} if cache is None else cache
+        got, note = await self._from_network(ops, project, network, use, skip, cache)
+        if got:
+            return got, ""
         uplink = await ops.uplink_of(project, network)
         up = await self._uplink(ops, uplink, cache)
         pools = [p for p in self.pools(uplink) if p["use"] == use]
@@ -607,7 +632,10 @@ class K3s:
             p for p in pools if not p["project"]
         ]
         if not pools:
-            return None, f"uplink {uplink} has no {use} pool (cluster admins: the Kubernetes page)"
+            return (
+                None,
+                f"uplink {uplink} has no {use} pool (cluster admins: the Kubernetes page)" + note,
+            )
         used = await self._used(ops, uplink, cache)
         used += [ipaddress.IPv4Network(s) for s in skip]
         for p in pools:
@@ -616,7 +644,7 @@ class K3s:
             got = addresses.pick(addresses.address(p["first"]), addresses.address(p["last"]), used)
             if got:
                 return got, ""
-        return None, f"uplink {uplink}'s {use} pools have no free address"
+        return None, f"uplink {uplink}'s {use} pools have no free address" + note
 
     async def set_web(
         self, project: str, enabled: bool, address: str, ca_domain: str, user: str
@@ -654,6 +682,179 @@ class K3s:
     async def ca_certificate(self, project: str) -> str:
         return await web.ca_certificate(self.stacks.client(project))
 
+    async def _network(
+        self, ops: Ops, project: str, name: str, cache: dict[str, Any]
+    ) -> addresses.Network | None:
+        """The OVN network ``name`` as seen from ``project`` (K4c); None if it isn't one."""
+        if "ovn" not in cache:
+            cache["ovn"] = await ops.ovn_networks()
+        home = await ops.network_home(project)
+        for p, n, config in cache["ovn"]:
+            if (p, n) == (home, name):
+                try:
+                    return addresses.Network.of(n, p, config)
+                except ValueError:
+                    return None
+        return None
+
+    def _network_pools(
+        self, net: addresses.Network, use: str, project: str
+    ) -> list[dict[str, Any]]:
+        pools = [p for p in self.pools(network=(net.project, net.name)) if p["use"] == use]
+        return [p for p in pools if p["project"] == project] + [
+            p for p in pools if not p["project"]
+        ]
+
+    async def _from_network(
+        self,
+        ops: Ops,
+        project: str,
+        network: str,
+        use: str,
+        skip: Iterable[str],
+        cache: dict[str, Any],
+    ) -> tuple[str | None, str]:
+        """The first free address of the network's own pools for ``use`` (K4c), only on a
+        routed network: on a NAT'd one it would be reachable from inside it only."""
+        net = await self._network(ops, project, network, cache)
+        if net is None:
+            return None, ""
+        pools = self._network_pools(net, use, project)
+        if not pools:
+            return None, ""
+        if net.nat:
+            return None, f" ({network}'s own pools aren't used: it's NAT'd, ipv4.nat)"
+        used = await ops.network_used(network) + [ipaddress.IPv4Network(s) for s in skip]
+        others = [(addresses.address(p["first"]), addresses.address(p["last"])) for p in pools]
+        unfit = 0
+        for lo, hi in others:
+            try:
+                addresses.check_network_pool(net, lo, hi, [o for o in others if o != (lo, hi)])
+            except ValueError:
+                unfit += 1  # the network changed since: shown on the page
+                continue
+            got = addresses.pick(lo, hi, used)
+            if got:
+                return got, ""
+        if unfit:
+            return None, (
+                f" ({unfit} of {network}'s own {use} pools no longer fit it: see the "
+                "Kubernetes page)"
+            )
+        return None, f" ({network}'s own {use} pools have no free address)"
+
+    async def networks(self) -> list[dict[str, Any]]:
+        """Each OVN network with its pools and their next free addresses (K4c)."""
+        ops = self._ops()
+        out = []
+        for project, name, config in await ops.ovn_networks():
+            item: dict[str, Any] = {"project": project, "name": name, "error": "", "pools": []}
+            try:
+                net = addresses.Network.of(name, project, config)
+            except ValueError as e:
+                item["error"] = f"its IPv4 settings can't be read: {e}"
+                out.append(item)
+                continue
+            item.update(
+                subnet=str(net.subnet or ""),
+                router=str(net.router or ""),
+                nat=net.nat,
+                dhcp=net.dhcp,
+                dhcp_ranges=config.get("ipv4.dhcp.ranges", ""),
+                uplink=config.get("network", ""),
+                suggest=addresses.suggest(net),
+            )
+            pools = self.pools(network=(project, name))
+            used = await ops.network_used(name) if pools else []
+            for p in pools:
+                lo, hi = addresses.address(p["first"]), addresses.address(p["last"])
+                others = [
+                    (addresses.address(o["first"]), addresses.address(o["last"]))
+                    for o in pools
+                    if o["id"] != p["id"]
+                ]
+                try:
+                    addresses.check_network_pool(net, lo, hi, others)
+                    error, nxt = "", addresses.pick(lo, hi, used)
+                except ValueError as e:
+                    error, nxt = str(e), None
+                item["pools"].append({**p, "next": nxt, "error": error})
+            out.append(item)
+        live = {(o["project"], o["name"]) for o in out}
+        gone = sorted(
+            {(p["net_project"], p["network"]) for p in self.pools(every=True) if p["network"]}
+            - live
+        )
+        for project, name in gone:  # their pools can still be deleted (review)
+            pools = self.pools(network=(project, name))
+            out.append(
+                {
+                    "project": project,
+                    "name": name,
+                    "error": "this network is gone",
+                    "missing": True,
+                    "pools": [{**p, "next": None, "error": ""} for p in pools],
+                }
+            )
+        return out
+
+    async def add_network_pool(
+        self, net_project: str, network: str, text: str, use: str, project: str, user: str
+    ) -> dict[str, Any]:
+        ops = self._ops()
+        if use not in USES:
+            raise Problem(f"a pool is for {' or '.join(USES)}")
+        found = [
+            (p, n, c) for p, n, c in await ops.ovn_networks() if (p, n) == (net_project, network)
+        ]
+        if not found:
+            raise Problem(f"no OVN network {network} in project {net_project}")
+        try:
+            net = addresses.Network.of(*found[0])
+        except ValueError as e:
+            raise Problem(f"{network}'s IPv4 settings can't be read: {e}") from e
+        if project:
+            try:
+                home = await ops.network_home(project)
+            except LXDError as e:
+                raise Problem(f"no project {project}") from e
+            if home != net_project:  # its clusters can't be on this network (review)
+                raise Problem(
+                    f"project {project}'s clusters can't use {network}: their networks are {home}'s"
+                )
+        others = [
+            (addresses.address(p["first"]), addresses.address(p["last"]))
+            for p in self.pools(network=(net_project, network))
+        ]
+        try:
+            lo, hi = addresses.parse_network_pool(net, text)
+            addresses.check_network_pool(net, lo, hi, others)
+        except ValueError as e:
+            raise Problem(str(e)) from e
+        cur = self.db.execute(
+            "INSERT INTO exp_k3s_pools (uplink, first, last, use, project, created_by, "
+            "created_at, network, net_project) VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                found[0][2].get("network", ""),
+                str(lo),
+                str(hi),
+                use,
+                project,
+                user,
+                self.clock(),
+                network,
+                net_project,
+            ),
+        )
+        detail = {
+            "network": f"{net_project}/{network}",
+            "pool": f"{lo}-{hi}",
+            "use": use,
+            "project": project,
+        }
+        self.store.audit(user, "k3s.pool.add", project or None, detail=detail)
+        return {"id": cur.lastrowid, **detail}
+
     async def in_pool(self, project: str, network: str, use: str, address: str) -> str:
         """'' if ``address`` is in one of ``use``'s pools the project may take from on the
         network's uplink; else why not. An asked-for address stays inside what cluster
@@ -662,6 +863,19 @@ class K3s:
             wanted = addresses.address(address)
         except ValueError:
             return f"{address!r} isn't an IPv4 address"
+        net = await self._network(self._ops(), project, network, {})
+        if net is not None and not net.nat:
+            pools = self._network_pools(net, use, project)
+            spans = [(addresses.address(p["first"]), addresses.address(p["last"])) for p in pools]
+            for lo, hi in spans:
+                if lo <= wanted <= hi:
+                    try:  # still fits the network (its DHCP ranges may have grown, review)
+                        addresses.check_network_pool(
+                            net, lo, hi, [o for o in spans if o != (lo, hi)]
+                        )
+                    except ValueError as e:
+                        return f"{address}'s pool no longer fits {network}: {e}"
+                    return ""
         uplink = await self._ops().uplink_of(project, network)
         for p in self.pools(uplink):
             if p["use"] != use or p["project"] not in ("", project):

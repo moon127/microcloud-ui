@@ -282,3 +282,69 @@ async def test_pool_routes(svc):  # noqa: F811
 
 async def _broken(*a):
     raise LXDError("LXD down", 500)
+
+
+# --- network pools (K4c) ------------------------------------------------------------------
+
+
+def _net(**config):
+    base = {"ipv4.address": "198.51.100.1/24", "ipv4.dhcp.ranges": "198.51.100.100-198.51.100.199"}
+    return addresses.Network.of("blue", "default", {**base, **config})
+
+
+def test_a_network_pool():
+    net = _net()
+    assert net.router == addresses.IPv4("198.51.100.1") and not net.nat and net.dhcp
+    a = addresses.address
+    assert addresses.parse_network_pool(net, "198.51.100.10-") == (
+        a("198.51.100.10"),
+        a("198.51.100.99"),
+    )
+    assert addresses.parse_network_pool(net, "198.51.100.200-") == (
+        a("198.51.100.200"),
+        a("198.51.100.254"),
+    )
+    assert addresses.parse_network_pool(net, "198.51.100.20-198.51.100.29") == (
+        a("198.51.100.20"),
+        a("198.51.100.29"),
+    )
+    with pytest.raises(ValueError, match="start in the network's subnet"):
+        addresses.parse_network_pool(net, "203.0.113.5-")
+    addresses.check_network_pool(net, a("198.51.100.10"), a("198.51.100.20"))
+    for lo, hi, says in (
+        ("198.51.100.20", "198.51.100.10", "is before"),
+        ("203.0.113.1", "203.0.113.9", "isn't inside blue's subnet"),
+        ("198.51.100.0", "198.51.100.9", "network or broadcast"),
+        ("198.51.100.1", "198.51.100.9", "the network's own address"),
+        ("198.51.100.90", "198.51.100.110", "overlaps the network's DHCP range"),
+    ):
+        with pytest.raises(ValueError, match=says):
+            addresses.check_network_pool(net, a(lo), a(hi))
+    with pytest.raises(ValueError, match="overlaps the pool"):
+        addresses.check_network_pool(
+            net, a("198.51.100.10"), a("198.51.100.20"), [(a("198.51.100.15"), a("198.51.100.30"))]
+        )
+    whole = _net(**{"ipv4.dhcp.ranges": ""})
+    with pytest.raises(ValueError, match="hands out its whole subnet"):
+        addresses.check_network_pool(whole, a("198.51.100.10"), a("198.51.100.20"))
+    # DHCP off: OVN still gives instances the whole subnet bar the ranges (review)
+    off = _net(**{"ipv4.dhcp": "false", "ipv4.dhcp.ranges": ""})
+    with pytest.raises(ValueError, match="hands out its whole subnet"):
+        addresses.check_network_pool(off, a("198.51.100.10"), a("198.51.100.20"))
+    with pytest.raises(ValueError, match="overlaps the network's DHCP range"):
+        addresses.check_network_pool(
+            _net(**{"ipv4.dhcp": "false"}), a("198.51.100.90"), a("198.51.100.110")
+        )
+    none = addresses.Network.of("x", "default", {"ipv4.address": "none"})
+    with pytest.raises(ValueError, match="has no IPv4 subnet"):
+        addresses.check_network_pool(none, a("198.51.100.10"), a("198.51.100.20"))
+    assert _net(**{"ipv4.nat": "true"}).nat
+
+
+def test_where_a_network_pool_could_start():
+    assert addresses.suggest(_net()) == "198.51.100.2"
+    first = _net(**{"ipv4.dhcp.ranges": "198.51.100.2-198.51.100.50,198.51.100.52-198.51.100.254"})
+    assert addresses.suggest(first) == "198.51.100.51"
+    assert addresses.suggest(_net(**{"ipv4.dhcp.ranges": ""})) is None  # DHCP has it all
+    assert addresses.suggest(_net(**{"ipv4.dhcp": "false", "ipv4.dhcp.ranges": ""})) is None
+    assert addresses.suggest(addresses.Network.of("x", "default", {})) is None

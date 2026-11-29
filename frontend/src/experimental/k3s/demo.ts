@@ -204,6 +204,21 @@ const COMPOSE = {
 export const K3S_DEMO: Record<string, unknown> = {
   "/api/experimental/k3s/clusters": [LAB],
   "/api/experimental/k3s/uplinks": [UPLINK],
+  "/api/experimental/k3s/networks": [
+    {
+      project: "default",
+      name: "default",
+      error: "",
+      subnet: "192.0.2.0/24",
+      router: "192.0.2.1",
+      nat: false,
+      dhcp: true,
+      dhcp_ranges: "192.0.2.100-192.0.2.199",
+      uplink: "UPLINK",
+      suggest: "192.0.2.2",
+      pools: [pool(4, "192.0.2.20", "192.0.2.39", "services", "lab", "192.0.2.20")],
+    },
+  ],
   "/api/experimental/k3s/projects/lab/apps": APPS,
   "/api/experimental/k3s/projects/lab/stacks": [
     { name: "shop", managed: true, claims: ["db-data", "web-data"] },

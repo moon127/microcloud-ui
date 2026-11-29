@@ -555,6 +555,23 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   off; a Service whose load balancer goes has its status address cleared; the web objects
   applied again every 10 min; the CA's download only once it's made; host and domain
   rules aligned (labels of 63, no all-digit last label); one addresses fetch.
+  **K4c built (2026-11-29, after 0.5.2):** network pools. A pool may be inside an OVN
+  network's own subnet (`network`, `net_project` columns; '' for uplink pools): clear of
+  its DHCP ranges (a network whose DHCP hands out the whole subnet can't have one), its
+  router address, network and broadcast. `next_address` takes a routed network's own
+  pools first (the project's, then shared), then the uplink's; a NAT'd network's are
+  skipped and said. `in_pool` accepts them. The Kubernetes page lists OVN networks with
+  their pools ("Inside OVN networks", one editor for both kinds). Live: a temporary
+  routed `mcui-test-routed` (172.20.250.0/24, DHCP .100-.199) in default; a cluster on it
+  took its API on .10 and an app's address on .20, both reached from the LAN; a pool
+  overlapping DHCP refused; network deleted after. Reviewed (two agents): ranges required
+  even with DHCP off (OVN's allocator uses the whole subnet bar them); stopped
+  instances' fixed NIC addresses counted as used; a gone network's pools listed to
+  delete; an asked-for address refused when its pool no longer fits; "N pools no longer
+  fit" said; a project's pool refused when its clusters can't see the network; the page
+  shows a full editor only where a pool can go (the rest on one line, with why), "no NAT"
+  not "routed", an example address from the server, headings, an empty state; the real
+  range out of the guide.
 - **0.5.2 released 2026-11-29** (owner's call, before K4c): k3s apps experimental behind
   the flag (K3a–K3c, K4a, K4b: stacks, editing, Compose import, MicroCloud addresses,
   web addresses with the cluster's CA or uploaded certificates). Core: index.html served

@@ -4,7 +4,7 @@ import { useActions } from "../../actions";
 import { fetchProjects } from "../../api";
 import { useAccess } from "../../access";
 import { useApi } from "../../useApi";
-import { addPool, deletePool, fetchClusters, fetchUplinks, STATE, type Pool, type Uplink } from "./api";
+import { addNetworkPool, addPool, deletePool, fetchClusters, fetchNetworks, fetchUplinks, STATE, type OvnNetwork, type Pool } from "./api";
 
 /** Kubernetes clusters (k3s, experimental, D102): one per project. */
 export default function ClustersPage() {
@@ -81,11 +81,17 @@ export default function ClustersPage() {
   );
 }
 
-/** Each uplink's load balancer address pools, which clusters' APIs (and later their
- * Services) take the next free address from (cluster admins; D102). */
+/** Load balancer address pools, which clusters' APIs and Services take the next free
+ * address from (cluster admins; D102): on each uplink, and inside OVN networks (K4c). */
 function Pools({ projects }: { projects: string[] }) {
   const { version } = useActions();
   const uplinks = useApi(`k3s:uplinks:${version}`, fetchUplinks);
+  const networks = useApi(`k3s:networks:${version}`, fetchNetworks);
+  // a full editor only where a pool can go (no NAT, room beside DHCP) or one is already
+  const fits = (n: OvnNetwork) => n.pools.length > 0 || (!n.error && !n.nat && !!n.suggest);
+  const usable = (networks.data ?? []).filter(fits);
+  const others = (networks.data ?? []).filter((n) => !fits(n));
+  const label = (n: OvnNetwork) => `${n.name}${n.project !== "default" ? ` (${n.project})` : ""}`;
   if (uplinks.error) return <p role="alert">{uplinks.error}</p>;
   if (!uplinks.data?.length) return null;
   return (
@@ -96,37 +102,105 @@ function Pools({ projects }: { projects: string[] }) {
         (<code>ipv4.routes</code>) and clear of the OVN routers&apos; range. One inside the uplink&apos;s subnet is answered there;
         one outside it is reached through BGP, which LXD advertises each load balancer&apos;s address to. A cluster takes the first
         address LXD doesn&apos;t already hold in any project: from its project&apos;s own pools first, then the shared ones.
-        Services pools are for exposing apps (coming next).
       </p>
       {uplinks.data.map((u) => (
-        <UplinkPools key={u.name} u={u} projects={projects} />
+        <PoolGroup
+          key={u.name}
+          name={u.name}
+          detail={[
+            u.subnet && `gateway ${u.gateway}, ${u.subnet}`,
+            u.ovn_ranges && `OVN ${u.ovn_ranges}`,
+            u.routes !== undefined && `routes ${u.routes || "none"}`,
+            u.bgp !== undefined && (u.bgp ? "BGP" : "no BGP"),
+          ]}
+          error={u.error}
+          pools={u.pools}
+          canAdd={!u.missing}
+          placeholder="e.g. 192.0.2.64/26 or 192.0.2.11-"
+          add={(body) => addPool(u.name, body)}
+          projects={projects}
+        />
       ))}
+      <h3>Inside OVN networks</h3>
+      <p className="muted">
+        A network&apos;s own addresses, when it isn&apos;t NAT&apos;d and your router or BGP sends its subnet to it, for clusters on that network:
+        offered before the uplink&apos;s, and using none of the uplink&apos;s addresses. A pool must be clear of the network&apos;s DHCP
+        ranges (<code>ipv4.dhcp.ranges</code>; without them DHCP hands out the whole subnet). On a NAT&apos;d network they&apos;d be
+        reachable from inside it only, so they aren&apos;t used.
+      </p>
+      {networks.error && <p role="alert">{networks.error}</p>}
+      {networks.data?.length === 0 && <p className="muted">No OVN networks.</p>}
+      {usable.map((n) => (
+        <PoolGroup
+          key={`${n.project}/${n.name}`}
+          level={4}
+          name={label(n)}
+          detail={[
+            n.subnet && `${n.subnet}`,
+            n.nat !== undefined && (n.nat ? "NAT'd: not used" : "no NAT"),
+            n.dhcp !== undefined && (n.dhcp ? (n.dhcp_ranges ? `DHCP ${n.dhcp_ranges}` : "DHCP: the whole subnet") : "no DHCP"),
+          ]}
+          error={n.error}
+          pools={n.pools}
+          canAdd={!n.error && !n.nat && !!n.suggest}
+          placeholder={n.suggest ? `e.g. ${n.suggest}-` : "e.g. 192.0.2.20-"}
+          add={(body) => addNetworkPool(n.project, n.name, body)}
+          projects={projects}
+        />
+      ))}
+      {others.length > 0 && (
+        <p className="muted">
+          Without room for a pool:{" "}
+          {others.map((n) => `${label(n)} (${n.error ? "its settings can't be read" : n.nat ? "NAT'd" : "DHCP has the whole subnet"})`).join(", ")}.
+        </p>
+      )}
     </section>
   );
 }
 
 const USE = { api: "Kubernetes APIs", services: "Services" } as const;
 
-function UplinkPools({ u, projects }: { u: Uplink; projects: string[] }) {
+function PoolGroup({
+  level = 3,
+  name,
+  detail,
+  error,
+  pools,
+  canAdd,
+  placeholder,
+  add,
+  projects,
+}: {
+  level?: 3 | 4;
+  name: string;
+  detail: (string | false | undefined | "")[];
+  error: string;
+  pools: Pool[];
+  canAdd: boolean;
+  placeholder: string;
+  add: (body: { addresses: string; use: Pool["use"]; project: string }) => Promise<unknown>;
+  projects: string[];
+}) {
   const { run } = useActions();
   const [addresses, setAddresses] = useState("");
   const [use, setUse] = useState<Pool["use"]>("api");
   const [project, setProject] = useState("");
+  const shown = detail.filter(Boolean).join(" · ");
   return (
-    <div aria-label={`Pools on ${u.name}`} role="group">
-      <h3>
-        {u.name}{" "}
-        <span className="muted">
-          {u.subnet && `gateway ${u.gateway}, ${u.subnet}`}
-          {u.ovn_ranges && ` · OVN ${u.ovn_ranges}`}
-          {u.routes !== undefined && ` · routes ${u.routes || "none"}`}
-          {u.bgp !== undefined && (u.bgp ? " · BGP" : " · no BGP")}
-        </span>
-      </h3>
-      {u.error && <p role="alert">{u.error}</p>}
-      {u.pools.length > 0 && (
+    <div aria-label={`Pools on ${name}`} role="group">
+      {level === 3 ? (
+        <h3>
+          {name} {shown && <span className="muted">{shown}</span>}
+        </h3>
+      ) : (
+        <h4>
+          {name} {shown && <span className="muted">{shown}</span>}
+        </h4>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {pools.length > 0 && (
         <div className="scroll">
-          <table aria-label={`Pools on ${u.name}`}>
+          <table aria-label={`Pools on ${name}`}>
             <thead>
               <tr>
                 <th>Addresses</th>
@@ -137,7 +211,7 @@ function UplinkPools({ u, projects }: { u: Uplink; projects: string[] }) {
               </tr>
             </thead>
             <tbody>
-              {u.pools.map((p) => (
+              {pools.map((p) => (
                 <tr key={p.id}>
                   <td>{p.first === p.last ? p.first : `${p.first}–${p.last}`}</td>
                   <td>{USE[p.use]}</td>
@@ -154,20 +228,18 @@ function UplinkPools({ u, projects }: { u: Uplink; projects: string[] }) {
           </table>
         </div>
       )}
-      {!u.missing && (
+      {canAdd && (
         <form
-          aria-label={`Add a pool on ${u.name}`}
+          aria-label={`Add a pool on ${name}`}
           className="actions"
           onSubmit={(e) => {
             e.preventDefault();
-            void run(`Add pool ${addresses} on ${u.name}`, () =>
-              addPool(u.name, { addresses, use, project }).then(() => setAddresses("")),
-            );
+            void run(`Add pool ${addresses} on ${name}`, () => add({ addresses, use, project }).then(() => setAddresses("")));
           }}
         >
           <label>
             Addresses{" "}
-            <input size={28} value={addresses} required placeholder="e.g. 192.0.2.64/26 or 192.0.2.11-" onChange={(e) => setAddresses(e.target.value)} />
+            <input size={28} value={addresses} required placeholder={placeholder} onChange={(e) => setAddresses(e.target.value)} />
           </label>
           <label>
             For{" "}
