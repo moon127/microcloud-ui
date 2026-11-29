@@ -448,6 +448,9 @@ function Apps({ project }: { project: string }) {
           <Link className="button primary" to={`/kubernetes/${q}/deploy`}>
             Deploy an app
           </Link>
+          <Link className="button" to={`/kubernetes/${q}/compose`}>
+            Import a Compose file
+          </Link>
           {empty.map((s) => (
             <button
               key={s.name}

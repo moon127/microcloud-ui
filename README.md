@@ -30,7 +30,7 @@ container image) is too. Checked live on a three-member MicroCloud 3.4 cluster; 
   Telegram, ntfy, email (SMTP, with OAuth2 for Microsoft 365 and Google) or any webhook, for the cluster or per project (info only to channels that ask), with reminders of
   critical alerts nobody has acknowledged (Phase 8b). Each message names the instance
   (set on Settings), so several clouds can share a channel.
-- **Kubernetes clusters (experimental, off unless switched on):** k3s on MicroCloud VMs, one or three nodes per project, Ceph volumes through LXD, the API on an OVN load balancer from address pools, rolling upgrades with an etcd snapshot, apps deployed in stacks with logs and secret values ([`docs/experimental/k3s.md`](docs/experimental/k3s.md)). <!-- experimental: k3s -->
+- **Kubernetes clusters (experimental, off unless switched on):** k3s on MicroCloud VMs, one or three nodes per project, Ceph volumes through LXD, the API on an OVN load balancer from address pools, rolling upgrades with an etcd snapshot, apps deployed in stacks with logs and secret values, edited, or imported from Docker Compose files ([`docs/experimental/k3s.md`](docs/experimental/k3s.md)). <!-- experimental: k3s -->
 - **Single sign-on:** Google Workspace, Microsoft Entra ID or any OpenID Connect provider,
   with password sign-in off for all but a break-glass account if you choose; new people
   arrive with no access until granted ([`docs/USERS.md`](docs/USERS.md#single-sign-on-with-openid-connect-041-d98)).

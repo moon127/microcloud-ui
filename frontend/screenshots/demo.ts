@@ -3,7 +3,7 @@
 // smooth, deterministic metric history. Typed against the real API so it can't drift.
 // It runs MicroCloud 3.4 LTS (LXD 6.10, Ceph Tentacle), so the LXD 6 features show;
 // on MicroCloud 2.x (LXD 5.21) the same pages appear without them.
-import { K3S_DEMO } from "../src/experimental/k3s/demo.ts"; // experimental: k3s
+import { K3S_DEMO, K3S_DEMO_POST } from "../src/experimental/k3s/demo.ts"; // experimental: k3s
 import type {
   AuditEntry,
   AlertRow,
@@ -1015,6 +1015,7 @@ export function answer(method: string, url: URL): unknown {
     return { secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", uri: "otpauth://totp/microcloud-ui%3Aadmin?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=microcloud-ui&digits=6&period=30" };
   if (method === "POST" && p === "/api/auth/login")
     return { second_factor: true, ticket: "demo-ticket-0000000000", methods: ["totp", "key", "recovery"] };
+  if (method === "POST" && p in K3S_DEMO_POST) return K3S_DEMO_POST[p]; // experimental: k3s
   if (method !== "GET") return {};
   const fixed: Record<string, unknown> = {
     ...K3S_DEMO, // experimental: k3s

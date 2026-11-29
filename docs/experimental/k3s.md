@@ -1,6 +1,6 @@
 # Kubernetes clusters with k3s (experimental)
 
-*Agreed with the owner (D102, 2026-11-28). K1 (clusters), K2 (upgrades), K3a (apps and stacks) and K3b (editing apps) are built; K3c (Compose files) next. Experimental feature `k3s` (D101): switched off unless the
+*Agreed with the owner (D102, 2026-11-28). K1 (clusters), K2 (upgrades) and K3 (apps, stacks, editing, Compose files) are built; K4 (exposing apps) next. Experimental feature `k3s` (D101): switched off unless the
 config's `[experimental]` table has `features = ["k3s"]`.*
 
 ## Using it (K1)
@@ -156,6 +156,16 @@ routers the next address there without checking load balancers.
   replica on a `ceph` volume covers a database. Reaching apps from outside the cluster
   is K4; until then, `kubectl port-forward` with the kubeconfig.
 
+**Compose files (K3c):** **Import a Compose file** (on the cluster's page, beside Deploy
+an app) takes a `docker-compose.yml`, pasted or chosen, and shows each service as the app
+it would become: its image, variables (tick **Secret** for those that are), its volume's
+size, its config files' contents, and what wasn't taken and why. Choose the stack (an
+existing one or a new name), untick any you don't want, and **Deploy**: one by one, those
+depended on first. If one fails, those before it stay deployed, the stack is fixed, and
+Deploy again carries on with the rest. Each becomes an ordinary app you can then Edit.
+
+![Importing a Compose file](../screenshots/k3s-compose.png)
+
 **Volumes:** two StorageClasses, `ceph` (Ceph RBD, ReadWriteOnce, the default) and
 `cephfs` (ReadWriteMany), when the pools exist. A claim becomes an LXD custom volume
 `csi-<id>` in the project, so it's on the Volumes page and counts against the project's
@@ -229,7 +239,7 @@ made, by name, are deleted. The project must have its own storage volumes
   is fixed. Until then a project admin can see a cluster, and nothing more: making,
   upgrading and deleting one, and its kubeconfig, are for cluster admins.
 - **One cluster per project.** Nodes are VMs only.
-- **Not yet:** restoring a snapshot, adding nodes, Compose files (K3c),
+- **Not yet:** restoring a snapshot, adding nodes,
   exposing apps (K4).
 
 ## Live tests
@@ -247,6 +257,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K6 | A cluster on an older release (e.g. the previous minor's newest): its page offers the next; Upgrade, with a volume in use | The steps shown; Ready on the new version; the volume's data and the kubeconfig still work; the snapshot listed on the first node |
 | K7 | Three nodes, Upgrade | Each node drained, upgraded and uncordoned in turn; the API answers throughout |
 | K8 | Deploy an app into a new stack: a database (postgres, a ceph volume, its password from a stack secret) and an app that uses it (another app's address, the same stack secret) | Both ready; the app's logs show it connected; the claim on the Volumes page as an LXD volume |
+| K11 | Import a Compose file with two services (an app and its database, a named volume, a password marked Secret) into a new stack | Both deployed, the database first; the app reaches it by name; the password write-only |
 | K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
@@ -458,26 +469,35 @@ named after it, so the others in the stack reach it by name (`db:5432`), as unde
 - A database gets its own Ceph volume (`ceph`, one writer). In K3a that's a Deployment of
   one replica, replaced rather than rolled; StatefulSets later (K5).
 
-### Compose files (K3c)
+### Compose files (K3c, built)
 
-Paste or upload a `docker-compose.yml`: each service becomes a pre-filled deploy form, to
-check and change, and all deploy into one stack. Our own translator, for the common
-subset (not Kompose, so it fills our forms and keeps our rules):
+How to use it is under "Using it", above. What's taken, by our own translator (not
+Kompose, so it fills our forms and keeps our rules):
 
 | Compose | Becomes |
 |---|---|
-| `image`, `command`/`entrypoint`, `environment`, `env_file` | the app's fields (an env file uploaded) |
-| `ports` | the app's ports; published ones offered for exposing (K4) |
-| named `volumes` | claims on Ceph |
-| a bind mount of one file | a config file (ConfigMap) |
-| `secrets`, `configs` | Secrets and ConfigMaps |
-| `healthcheck` | the health check |
-| `depends_on` | a start-up wait for the other app's port |
-| `deploy.replicas`, `deploy.resources` | replicas, requests and limits |
+| `image`, `entrypoint`, `command`, `environment` | the image, command, arguments and variables (`${VAR:-default}` takes the default; a variable with none is left empty, and said) |
+| `ports`, `expose` | the app's ports (the container's); published ones are noted for exposing (K4) |
+| a named or anonymous volume | the app's volume on Ceph (one per app; 5 GiB to start, size set on the page) |
+| a file bind-mounted from the project (`./uploads.ini`, `../site.conf`, `.env`) | a config file, its content pasted on the page |
+| a directory bind-mounted from the project (`./html`) | the app's volume, empty to start (copy its files in, or bake them into the image) |
+| `depends_on` | the order they're deployed in (the database first) |
+| `deploy.replicas`, `deploy.resources.limits` (or `cpus`, `mem_limit`) | replicas, CPU and memory |
+| `pull_policy: always` | pulled on every start |
 
-Said plainly and not taken: `build:` (an image is needed: build and push it first); bind
-mounts of host directories, `privileged`, `network_mode: host` and devices (Pod Security
-refuses them); `profiles` and `extends`.
+Refused, with the reason, per service: `build:` (an image is needed: build and push it
+first); the host's own paths (`/srv/data:/data`, `/etc/app.conf`, the Docker socket),
+`privileged`,
+`network_mode`, `pid`, `ipc`, devices and added capabilities (Pod Security refuses
+them); a service whose fields aren't shaped as Compose's are. Noted and not taken:
+`env_file`, `secrets` and `configs` (their files aren't here), `healthcheck` (add one in
+the form if you want one: the owner prefers not to restart a busy app by default),
+`extends`, `profiles`, `networks`, `links`, `tmpfs` and `labels`. Variables whose names
+look secret (PASS, SECRET, TOKEN, KEY, CREDENTIAL) start ticked **Secret** (write-only);
+one with no value in the file must be given one before Deploy. Two services that would
+get the same app name are numbered (`web`, `web-2`). A file is at most 256 KiB, 30
+services, and its YAML aliases may not expand past 100,000 values (an "alias bomb" is
+refused at once).
 
 ### An app
 

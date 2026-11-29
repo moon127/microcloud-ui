@@ -91,6 +91,8 @@ td.wrap { white-space: normal; min-width: 16rem; }
 .field { display: grid; gap: 0.2rem; margin-bottom: 0.5rem; }
 .form-row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end; }
 fieldset { border: none; padding: 0; margin: 0 0 1rem; display: grid; gap: 0.4rem; max-width: 40rem; }
+.card { margin: 1rem 0; padding: 0.5rem 1rem; border: 1px solid var(--line); border-radius: 6px; }
+.card h2 { margin: 0.25rem 0; font-size: 1.05rem; }
 pre.log { max-height: 60vh; overflow: auto; padding: 0.75rem; border: 1px solid var(--line); border-radius: 6px; font-size: 0.8rem; white-space: pre-wrap; }
 .filters { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end; margin-bottom: 0.5rem; }
 a.button { display: inline-block; padding: 0.3rem 0.8rem; border-radius: 4px; text-decoration: none; }

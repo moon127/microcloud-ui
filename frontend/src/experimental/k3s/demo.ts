@@ -126,6 +126,69 @@ const LOG = [
   "2026-11-11T09:02:41.006Z POST /cart 201 12.9ms",
 ].join("\n");
 
+const COMPOSE_FORM = {
+  replicas: 1,
+  secret_env: {},
+  files: [],
+  cpu: "",
+  memory: "",
+  command: [],
+  args: [],
+  check: null,
+  pull: "" as const,
+  registry: "",
+};
+const COMPOSE = {
+  services: [
+    {
+      service: "db",
+      name: "db",
+      form: {
+        ...COMPOSE_FORM,
+        name: "db",
+        image: "mariadb:11",
+        env: [
+          { name: "MARIADB_ROOT_PASSWORD", value: "", from_secret: "" },
+          { name: "MARIADB_DATABASE", value: "wordpress", from_secret: "" },
+        ],
+        ports: [{ port: 3306, protocol: "TCP", name: "" }],
+        volume: { size_gib: 5, mount_path: "/var/lib/mysql", storage_class: "ceph", claim: "" },
+      },
+      notes: [
+        "its health check isn't taken: add one in the form if you want one",
+        "${DB_ROOT_PASSWORD} isn't set here: give its value",
+        "some variables look secret: they're plain values in the file; make them secret values or stack secrets before deploying",
+        "volume db becomes 5 GiB on Ceph: set its size",
+      ],
+      refused: "",
+      after: [],
+      secret_like: ["MARIADB_ROOT_PASSWORD"],
+      unset: ["MARIADB_ROOT_PASSWORD"],
+    },
+    {
+      service: "wordpress",
+      name: "wordpress",
+      form: {
+        ...COMPOSE_FORM,
+        name: "wordpress",
+        image: "wordpress:6.7",
+        env: [
+          { name: "WORDPRESS_DB_HOST", value: "db:3306", from_secret: "" },
+          { name: "WORDPRESS_DB_NAME", value: "wordpress", from_secret: "" },
+        ],
+        ports: [{ port: 80, protocol: "TCP", name: "" }],
+        volume: { size_gib: 5, mount_path: "/var/www/html", storage_class: "ceph", claim: "" },
+        files: [{ path: "/usr/local/etc/php/conf.d/uploads.ini", content: "upload_max_filesize = 64M" }],
+      },
+      notes: ["published on 8080: reaching it from outside comes with exposing (K4); in the stack it's reached by name"],
+      refused: "",
+      after: ["db"],
+      secret_like: [],
+      unset: [],
+    },
+  ],
+};
+
 export const K3S_DEMO: Record<string, unknown> = {
   "/api/experimental/k3s/clusters": [LAB],
   "/api/experimental/k3s/uplinks": [UPLINK],
@@ -145,4 +208,9 @@ export const K3S_DEMO: Record<string, unknown> = {
   },
   "/api/experimental/k3s/projects/lab/apps/shop/web/pods/web-5c9f8d7b6d-q4xzt/logs": LOG,
   "/api/experimental/k3s/projects/lab/cluster": { cluster: LAB },
+};
+
+/** Answers to POSTs the shots make (a Compose file read). */
+export const K3S_DEMO_POST: Record<string, unknown> = {
+  "/api/experimental/k3s/projects/lab/compose": COMPOSE,
 };

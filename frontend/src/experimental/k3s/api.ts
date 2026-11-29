@@ -233,3 +233,23 @@ export const setStackSecrets = (project: string, stack: string, values: Record<s
   send<{ status: string }>("PUT", `${s(project, stack)}/secrets`, { values });
 export const deleteStack = (project: string, stack: string, withVolumes: boolean) =>
   send<{ status: string }>("DELETE", `${s(project, stack)}?with_volumes=${withVolumes}`);
+
+// --- Compose files (K3c) ---------------------------------------------------------------
+
+/** One service of a Compose file, as a deploy form to check (nothing deployed yet). */
+export interface ComposeService {
+  service: string;
+  name: string;
+  form: Omit<NewApp, "stack">;
+  notes: string[];
+  /** why it can't be deployed here, or "" */
+  refused: string;
+  /** the apps it depends on (deployed first) */
+  after: string[];
+  /** variables whose names look secret (made secret values to start) */
+  secret_like: string[];
+  /** variables with no value in the file (one is needed) */
+  unset: string[];
+}
+
+export const readCompose = (project: string, text: string) => send<{ services: ComposeService[] }>("POST", `${p(project)}/compose`, { text });

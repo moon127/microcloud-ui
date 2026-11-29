@@ -233,6 +233,7 @@ export const PAGES: {
   { file: "k3s-app.png", path: "/kubernetes/lab/apps/shop/web", wait: "listening on :8080", experimental: ["k3s"] }, // experimental: k3s
   { file: "k3s-deploy.png", path: "/kubernetes/lab/deploy", wait: "Add a variable", experimental: ["k3s"] }, // experimental: k3s
   { file: "k3s-edit.png", path: "/kubernetes/lab/apps/shop/web/edit", wait: "Add a file", experimental: ["k3s"] }, // experimental: k3s
+  { file: "k3s-compose.png", path: "/kubernetes/lab/compose", wait: "Read it", prepare: async (t) => { await t.getByRole("textbox", { name: "Compose file" }).fill("services:\n  db:\n    image: mariadb:11\n  wordpress:\n    image: wordpress:6.7\n"); await t.getByRole("button", { name: "Read it" }).click(); await t.getByLabel(/Into the stack/).fill("blog"); await t.getByText("After db.").waitFor(); }, experimental: ["k3s"] }, // experimental: k3s
   // what a project user sees: ops-oncall, operator in web and lab
   { file: "project-user.png", path: "/?range=86400", wait: "web-1", full: true, user: "ops-oncall" },
   { file: "project-user-instance.png", path: "/instances/web/web-1?range=86400", wait: "Console", user: "ops-oncall" },

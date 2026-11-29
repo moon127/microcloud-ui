@@ -10,6 +10,7 @@ const k3s: ExperimentalFeature = {
     { path: "kubernetes", page: lazy(() => import("./ClustersPage")) },
     { path: "kubernetes/:project", page: lazy(() => import("./ClusterPage")) },
     { path: "kubernetes/:project/deploy", page: lazy(() => import("./DeployPage")) },
+    { path: "kubernetes/:project/compose", page: lazy(() => import("./ComposePage")) },
     { path: "kubernetes/:project/apps/:stack/:app", page: lazy(() => import("./AppPage")) },
     { path: "kubernetes/:project/apps/:stack/:app/edit", page: lazy(() => import("./DeployPage").then((m) => ({ default: m.EditPage }))) },
   ],

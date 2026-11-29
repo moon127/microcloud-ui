@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from mcui.api.deps import AdminDep, ProjectManageDep, ProjectReadDep, ServicesDep
 from mcui.api.instances import ProjectName
-from mcui.experimental.k3s import apps
+from mcui.experimental.k3s import apps, compose
 from mcui.experimental.k3s.kube import KubeError
 from mcui.experimental.k3s.service import K3s
 from mcui.experimental.k3s.service import Problem as ClusterProblem
@@ -349,3 +349,19 @@ async def delete_stack(
     """An empty stack; with claims, only ``with_volumes`` (they and their LXD volumes go)."""
     await _do(k3s.stacks.delete_stack(project, stack, with_volumes, session.user.username))
     return {"status": "deleted"}
+
+
+class ComposeFile(BaseModel):
+    text: str = Field(min_length=1, max_length=compose.MAX_BYTES)
+
+
+@router.post("/compose")
+async def read_compose(
+    project: ProjectName, body: ComposeFile, _: ProjectManageDep
+) -> dict[str, Any]:
+    """A Compose file's services as deploy forms to check (K3c); nothing is deployed."""
+    try:
+        # in a thread: a large file mustn't hold up everyone else's requests (review)
+        return {"services": await asyncio.to_thread(compose.read, body.text)}
+    except compose.ComposeError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
