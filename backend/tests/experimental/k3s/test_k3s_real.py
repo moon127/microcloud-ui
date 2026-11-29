@@ -83,10 +83,10 @@ async def test_a_stack_on_a_real_cluster():
     await until("two ready", two)
     await s.restart("ci", "shop", "web", "ci")
     with pytest.raises(Problem, match="still has apps"):
-        await s.delete_stack("ci", "shop", "ci")
+        await s.delete_stack("ci", "shop", False, "ci")
     await s.delete("ci", "shop", "web", False, "ci")
     assert await s.apps("ci") == []
-    await s.delete_stack("ci", "shop", "ci")
+    await s.delete_stack("ci", "shop", False, "ci")
     await s.aclose()
     assert audits == [
         "k3s.stack.secrets",
