@@ -1,14 +1,19 @@
 # Kubernetes clusters with k3s (experimental)
 
-*Agreed with the owner (D102, 2026-11-28). K1 (clusters) is built; K2 (upgrades) next. Experimental feature `k3s` (D101): switched off unless
-`[experimental] features = ["k3s"]`.*
+*Agreed with the owner (D102, 2026-11-28). K1 (clusters) is built; K2 (upgrades) next. Experimental feature `k3s` (D101): switched off unless the
+config's `[experimental]` table has `features = ["k3s"]`.*
 
 ## Using it (K1)
 
 ![A k3s cluster's page](../screenshots/k3s-cluster.png)
 
-**Switch it on:** `[experimental] features = ["k3s"]` in the config file, then restart. A
-**Kubernetes** link (badged experimental) appears in the menu.
+**Switch it on:** add this to the config file (two lines; TOML wants the table header on
+its own line), then restart. A **Kubernetes** link (badged experimental) appears in the menu.
+
+```toml
+[experimental]
+features = ["k3s"]
+```
 
 **Make a cluster:** **Kubernetes → Make a cluster in** *a project* → **Continue**, or go
 to `/kubernetes/<project>`. The form asks for:
@@ -59,7 +64,7 @@ made, by name, are deleted. The project must have its own storage volumes
 
 ## Live tests
 
-Switch it on (`[experimental] features = ["k3s"]`), in an unrestricted project with room for the VMs. The session ran K1's create and delete jobs against `mcui-test` (one node, an API load balancer, the API reached through it); the UI itself is yours to try.
+Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unrestricted project with room for the VMs. The session ran K1's create and delete jobs against `mcui-test` (one node, an API load balancer, the API reached through it); the UI itself is yours to try.
 
 | # | Steps | Expect |
 |---|---|---|
