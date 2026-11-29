@@ -528,6 +528,25 @@ The same controller handles LoadBalancer Services made with `kubectl` or Helm, s
 standard charts get real MicroCloud addresses. Removing the Service removes its load
 balancer.
 
+**Where a load balancer's address comes from (owner, 2026-11-29): two kinds of pool.**
+
+- **Uplink pools** (built, for the API): addresses in the uplink's routes. Always
+  reachable from outside, whatever the network; the only choice for a NAT'd network.
+- **Network pools** (K4): a range inside an OVN network's own subnet, clear of its DHCP
+  range (`ipv4.dhcp.ranges`) and of instances' addresses. LXD takes a load balancer on
+  an internal address (API extension `ovn_internal_load_balancer`). On a **routed**
+  network (`ipv4.nat=false`, its subnet advertised over BGP or routed to it) that
+  address is reachable from outside too, using no uplink address and staying inside the
+  tenant's network; on a NAT'd one it's reachable only from inside the network.
+
+The app reads the network: routed, it offers the network's own pool first, then the
+uplink's; NAT'd, the uplink's only, and says why. The cluster's API address can come
+from either. **To check live first:** that an internal load balancer on a routed
+network is reachable from the LAN. The owner's routed networks have no addresses
+outside DHCP, so the test makes a temporary OVN network `mcui-test-*` on
+172.20.250.0/24 (no NAT, a small DHCP range), tries it, and deletes it (owner's
+go-ahead, 2026-11-29).
+
 ### Storage
 
 Claims list: size, class, which apps use each, and its LXD volume.
@@ -603,7 +622,7 @@ role matching the app's role) could come later.
 | **K3a** | Apps and stacks: the API client, Pod Security baseline, the apps list, the deploy form (image, replicas, env and secret values, ports in the cluster, a new claim, resources, health check, stack secrets, another app's address), the app's page (pods, logs and follow, events, restart, scale, delete) | large |
 | **K3b** | Edit, image updates and pull again, YAML view and edit (cluster admins), config files, existing claims, private registries | medium |
 | **K3c** | Compose import into a stack | medium |
-| **K4** | Exposing: the load-balancer controller (OVN), web addresses through Traefik with uploaded certificates | medium |
+| **K4** | Exposing: the load-balancer controller (OVN), network pools beside uplink pools, web addresses through Traefik with uploaded certificates | medium |
 | **K5** | Later: StatefulSets, stack templates (PostgreSQL, app + PostgreSQL, Redis), Helm install, image update checks, add nodes, snapshots and restore, CronJobs, Helm listing, cert-manager, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each
