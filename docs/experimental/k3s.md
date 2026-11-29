@@ -1,6 +1,6 @@
 # Kubernetes clusters with k3s (experimental)
 
-*Agreed with the owner (D102, 2026-11-28). K1 (clusters) and K2 (upgrades) are built; apps and stacks (K3a) next. Experimental feature `k3s` (D101): switched off unless the
+*Agreed with the owner (D102, 2026-11-28). K1 (clusters), K2 (upgrades) and K3a (apps and stacks) are built; K3b (editing apps) next. Experimental feature `k3s` (D101): switched off unless the
 config's `[experimental]` table has `features = ["k3s"]`.*
 
 ## Using it (K1)
@@ -76,6 +76,51 @@ anywhere in the uplink's `ipv4.routes`, which on a BGP uplink can be broad and c
 networks LXD knows nothing about. And the OVN routers' range can't be shared: LXD gives
 routers the next address there without checking load balancers.
 
+**Apps and stacks (K3a):** a ready cluster's page lists its **Apps**, by stack, with
+**Deploy an app** for those who may manage the project (for now cluster admins).
+
+![An app's page](../screenshots/k3s-app.png)
+
+- **A stack** is a namespace of related apps, like a Docker Compose project. The app
+  makes it with Pod Security "baseline" enforced (no privileged pods, host paths, host
+  networking or host ports), and deploys only into stacks it made: never into `default`
+  or a namespace made otherwise. A stack without apps can be deleted from the cluster's
+  page, with its stack secrets. If it still has claims (volumes kept when their apps
+  were deleted), it says which, and deletes them, and their LXD volumes, only when asked.
+- **Deploy an app** asks for:
+  - the stack (an existing one, or a new name), the app's name and its image;
+  - replicas;
+  - environment variables: a plain value; a **secret value**, kept in a Kubernetes
+    Secret and never shown again (only its name); or one **from the stack's secrets**;
+  - **another app's address**: a plain value can be filled in with another app's name in
+    the stack, which is how an app finds its database (`db`, port `5432`);
+  - **stack secrets**: a value kept once in the stack, write-only, which several apps can
+    use (the database's password, say);
+  - ports, reached in the stack by the app's name (a ClusterIP Service);
+  - a volume: its size, mount path and class. `ceph` has one writer, so the app has one
+    replica, and an update replaces its pod rather than rolling (a database); `cephfs` is
+    shared by replicas;
+  - CPU and memory (request and limit), a health check (HTTP path or TCP port), and the
+    command and arguments, if not the image's own.
+
+  ![Deploy an app](../screenshots/k3s-deploy.png)
+- **An app's page:** its image, ready replicas, what it's reached as, its volume and the
+  names of its secret values; its pods (status, restarts, node); a pod's **logs**, the
+  last 500 lines and **Follow** for new ones (for up to ten minutes at a time); its recent
+  events. **Restart** (a rolling restart), **Scale** and **Delete** (which asks whether to
+  keep its volume) for those who may manage.
+- **Apps made otherwise** (with kubectl or Helm) are listed, and shown read-only.
+- **Limits:** an app's name is at most 40 characters (its pods' names stay whole); at
+  most five logs followed at once per cluster.
+- **The cluster's API must be reachable from the app:** the cluster's API address (its
+  load balancer), or a node's address on a network routed to it. If it isn't, the Apps
+  section says so.
+- Deploys, restarts, scaling, deletes and stack secrets are audited (`k3s.app.*`,
+  `k3s.stack.*`), never with a value.
+- Not yet (K3b): editing an app, updating its image, YAML, config files, an existing
+  claim, private registries. Reaching apps from outside the cluster is K4; until then,
+  `kubectl port-forward` with the kubeconfig.
+
 **Volumes:** two StorageClasses, `ceph` (Ceph RBD, ReadWriteOnce, the default) and
 `cephfs` (ReadWriteMany), when the pools exist. A claim becomes an LXD custom volume
 `csi-<id>` in the project, so it's on the Volumes page and counts against the project's
@@ -149,7 +194,8 @@ made, by name, are deleted. The project must have its own storage volumes
   is fixed. Until then a project admin can see a cluster, and nothing more: making,
   upgrading and deleting one, and its kubeconfig, are for cluster admins.
 - **One cluster per project.** Nodes are VMs only.
-- **Not yet:** restoring a snapshot, adding nodes, the apps UI (K3), exposing apps (K4).
+- **Not yet:** restoring a snapshot, adding nodes, editing apps (K3b), Compose files (K3c),
+  exposing apps (K4).
 
 ## Live tests
 
@@ -165,6 +211,8 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K5 | A restricted project | The form says why it can't |
 | K6 | A cluster on an older release (e.g. the previous minor's newest): its page offers the next; Upgrade, with a volume in use | The steps shown; Ready on the new version; the volume's data and the kubeconfig still work; the snapshot listed on the first node |
 | K7 | Three nodes, Upgrade | Each node drained, upgraded and uncordoned in turn; the API answers throughout |
+| K8 | Deploy an app into a new stack: a database (postgres, a ceph volume, its password from a stack secret) and an app that uses it (another app's address, the same stack secret) | Both ready; the app's logs show it connected; the claim on the Volumes page as an LXD volume |
+| K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
 ## What it's for
 
@@ -335,7 +383,7 @@ It stops at the first node that doesn't come back, and says which, leaving the r
 old version, which Kubernetes allows. The guest OS keeps its own security updates through
 `unattended-upgrades`.
 
-## The plan, part 2: apps (planned)
+## The plan, part 2: apps (K3a built; the rest planned)
 
 Kubernetes is complicated. This part covers the common 90% with forms, and keeps YAML as
 an escape hatch.
@@ -371,7 +419,8 @@ named after it, so the others in the stack reach it by name (`db:5432`), as unde
 - **Stack secrets**: a value kept once in the stack, write-only, such as a generated
   database password, used by several apps (`POSTGRES_PASSWORD` in the database,
   `DB_PASSWORD` in the app).
-- A database gets a **StatefulSet** with its own Ceph volume (`ceph`, one writer).
+- A database gets its own Ceph volume (`ceph`, one writer). In K3a that's a Deployment of
+  one replica, replaced rather than rolled; StatefulSets come in K3b.
 
 ### Compose files (K3c)
 
@@ -462,9 +511,13 @@ The app's project grants (D81) carry over:
 
 | Role in the project | Can |
 |---|---|
-| viewer | See clusters, apps, pods, logs and events. |
-| operator | That, plus restart, scale, update images and deploy or edit apps. |
-| admin (project admin or cluster admin) | Everything, including creating, upgrading and deleting clusters, exposing apps on MicroCloud addresses, and downloading the kubeconfig. |
+| viewer (any role that can see the project) | See clusters, apps, pods, their logs and events (an app's own pods only, never the cluster's system ones). |
+| manage (project admin or cluster admin) | Everything: deploying, restarting, scaling and deleting apps, stack secrets, creating, upgrading and deleting clusters, exposing apps, and downloading the kubeconfig. |
+
+For now, manage means cluster admins: clusters are in unrestricted projects, and a
+project user's manage right needs a restricted one (D81). Operators doing apps but not
+clusters was the first plan; with only two levels in use today, it waits for clusters in
+restricted projects.
 
 The app holds each cluster's admin credentials, stored write-only like other secrets, and
 does the checking itself, as it does for LXD. Per-user Kubernetes credentials (an RBAC

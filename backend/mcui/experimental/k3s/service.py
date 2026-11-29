@@ -27,6 +27,7 @@ from mcui.alerts.store import Alert
 from mcui.experimental.k3s import addresses, nodes
 from mcui.experimental.k3s.nodes import Size
 from mcui.experimental.k3s.ops import Ops
+from mcui.experimental.k3s.stacks import Stacks
 from mcui.lxd.client import LXDError
 
 log = logging.getLogger(__name__)
@@ -129,6 +130,7 @@ class K3s:
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self._status: dict[str, tuple[float, dict[str, Any]]] = {}
         self._pick_lock = asyncio.Lock()
+        self.stacks = Stacks(self._apps_kubeconfig, store.audit)
         experimental.tables(self.db, "k3s", TABLES)
         # a job a restart cut short can't be resumed: say so, so it can be deleted
         self.db.execute(
@@ -729,6 +731,7 @@ class K3s:
             await ops.set_project_key(project, LOWLEVEL, None)
         self.db.execute("DELETE FROM exp_k3s_clusters WHERE project = ?", (project,))
         self._status.pop(project, None)
+        await self.stacks.forget(project)  # its API client goes too
 
     # --- upgrading one ----------------------------------------------------------------
 
@@ -1031,6 +1034,15 @@ class K3s:
                 }
             )
         return {"nodes_live": out}
+
+    def _apps_kubeconfig(self, project: str) -> str:
+        """For the apps (K3a): a cluster that's ready, or being upgraded."""
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        if row["state"] not in ("ready", "upgrading"):
+            raise Problem(f"the cluster is {row['state']}: its apps wait until it's ready")
+        return self.kubeconfig(project)
 
     def kubeconfig(self, project: str) -> str:
         row = self.row(project, with_secrets=True)

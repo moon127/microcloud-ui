@@ -9,6 +9,8 @@ const k3s: ExperimentalFeature = {
   routes: [
     { path: "kubernetes", page: lazy(() => import("./ClustersPage")) },
     { path: "kubernetes/:project", page: lazy(() => import("./ClusterPage")) },
+    { path: "kubernetes/:project/deploy", page: lazy(() => import("./DeployPage")) },
+    { path: "kubernetes/:project/apps/:stack/:app", page: lazy(() => import("./AppPage")) },
   ],
 };
 

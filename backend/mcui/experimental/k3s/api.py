@@ -22,7 +22,7 @@ from mcui.api.deps import (
     ServicesDep,
 )
 from mcui.api.instances import NAME, ProjectName
-from mcui.experimental.k3s import nodes
+from mcui.experimental.k3s import apps_api, nodes
 from mcui.experimental.k3s.nodes import DEFAULT_VERSION, PRESETS, Size
 from mcui.experimental.k3s.service import K3s, Problem, Spec
 from mcui.lxd.client import LXDError
@@ -239,6 +239,9 @@ async def delete_pool(pool_id: int, session: AdminDep, k3s: K3sDep) -> dict[str,
     except Problem as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     return {"status": "deleted"}
+
+
+router.include_router(apps_api.router)  # stacks and apps (K3a)
 
 
 def make(services: Services) -> K3s:

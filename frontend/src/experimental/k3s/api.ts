@@ -113,3 +113,104 @@ export const deletePool = (id: number) => send<{ status: string }>("DELETE", `${
 export const upgradeCluster = (project: string, version: string) =>
   send<{ status: string }>("POST", `${p(project)}/cluster/upgrade`, { version });
 export const kubeconfigUrl = (project: string) => `${p(project)}/cluster/kubeconfig`;
+
+// --- apps and stacks (K3a) -------------------------------------------------------------
+
+export interface Stack {
+  name: string;
+  /** made by microcloud-ui (Pod Security baseline): apps deploy only into these */
+  managed: boolean;
+  /** its claims: deleting the stack deletes them, and their LXD volumes */
+  claims: string[];
+}
+
+export interface AppSummary {
+  kind: "Deployment" | "StatefulSet";
+  stack: string;
+  name: string;
+  images: string[];
+  /** its containers' ports: what others in the stack reach it on */
+  ports: number[];
+  replicas: number;
+  ready: number;
+  updated: number;
+  /** deployed by microcloud-ui; others are shown, read-only */
+  managed: boolean;
+}
+
+export interface PodRow {
+  name: string;
+  phase: string;
+  reason: string;
+  ready: boolean;
+  restarts: number;
+  node: string;
+  containers: string[];
+  started: string;
+}
+
+export interface EventRow {
+  time: string;
+  type: string;
+  reason: string;
+  object: string;
+  message: string;
+  count: number;
+}
+
+export interface EnvVar {
+  name: string;
+  value: string;
+  /** a stack secret's key, instead of a value */
+  from_secret: string;
+}
+
+export interface AppForm {
+  name: string;
+  image: string;
+  replicas: number;
+  env: EnvVar[];
+  secret_env: string[];
+  ports: { port: number; protocol: "TCP" | "UDP"; name: string }[];
+  volume: { size_gib: number; mount_path: string; storage_class: "ceph" | "cephfs" } | null;
+  cpu: string;
+  memory: string;
+  command: string[];
+  args: string[];
+  check: { kind: "http" | "tcp"; port: number; path: string } | null;
+}
+
+export interface AppDetail extends AppSummary {
+  form: AppForm | null;
+  /** the secret values' names (values are never read back) */
+  secret_keys_set: string[];
+  pods: PodRow[];
+  events: EventRow[];
+}
+
+/** What the deploy form sends: secret_env holds the values, once. */
+export interface NewApp extends Omit<AppForm, "secret_env"> {
+  stack: string;
+  secret_env: Record<string, string>;
+}
+
+const a = (project: string) => `${p(project)}/apps`;
+const s = (project: string, stack: string) => `${p(project)}/stacks/${encodeURIComponent(stack)}`;
+const one = (project: string, stack: string, app: string) => `${a(project)}/${encodeURIComponent(stack)}/${encodeURIComponent(app)}`;
+
+export const fetchStacks = (project: string) => api<Stack[]>(`${p(project)}/stacks`);
+export const fetchApps = (project: string) => api<AppSummary[]>(a(project));
+export const fetchApp = (project: string, stack: string, app: string) => api<AppDetail>(one(project, stack, app));
+export const deployApp = (project: string, body: NewApp) => send<{ status: string }>("POST", a(project), body);
+export const restartApp = (project: string, stack: string, app: string) => send<{ status: string }>("POST", `${one(project, stack, app)}/restart`);
+export const scaleApp = (project: string, stack: string, app: string, replicas: number) =>
+  send<{ status: string }>("POST", `${one(project, stack, app)}/scale`, { replicas });
+export const deleteApp = (project: string, stack: string, app: string, keepVolume: boolean) =>
+  send<{ status: string }>("DELETE", `${one(project, stack, app)}?keep_volume=${keepVolume}`);
+export const logsUrl = (project: string, stack: string, app: string, pod: string, container: string, follow = false) =>
+  `${one(project, stack, app)}/pods/${encodeURIComponent(pod)}/logs${follow ? "/follow" : ""}?container=${encodeURIComponent(container)}`;
+export const fetchStackSecrets = (project: string, stack: string) => api<{ keys: string[] }>(`${s(project, stack)}/secrets`);
+export const setStackSecrets = (project: string, stack: string, values: Record<string, string>) =>
+  send<{ status: string }>("PUT", `${s(project, stack)}/secrets`, { values });
+export const deleteStack = (project: string, stack: string, withVolumes: boolean) =>
+  send<{ status: string }>("DELETE", `${s(project, stack)}?with_volumes=${withVolumes}`);

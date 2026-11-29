@@ -1,4 +1,4 @@
-import type { Cluster, Uplink } from "./api";
+import type { AppDetail, AppSummary, Cluster, Uplink } from "./api";
 
 /** The invented demo cluster's k3s pages, for the screenshots (D59): documentation
  * addresses only. Here so that removing the feature removes them too (D101). */
@@ -61,8 +61,79 @@ const UPLINK: Uplink = {
   ],
 };
 
+const app = (stack: string, name: string, image: string, replicas: number, ready = replicas): AppSummary => ({
+  kind: "Deployment",
+  stack,
+  name,
+  images: [image],
+  ports: name === "db" ? [5432] : [8080],
+  replicas,
+  ready,
+  updated: replicas,
+  managed: true,
+});
+const APPS: AppSummary[] = [
+  app("shop", "db", "postgres:17", 1),
+  app("shop", "web", "ghcr.io/example/shop:2.3", 2),
+  app("wiki", "wiki", "ghcr.io/example/wiki:1.9", 1),
+  { ...app("default", "whoami", "traefik/whoami:v1.10", 1), managed: false },
+];
+const pod = (name: string, node: string) => ({
+  name,
+  phase: "Running",
+  reason: "",
+  ready: true,
+  restarts: 0,
+  node,
+  containers: ["web"],
+  started: "2026-11-11T09:00:00Z",
+});
+const WEB: AppDetail = {
+  ...APPS[1],
+  form: {
+    name: "web",
+    image: "ghcr.io/example/shop:2.3",
+    replicas: 2,
+    env: [
+      { name: "DB_HOST", value: "db:5432", from_secret: "" },
+      { name: "DB_PASSWORD", value: "", from_secret: "db-password" },
+    ],
+    secret_env: ["STRIPE_KEY"],
+    ports: [{ port: 8080, protocol: "TCP", name: "" }],
+    volume: { size_gib: 5, mount_path: "/srv/uploads", storage_class: "cephfs" },
+    cpu: "500m",
+    memory: "256Mi",
+    command: [],
+    args: [],
+    check: { kind: "http", port: 8080, path: "/healthz" },
+  },
+  secret_keys_set: ["STRIPE_KEY"],
+  pods: [pod("web-5c9f8d7b6d-q4xzt", "apps-1"), pod("web-5c9f8d7b6d-w7rkm", "apps-3")],
+  events: [
+    { time: "2026-11-11T09:00:02Z", type: "Normal", reason: "Pulled", object: "web-5c9f8d7b6d-q4xzt", message: 'Container image "ghcr.io/example/shop:2.3" already present on machine', count: 1 },
+    { time: "2026-11-11T09:00:03Z", type: "Normal", reason: "Started", object: "web-5c9f8d7b6d-q4xzt", message: "Started container web", count: 1 },
+    { time: "2026-11-11T09:00:05Z", type: "Normal", reason: "Started", object: "web-5c9f8d7b6d-w7rkm", message: "Started container web", count: 1 },
+  ],
+};
+const LOG = [
+  "2026-11-11T09:00:03.120Z connecting to db:5432",
+  "2026-11-11T09:00:03.402Z migrations: up to date (42)",
+  "2026-11-11T09:00:03.415Z listening on :8080",
+  "2026-11-11T09:01:17.880Z GET /healthz 200 0.4ms",
+  "2026-11-11T09:02:41.006Z POST /cart 201 12.9ms",
+].join("\n");
+
 export const K3S_DEMO: Record<string, unknown> = {
   "/api/experimental/k3s/clusters": [LAB],
   "/api/experimental/k3s/uplinks": [UPLINK],
+  "/api/experimental/k3s/projects/lab/apps": APPS,
+  "/api/experimental/k3s/projects/lab/stacks": [
+    { name: "shop", managed: true, claims: ["db-data", "web-data"] },
+    { name: "wiki", managed: true, claims: [] },
+    { name: "default", managed: false, claims: [] },
+  ],
+  "/api/experimental/k3s/projects/lab/stacks/shop/secrets": { keys: ["db-password"] },
+  "/api/experimental/k3s/projects/lab/apps/shop/web": WEB,
+  "/api/experimental/k3s/projects/lab/apps/shop/web/pods/web-5c9f8d7b6d-q4xzt/logs": LOG,
   "/api/experimental/k3s/projects/lab/cluster": { cluster: LAB },
 };

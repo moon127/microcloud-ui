@@ -1,0 +1,406 @@
+"""Stacks and apps in a cluster (D102, K3a), against a small in-memory Kubernetes API."""
+
+import asyncio
+import json
+import re
+
+import httpx
+import pytest
+import respx
+
+from mcui.api.deps import CSRF_HEADER
+from mcui.experimental.k3s import apps
+from mcui.experimental.k3s.apps import AppSpec, Env, Port, Volume
+from mcui.experimental.k3s.stacks import Problem, Stacks
+from mcui.main import create_app
+from tests.experimental.k3s.test_k3s import FakeOps, finish, spec, svc  # noqa: F401
+from tests.experimental.k3s.test_kube import API, make_kubeconfig
+from tests.test_api import client, login
+
+KUBECONFIG = make_kubeconfig()
+COLLECTIONS = {
+    "namespaces",
+    "deployments",
+    "statefulsets",
+    "services",
+    "secrets",
+    "persistentvolumeclaims",
+    "pods",
+    "events",
+}
+
+
+class FakeK8s:
+    """Objects kept by URL; lists answered from them; a little of each verb's meaning."""
+
+    def __init__(self):
+        self.objects: dict[str, dict] = {
+            "/api/v1/namespaces/default": {"metadata": {"name": "default", "labels": {}}},
+            "/api/v1/namespaces/kube-system": {"metadata": {"name": "kube-system"}},
+        }
+        self.calls: list[tuple[str, str]] = []
+        self.down = False
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if self.down:
+            raise httpx.ConnectError("No route to host")
+        path, method = request.url.path, request.method
+        self.calls.append((method, path))
+        body = json.loads(request.content) if request.content else None
+        last = path.rsplit("/", 1)[-1]
+        if method == "GET" and last == "log":
+            return httpx.Response(200, text="2026-11-29T10:00:00Z listening on :8080\n")
+        if method == "GET" and last in COLLECTIONS:
+            return httpx.Response(200, json={"items": self._list(path, request)})
+        if method == "GET":
+            if path in self.objects:
+                return httpx.Response(200, json=self.objects[path])
+            return httpx.Response(404, json={"message": f"{last} not found"})
+        if method == "POST":
+            name = body["metadata"]["name"]
+            if f"{path}/{name}" in self.objects:
+                return httpx.Response(409, json={"message": f"{name} already exists"})
+            self.objects[f"{path}/{name}"] = body
+            return httpx.Response(201, json=body)
+        if method == "PATCH":
+            ctype = request.headers["content-type"]
+            if ctype == "application/apply-patch+yaml":
+                self.objects[path] = body
+            else:  # merge patch
+                if path not in self.objects:
+                    return httpx.Response(404, json={"message": "not found"})
+                _merge(self.objects[path], body)
+            return httpx.Response(200, json=self.objects[path])
+        if method == "DELETE":
+            if self.objects.pop(path, None) is None:
+                return httpx.Response(404, json={"message": "not found"})
+            return httpx.Response(200, json={})
+        return httpx.Response(405)
+
+    def _list(self, path, request):
+        kind = path.rsplit("/", 1)[-1]
+        ns = re.search(r"/namespaces/([^/]+)/", path)
+        out = []
+        for p, obj in self.objects.items():
+            parts = p.split("/")
+            if parts[-2] != kind:
+                continue
+            if ns and f"/namespaces/{ns.group(1)}/" not in p:
+                continue
+            sel = request.url.params.get("labelSelector")
+            if sel:
+                want = dict(x.split("=") for x in sel.split(","))
+                have = (obj.get("metadata") or {}).get("labels") or {}
+                if any(have.get(a) != b for a, b in want.items()):
+                    continue
+            out.append(obj)
+        return out
+
+
+def _merge(target, patch):
+    for k, v in patch.items():
+        if v is None:
+            target.pop(k, None)
+        elif isinstance(v, dict) and isinstance(target.get(k), dict):
+            _merge(target[k], v)
+        else:
+            target[k] = v
+
+
+@pytest.fixture
+def k8s():
+    fake = FakeK8s()
+    with respx.mock(assert_all_called=False) as r:
+        r.route(url__startswith=API).mock(side_effect=fake)
+        yield fake
+
+
+@pytest.fixture
+def stacks():
+    audits = []
+    s = Stacks(lambda project: KUBECONFIG, lambda *a, **kw: audits.append((a, kw)))
+    s.audits = audits
+    return s
+
+
+def db():
+    return AppSpec(
+        stack="shop",
+        name="db",
+        image="postgres:17",
+        env=[Env("POSTGRES_PASSWORD", "", "db-password")],
+        ports=[Port(5432)],
+        volume=Volume(10, "/var/lib/postgresql/data"),
+    )
+
+
+def web():
+    return AppSpec(
+        stack="shop",
+        name="web",
+        image="ghcr.io/example/web:1.4",
+        env=[Env("DB_HOST", "db:5432"), Env("DB_PASSWORD", "", "db-password")],
+        secret_env=["API_KEY"],
+        ports=[Port(8080)],
+    )
+
+
+async def test_a_stack_with_an_app_and_its_database(k8s, stacks):
+    await stacks.set_stack_secrets("lab", "shop", {"db-password": "pw1"}, "admin")
+    ns = k8s.objects["/api/v1/namespaces/shop"]
+    assert ns["metadata"]["labels"]["pod-security.kubernetes.io/enforce"] == "baseline"
+    await stacks.deploy("lab", db(), {}, "admin")
+    await stacks.deploy("lab", web(), {"API_KEY": "k1"}, "admin")
+    base = "/api/v1/namespaces/shop"
+    assert (
+        k8s.objects[f"{base}/persistentvolumeclaims/db-data"]["spec"]["storageClassName"] == "ceph"
+    )
+    assert k8s.objects[f"{base}/services/db"]["spec"]["ports"][0]["port"] == 5432
+    assert k8s.objects[f"{base}/secrets/web-env"]["stringData"] == {"API_KEY": "k1"}
+    assert [s["name"] for s in await stacks.stacks("lab")] == ["shop", "default"]
+    listed = await stacks.apps("lab")
+    assert [(a["stack"], a["name"], a["managed"]) for a in listed] == [
+        ("shop", "db", True),
+        ("shop", "web", True),
+    ]
+    # a stack secret changed: only that value; the others kept
+    k8s.objects[f"{base}/secrets/stack-secrets"]["data"] = {"db-password": "cHcx", "other": "eA=="}
+    await stacks.set_stack_secrets("lab", "shop", {"db-password": "pw2"}, "admin")
+    sec = k8s.objects[f"{base}/secrets/stack-secrets"]
+    assert sec["stringData"] == {"db-password": "pw2"} and "other" in sec["data"]
+    assert await stacks.stack_secret_keys("lab", "shop") == ["db-password", "other"]
+    with pytest.raises(Problem, match="has an app web already"):
+        await stacks.deploy("lab", web(), {}, "admin")
+    actions = [a[0][1] for a in stacks.audits]
+    assert actions == ["k3s.stack.secrets", "k3s.app.deploy", "k3s.app.deploy", "k3s.stack.secrets"]
+    assert "pw1" not in json.dumps(stacks.audits) and "k1" not in json.dumps(stacks.audits)
+
+
+async def test_an_apps_page(k8s, stacks):
+    await stacks.deploy("lab", web(), {"API_KEY": "k1"}, "admin")
+    base = "/api/v1/namespaces/shop"
+    k8s.objects[f"{base}/secrets/web-env"]["data"] = {"API_KEY": "azE="}
+    k8s.objects[f"{base}/pods/web-7d4b9c6f5-x2kq9"] = {
+        "metadata": {"name": "web-7d4b9c6f5-x2kq9", "labels": apps.labels(web())},
+        "spec": {"nodeName": "dev-1", "containers": [{"name": "web"}]},
+        "status": {
+            "phase": "Pending",
+            "startTime": "2026-11-29T10:00:00Z",
+            "containerStatuses": [
+                {
+                    "ready": False,
+                    "restartCount": 2,
+                    "state": {"waiting": {"reason": "ImagePullBackOff"}},
+                }
+            ],
+        },
+    }
+    for i, (obj, msg) in enumerate(
+        [
+            ("web-7d4b9c6f5-x2kq9", "Back-off pulling image"),
+            ("web-7d4b9c6f5", "Created pod"),
+            ("web-db", "another app's"),
+            ("web-backup", "another app's, too"),
+        ]
+    ):
+        k8s.objects[f"{base}/events/e{i}"] = {
+            "metadata": {"name": f"e{i}"},
+            "involvedObject": {"name": obj},
+            "type": "Warning",
+            "reason": "BackOff",
+            "message": msg,
+            "lastTimestamp": f"2026-11-29T10:0{i}:00Z",
+        }
+    a = await stacks.app("lab", "shop", "web")
+    assert a["form"]["image"] == "ghcr.io/example/web:1.4"
+    assert a["secret_keys_set"] == ["API_KEY"]  # names, never values
+    [pod] = a["pods"]
+    assert pod["reason"] == "ImagePullBackOff" and pod["restarts"] == 2 and pod["node"] == "dev-1"
+    assert [e["message"] for e in a["events"]] == ["Back-off pulling image", "Created pod"]
+    assert "listening" in await stacks.logs("lab", "shop", "web", "web-7d4b9c6f5-x2kq9", "web", 100)
+    # a viewer reads the app's pods' logs only: not another app's, not the system's
+    k8s.objects[f"{base}/pods/other-1"] = {"metadata": {"name": "other-1", "labels": {}}}
+    with pytest.raises(Problem, match="isn't one of web's pods") as e:
+        await stacks.logs("lab", "shop", "web", "other-1")
+    assert e.value.status == 404
+    with pytest.raises(Problem, match="the cluster's own") as e:
+        await stacks.logs("lab", "kube-system", "coredns", "coredns-1")
+    with pytest.raises(Problem, match="the cluster's own"):
+        await stacks.app("lab", "lxd-csi", "x")
+
+
+async def test_restart_scale_delete(k8s, stacks):
+    await stacks.deploy("lab", db(), {}, "admin")
+    path = "/apis/apps/v1/namespaces/shop/deployments/db"
+    await stacks.restart("lab", "shop", "db", "admin")
+    tmpl = k8s.objects[path]["spec"]["template"]["metadata"]
+    assert "kubectl.kubernetes.io/restartedAt" in tmpl["annotations"]
+    await stacks.scale("lab", "shop", "db", 0, "admin")
+    assert k8s.objects[path]["spec"]["replicas"] == 0
+    with pytest.raises(Problem, match="ceph volume takes one replica"):
+        await stacks.scale("lab", "shop", "db", 2, "admin")
+    with pytest.raises(Problem, match="0 to 20"):
+        await stacks.scale("lab", "shop", "db", 21, "admin")
+    with pytest.raises(Problem, match="still has apps"):
+        await stacks.delete_stack("lab", "shop", False, "admin")
+    await stacks.delete("lab", "shop", "db", True, "admin")
+    assert path not in k8s.objects
+    assert "/api/v1/namespaces/shop/persistentvolumeclaims/db-data" in k8s.objects  # kept
+    # the kept volume isn't lost by deleting the stack unasked (D102 review)
+    [shop] = [x for x in await stacks.stacks("lab") if x["name"] == "shop"]
+    assert shop["claims"] == ["db-data"]
+    with pytest.raises(Problem, match=r"keeps volumes \(db-data\)"):
+        await stacks.delete_stack("lab", "shop", False, "admin")
+    assert "/api/v1/namespaces/shop" in k8s.objects
+    await stacks.delete_stack("lab", "shop", True, "admin")
+    assert "/api/v1/namespaces/shop" not in k8s.objects
+    assert stacks.audits[-1][1]["detail"] == {"stack": "shop", "volumes": ["db-data"]}
+
+
+async def test_only_its_own(k8s, stacks):
+    """Never into a namespace it didn't make (its Pod Security isn't ours to set), and
+    apps made otherwise are only shown."""
+    with pytest.raises(Problem, match="wasn't made by microcloud-ui"):
+        await stacks.deploy("lab", AppSpec("default", "web", "nginx"), {}, "admin")
+    assert "/apis/apps/v1/namespaces/default/deployments/web" not in k8s.objects
+    k8s.objects["/apis/apps/v1/namespaces/default/deployments/theirs"] = {
+        "metadata": {"name": "theirs", "namespace": "default", "labels": {}},
+        "spec": {"replicas": 1, "template": {"spec": {"containers": [{"image": "nginx"}]}}},
+    }
+    k8s.objects["/apis/apps/v1/namespaces/kube-system/deployments/coredns"] = {
+        "metadata": {"name": "coredns", "namespace": "kube-system"}
+    }
+    listed = await stacks.apps("lab")
+    assert [(a["name"], a["managed"]) for a in listed] == [("theirs", False)]
+    for change in (
+        stacks.restart("lab", "default", "theirs", "admin"),
+        stacks.scale("lab", "default", "theirs", 2, "admin"),
+        stacks.delete("lab", "default", "theirs", False, "admin"),
+    ):
+        with pytest.raises(Problem, match="wasn't deployed by microcloud-ui"):
+            await change
+    with pytest.raises(Problem, match="wasn't made by microcloud-ui"):
+        await stacks.delete_stack("lab", "default", True, "admin")
+    with pytest.raises(Problem, match="isn't an image reference"):
+        await stacks.deploy("lab", AppSpec("shop", "web", "bad image"), {}, "admin")
+    assert not [c for c in k8s.calls if c[0] != "GET"]
+
+
+async def test_a_cluster_out_of_reach(k8s, stacks):
+    k8s.down = True
+    with pytest.raises(Problem, match="can't be reached from the app") as e:
+        await stacks.apps("lab")
+    assert e.value.status == 502 and "API address" in str(e.value)
+    k8s.down = False
+    with pytest.raises(Problem, match="not found") as e:
+        await stacks.app("lab", "shop", "nope")
+    assert e.value.status == 404
+    await stacks.aclose()
+
+
+async def test_app_routes(svc, k8s):  # noqa: F811
+    app = create_app(services=svc, static_dir=None)
+    ops = FakeOps()
+    k = svc.experimental["k3s"]
+    k.ops = lambda: ops
+    k.poll = 0
+    await k.create("web", spec(1), "admin")
+    await finish(k)
+    k._set("web", kubeconfig=KUBECONFIG)
+    k8s.objects["/api/v1/namespaces/shop/pods/web-1"] = {
+        "metadata": {"name": "web-1", "labels": {"app.kubernetes.io/name": "web"}}
+    }
+    base = "/api/experimental/k3s/projects/web"
+    body = {
+        "stack": "shop",
+        "name": "web",
+        "image": "nginx:1.27",
+        "env": [{"name": "A", "value": "1"}],
+        "secret_env": {"TOKEN": "t0k"},
+        "ports": [{"port": 80}],
+        "volume": {"size_gib": 1, "mount_path": "/data", "storage_class": "cephfs"},
+        "check": {"kind": "http", "port": 80, "path": "/"},
+    }
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "viewer", "viewerpw")}
+        r = await c.post(f"{base}/apps", json=body, headers=h)
+        assert r.status_code == 403, r.text
+        assert (await c.get(f"{base}/apps")).json() == []
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
+        r = await c.post(f"{base}/apps", json=body, headers=h)
+        assert r.json() == {"status": "deployed"}, r.text
+        r = await c.post(f"{base}/apps", json={**body, "image": "bad image"}, headers=h)
+        assert r.status_code == 400
+        got = (await c.get(f"{base}/apps/shop/web")).json()
+        assert got["form"]["volume"]["storage_class"] == "cephfs"
+        r = await c.post(f"{base}/apps/shop/web/scale", json={"replicas": 2}, headers=h)
+        assert r.json() == {"status": "scaled"}  # cephfs is shared
+        assert (await c.post(f"{base}/apps/shop/web/restart", headers=h)).status_code == 200
+        r = await c.put(f"{base}/stacks/shop/secrets", json={"values": {"k": "v"}}, headers=h)
+        assert r.json() == {"status": "set"}
+        assert (await c.get(f"{base}/stacks/shop/secrets")).json() == {"keys": []}
+        assert [s["name"] for s in (await c.get(f"{base}/stacks")).json()][0] == "shop"
+        r = await c.get(f"{base}/apps/shop/web/pods/web-1/logs?tail=10")
+        assert "listening" in r.text and r.headers["cache-control"] == "no-store"
+        r = await c.get(f"{base}/apps/shop/web/pods/web-1/logs/follow")
+        assert "listening" in r.text
+        assert (await c.get(f"{base}/apps/shop/Bad")).status_code == 422
+        r = await c.delete(f"{base}/apps/shop/web?keep_volume=true", headers=h)
+        assert r.json() == {"status": "deleted"}
+        r = await c.delete(f"{base}/stacks/shop", headers=h)
+        assert r.status_code == 409 and "keeps volumes" in r.text  # web's kept claim
+        r = await c.delete(f"{base}/stacks/shop?with_volumes=true", headers=h)
+        assert r.json() == {"status": "deleted"}
+        # a cluster that isn't ready: its apps wait
+        k._set("web", state="creating")
+        r = await c.get(f"{base}/apps")
+        assert r.status_code == 409 and "its apps wait" in r.text
+    actions = [e["action"] for e in svc.store.audit_entries()]
+    assert {"k3s.app.deploy", "k3s.app.scale", "k3s.app.restart", "k3s.app.delete"} <= set(actions)
+    assert "t0k" not in json.dumps(svc.store.audit_entries())
+
+
+async def test_review_cases(k8s, stacks):
+    """From the K3a review (D102)."""
+    # names: long ones refused up front (pods' names must stay whole)
+    with pytest.raises(Problem, match="at most 40"):
+        await stacks.deploy("lab", AppSpec("shop", "a" * 41, "nginx"), {}, "admin")
+    # amounts: CPU and memory apart
+    for cpu, memory, says in (("500m", "1G", None), ("1Gi", "", "CPU"), ("", "500m", "memory")):
+        spec = AppSpec("shop", "x", "nginx", cpu=cpu, memory=memory)
+        if says:
+            with pytest.raises(Problem, match=says):
+                await stacks.deploy("lab", spec, {}, "admin")
+        else:
+            await stacks.deploy("lab", spec, {}, "admin")
+    # a stack still being deleted
+    k8s.objects["/api/v1/namespaces/shop"]["status"] = {"phase": "Terminating"}
+    with pytest.raises(Problem, match="still being deleted"):
+        await stacks.deploy("lab", AppSpec("shop", "y", "nginx"), {}, "admin")
+    # followed logs: a few per cluster at once
+    slots = [stacks.follow_slot("lab") for _ in range(6)]
+    for sl in slots[:5]:
+        await sl.__aenter__()
+    with pytest.raises(Problem, match="being followed already") as e:
+        await slots[5].__aenter__()
+    assert e.value.status == 429
+    for sl in slots[:5]:
+        await sl.__aexit__(None, None, None)
+    assert stacks._follows["lab"] == 0
+    # an over-large answer is said as such, not "unreachable"
+    k8s.objects["/apis/apps/v1/namespaces/shop/deployments/big"] = {"x": "y" * (9 << 20)}
+    with pytest.raises(Problem, match="over") as e:
+        await stacks.app("lab", "shop", "big")
+    assert e.value.status == 413
+
+
+async def test_a_new_kubeconfig_closes_the_old_client(stacks):
+    texts = iter([KUBECONFIG, make_kubeconfig()])
+    s = Stacks(lambda project: next(texts), lambda *a, **kw: None)
+    first = s._kube("lab")
+    s._kube("lab")
+    await asyncio.gather(*s._closing)
+    assert first.http.is_closed
+    await s.forget("lab")
+    await s.forget("lab")  # twice: fine

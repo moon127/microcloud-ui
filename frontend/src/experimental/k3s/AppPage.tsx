@@ -1,0 +1,285 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import { useActions } from "../../actions";
+import { useAccess } from "../../access";
+import { ApiError } from "../../api";
+import Confirm from "../../Confirm";
+import { useApi } from "../../useApi";
+import { deleteApp, fetchApp, logsUrl, restartApp, scaleApp, type AppDetail, type PodRow } from "./api";
+
+/** One app in a cluster's stack (D102, K3a): pods, logs, events, and what can be done. */
+export default function AppPage() {
+  const { project = "", stack = "", app = "" } = useParams();
+  const { version } = useActions();
+  const detail = useApi(`k3s:app:${project}:${stack}:${app}:${version}`, () => fetchApp(project, stack, app), 5000);
+  const d = detail.data;
+  return (
+    <>
+      <h1>
+        {app} <span className="experimental-badge">experimental</span>
+      </h1>
+      <p>
+        <Link to={`/kubernetes/${encodeURIComponent(project)}`}>Kubernetes in {project}</Link> · stack {stack}
+      </p>
+      {detail.error && <p role="alert">{detail.error}</p>}
+      {d && <AppView project={project} d={d} />}
+    </>
+  );
+}
+
+function AppView({ project, d }: { project: string; d: AppDetail }) {
+  const access = useAccess();
+  const { run } = useActions();
+  const navigate = useNavigate();
+  const manage = access.can(project, "manage") && d.managed;
+  const [scaling, setScaling] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [keep, setKeep] = useState(true);
+  const [pod, setPod] = useState("");
+  const shown = d.pods.find((p) => p.name === pod) ?? d.pods[0];
+  const volume = d.form?.volume;
+  const oneWriter = volume?.storage_class === "ceph";
+  return (
+    <section aria-label="App">
+      <p>
+        {d.images.join(", ")} · {d.ready} of {d.replicas} ready
+        {!d.managed && <span className="muted"> · not deployed by microcloud-ui: shown only, change it with kubectl</span>}
+      </p>
+      {d.form && (
+        <ul className="muted">
+          {!!d.form.ports.length && (
+            <li>
+              In the stack: {d.form.ports.map((p) => `${d.name}:${p.port}${p.protocol === "UDP" ? "/udp" : ""}`).join(", ")}
+            </li>
+          )}
+          {volume && (
+            <li>
+              Volume: {volume.size_gib} GiB on {volume.storage_class} at {volume.mount_path} (claim {d.name}-data)
+            </li>
+          )}
+          {!!d.secret_keys_set.length && <li>Secret values set: {d.secret_keys_set.join(", ")}</li>}
+          {d.form.env.some((e) => e.from_secret) && (
+            <li>
+              From the stack&apos;s secrets:{" "}
+              {d.form.env
+                .filter((e) => e.from_secret)
+                .map((e) => `${e.name} (${e.from_secret})`)
+                .join(", ")}
+            </li>
+          )}
+        </ul>
+      )}
+      {manage && (
+        <p className="actions">
+          <button type="button" onClick={() => void run(`Restart ${d.name}`, () => restartApp(project, d.stack, d.name).then(() => undefined))}>
+            Restart
+          </button>
+          <button type="button" onClick={() => setScaling(d.replicas)}>
+            Scale
+          </button>
+          <button type="button" className="danger" onClick={() => setDeleting(true)}>
+            Delete
+          </button>
+        </p>
+      )}
+      {scaling !== null && (
+        <Confirm
+          title={`Scale ${d.name}`}
+          confirmLabel="Scale"
+          confirmDisabled={!Number.isInteger(scaling) || scaling < 0 || scaling > (oneWriter ? 1 : 20)}
+          onCancel={() => setScaling(null)}
+          onConfirm={() => {
+            const n = scaling;
+            setScaling(null);
+            void run(`Scale ${d.name} to ${n}`, () => scaleApp(project, d.stack, d.name, n).then(() => undefined));
+          }}
+        >
+          <label className="field">
+            Replicas
+            <input type="number" min={0} max={oneWriter ? 1 : 20} value={Number.isNaN(scaling) ? "" : scaling} onChange={(e) => setScaling(e.target.value === "" ? NaN : Number(e.target.value))} />
+          </label>
+          {oneWriter && <p className="muted">Its ceph volume takes one writer: 0 or 1.</p>}
+        </Confirm>
+      )}
+      {deleting && (
+        <Confirm
+          title={`Delete ${d.name}?`}
+          confirmLabel="Delete"
+          danger
+          onCancel={() => setDeleting(false)}
+          onConfirm={() => {
+            setDeleting(false);
+            void run(`Delete ${d.name}`, () =>
+              deleteApp(project, d.stack, d.name, keep).then(() => navigate(`/kubernetes/${encodeURIComponent(project)}`)),
+            );
+          }}
+        >
+          <p>Its pods, its Service and its secret values go.</p>
+          {volume && (
+            <label>
+              <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep its volume (claim {d.name}-data and
+              its LXD volume)
+            </label>
+          )}
+        </Confirm>
+      )}
+      <h2>Pods</h2>
+      {d.pods.length === 0 ? (
+        <p className="muted">None running.</p>
+      ) : (
+        <div className="scroll">
+          <table aria-label="Pods">
+            <thead>
+              <tr>
+                <th>Pod</th>
+                <th>Status</th>
+                <th>Restarts</th>
+                <th>Node</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.pods.map((p) => (
+                <tr key={p.name}>
+                  <td>{p.name}</td>
+                  <td>{p.ready ? "Ready" : p.reason || p.phase}</td>
+                  <td>{p.restarts}</td>
+                  <td>{p.node}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {shown && (
+        <>
+          <h2>Logs</h2>
+          {d.pods.length > 1 && (
+            <label className="field">
+              Pod
+              <select value={shown.name} onChange={(e) => setPod(e.target.value)}>
+                {d.pods.map((p) => (
+                  <option key={p.name}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <Logs key={shown.name} project={project} stack={d.stack} app={d.name} pod={shown} />
+        </>
+      )}
+      <h2>Events</h2>
+      {d.events.length === 0 ? (
+        <p className="muted">None recently.</p>
+      ) : (
+        <div className="scroll">
+          <table aria-label="Events">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Type</th>
+                <th>Reason</th>
+                <th>Object</th>
+                <th>Message</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...d.events].reverse().map((e, i) => (
+                <tr key={i} className={e.type === "Warning" ? "alert-warning" : undefined}>
+                  <td>{e.time}</td>
+                  <td>{e.type}</td>
+                  <td>{e.reason}</td>
+                  <td>{e.object}</td>
+                  <td>
+                    {e.message}
+                    {e.count > 1 && <span className="muted"> ×{e.count}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const MAX_SHOWN = 200_000; // characters of a log kept on the page
+
+/** A pod's recent log, and, followed, its new lines as they come. */
+function Logs({ project, stack, app, pod }: { project: string; stack: string; app: string; pod: PodRow }) {
+  const container = pod.containers[0] ?? "";
+  const [round, setRound] = useState(0);
+  const recent = useApi(`k3s:logs:${project}:${stack}:${pod.name}:${round}`, () => fetchText(logsUrl(project, stack, app, pod.name, container)));
+  const [extra, setExtra] = useState("");
+  const [error, setError] = useState("");
+  const [following, setFollowing] = useState(false);
+  const stop = useRef<AbortController | null>(null);
+  useEffect(() => () => stop.current?.abort(), []);
+
+  const follow = async () => {
+    const ctl = new AbortController();
+    stop.current = ctl;
+    setFollowing(true);
+    setError("");
+    try {
+      const res = await fetch(logsUrl(project, stack, app, pod.name, container, true), { credentials: "same-origin", signal: ctl.signal });
+      if (!res.ok || !res.body) throw new ApiError(res.status, await detailOf(res));
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = dec.decode(value, { stream: true });
+        setExtra((t) => (t + chunk).slice(-MAX_SHOWN));
+      }
+    } catch (e) {
+      if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setFollowing(false);
+    }
+  };
+
+  const text = ((recent.data ?? "") + extra).slice(-MAX_SHOWN);
+  return (
+    <div aria-label="Logs">
+      <p className="actions">
+        <button
+          type="button"
+          disabled={following}
+          onClick={() => {
+            setExtra("");
+            setRound((r) => r + 1);
+          }}
+        >
+          Reload
+        </button>
+        {following ? (
+          <button type="button" onClick={() => stop.current?.abort()}>
+            Stop following
+          </button>
+        ) : (
+          <button type="button" onClick={() => void follow()}>
+            Follow
+          </button>
+        )}
+      </p>
+      {(recent.error || error) && <p role="alert">{recent.error || error}</p>}
+      <pre className="log">{text || "(empty)"}</pre>
+    </div>
+  );
+}
+
+async function detailOf(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { detail?: unknown };
+    if (typeof body.detail === "string") return body.detail;
+  } catch {
+    // not JSON
+  }
+  return `HTTP ${res.status}`;
+}
+
+async function fetchText(url: string): Promise<string> {
+  const res = await fetch(url, { credentials: "same-origin" });
+  if (!res.ok) throw new ApiError(res.status, await detailOf(res));
+  return res.text();
+}

@@ -5,12 +5,14 @@ interface Props {
   children?: ReactNode;
   confirmLabel: string;
   danger?: boolean;
+  /** e.g. while a field in it isn't valid */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 /** A small modal confirmation; Escape cancels, focus starts on Cancel. */
-export default function Confirm({ title, children, confirmLabel, danger, onConfirm, onCancel }: Props) {
+export default function Confirm({ title, children, confirmLabel, danger, confirmDisabled, onConfirm, onCancel }: Props) {
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   return (
@@ -22,7 +24,7 @@ export default function Confirm({ title, children, confirmLabel, danger, onConfi
           <button type="button" ref={cancel} onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className={danger ? "danger" : "primary"} onClick={onConfirm}>
+          <button type="button" className={danger ? "danger" : "primary"} disabled={confirmDisabled} onClick={onConfirm}>
             {confirmLabel}
           </button>
         </div>

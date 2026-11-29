@@ -230,6 +230,8 @@ export const PAGES: {
   { file: "audit.png", path: "/audit", wait: "before-upgrade" },
   { file: "k3s-cluster.png", path: "/kubernetes/lab", wait: "apps-3", experimental: ["k3s"] }, // experimental: k3s
   { file: "k3s-clusters.png", path: "/kubernetes", wait: "203.0.113.65", experimental: ["k3s"] }, // experimental: k3s
+  { file: "k3s-app.png", path: "/kubernetes/lab/apps/shop/web", wait: "listening on :8080", experimental: ["k3s"] }, // experimental: k3s
+  { file: "k3s-deploy.png", path: "/kubernetes/lab/deploy", wait: "Add a variable", experimental: ["k3s"] }, // experimental: k3s
   // what a project user sees: ops-oncall, operator in web and lab
   { file: "project-user.png", path: "/?range=86400", wait: "web-1", full: true, user: "ops-oncall" },
   { file: "project-user-instance.png", path: "/instances/web/web-1?range=86400", wait: "Console", user: "ops-oncall" },
@@ -256,6 +258,8 @@ async function main() {
         missing.add(new URL(req.url()).pathname);
         return route.fulfill({ status: 404, json: { detail: "not in the demo" } });
       }
+      // a log and the like: plain text, not a JSON string
+      if (typeof body === "string") return route.fulfill({ body, contentType: "text/plain; charset=utf-8" });
       return route.fulfill({ json: body });
     });
     await mkdir(OUT, { recursive: true });

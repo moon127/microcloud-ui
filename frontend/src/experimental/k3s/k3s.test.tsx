@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as core from "../../api";
 import { renderAt, session } from "../../test/render";
 import * as api from "./api";
@@ -7,6 +7,11 @@ import ClusterPage from "./ClusterPage";
 import ClustersPage from "./ClustersPage";
 
 afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  // the cluster page's Apps section (K3a; its own tests are in apps.test.tsx)
+  vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+  vi.spyOn(api, "fetchStacks").mockResolvedValue([]);
+});
 
 const OPTIONS: api.Options = {
   restricted: false,

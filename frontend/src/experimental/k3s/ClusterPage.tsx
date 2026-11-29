@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import Confirm from "../../Confirm";
@@ -7,7 +7,10 @@ import { useApi } from "../../useApi";
 import {
   createCluster,
   deleteCluster,
+  deleteStack,
+  fetchApps,
   fetchCluster,
+  fetchStacks,
   fetchOptions,
   fetchVersions,
   AUTO,
@@ -17,6 +20,7 @@ import {
   type Cluster,
   type NewCluster,
   type Options,
+  type Stack,
 } from "./api";
 
 /** A project's k3s cluster, or the form to make one (D102). */
@@ -117,6 +121,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
           </table>
         </div>
       )}
+      {(c.state === "ready" || c.state === "upgrading") && <Apps project={c.project} />}
       {ups.length > 0 && (
         <section aria-label="Upgrades">
           <p>
@@ -384,5 +389,104 @@ function Form({
         Make the cluster
       </button>
     </form>
+  );
+}
+
+/** The cluster's apps, by stack (K3a), and empty stacks that can go. */
+function Apps({ project }: { project: string }) {
+  const access = useAccess();
+  const { run, version } = useActions();
+  const apps = useApi(`k3s:apps:${project}:${version}`, () => fetchApps(project), 10_000);
+  const stacks = useApi(`k3s:stacks:${project}:${version}`, () => fetchStacks(project));
+  const manage = access.can(project, "manage");
+  const q = encodeURIComponent(project);
+  const used = new Set((apps.data ?? []).map((a) => a.stack));
+  // only once the apps are known: else every stack would look empty (D102 review)
+  const empty = apps.data ? (stacks.data ?? []).filter((s) => s.managed && !used.has(s.name)) : [];
+  const [dropping, setDropping] = useState<Stack | null>(null);
+  const [withVolumes, setWithVolumes] = useState(false);
+  return (
+    <section aria-label="Apps">
+      <h2>Apps</h2>
+      {apps.error && <p role="alert">{apps.error}</p>}
+      {apps.data && apps.data.length === 0 && <p className="muted">No apps yet.</p>}
+      {!!apps.data?.length && (
+        <div className="scroll">
+          <table aria-label="Apps">
+            <thead>
+              <tr>
+                <th>Stack</th>
+                <th>App</th>
+                <th>Image</th>
+                <th>Ready</th>
+              </tr>
+            </thead>
+            <tbody>
+              {apps.data.map((a) => (
+                <tr key={`${a.stack}/${a.name}`}>
+                  <td>{a.stack}</td>
+                  <td>
+                    {a.kind === "Deployment" ? (
+                      <Link to={`/kubernetes/${q}/apps/${encodeURIComponent(a.stack)}/${encodeURIComponent(a.name)}`}>{a.name}</Link>
+                    ) : (
+                      a.name
+                    )}
+                    {!a.managed && <span className="muted"> (not ours: shown only)</span>}
+                  </td>
+                  <td>{a.images.join(", ")}</td>
+                  <td>
+                    {a.ready} / {a.replicas}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {manage && !apps.error && (
+        <p className="actions">
+          <Link className="button primary" to={`/kubernetes/${q}/deploy`}>
+            Deploy an app
+          </Link>
+          {empty.map((s) => (
+            <button
+              key={s.name}
+              type="button"
+              onClick={() => {
+                setWithVolumes(false);
+                setDropping(s);
+              }}
+            >
+              Delete empty stack {s.name}
+            </button>
+          ))}
+        </p>
+      )}
+      {dropping && (
+        <Confirm
+          title={`Delete stack ${dropping.name}?`}
+          confirmLabel="Delete"
+          danger
+          onCancel={() => setDropping(null)}
+          onConfirm={() => {
+            const st = dropping;
+            setDropping(null);
+            void run(`Delete stack ${st.name}`, () => deleteStack(project, st.name, withVolumes).then(() => undefined));
+          }}
+        >
+          <p>Its stack secrets go with it.</p>
+          {dropping.claims.length > 0 && (
+            <>
+              <p role="alert">
+                It keeps volumes: {dropping.claims.join(", ")}. Deleting the stack deletes them, and their LXD volumes.
+              </p>
+              <label>
+                <input type="checkbox" checked={withVolumes} onChange={(e) => setWithVolumes(e.target.checked)} /> Delete them too
+              </label>
+            </>
+          )}
+        </Confirm>
+      )}
+    </section>
   );
 }
