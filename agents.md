@@ -555,6 +555,10 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   off; a Service whose load balancer goes has its status address cleared; the web objects
   applied again every 10 min; the CA's download only once it's made; host and domain
   rules aligned (labels of 63, no all-digit last label); one addresses fetch.
+- **0.5.2 released 2026-11-29** (owner's call, before K4c): k3s apps experimental behind
+  the flag (K3a–K3c, K4a, K4b: stacks, editing, Compose import, MicroCloud addresses,
+  web addresses with the cluster's CA or uploaded certificates). Core: index.html served
+  no-cache. Network pools (K4c) and Let's Encrypt (K4b-2) after it; 0.6 when complete.
 - **0.5.1 released 2026-11-29** (owner's call): the info alert level (D103), and k3s
   (D102, K1 and K2) experimental behind its flag. Owner: keep building the Kubernetes
   stack this way, point releases meanwhile, 0.6 when it's feature complete.
