@@ -392,19 +392,30 @@ function Form({
   );
 }
 
-/** The cluster's apps, by stack (K3a), and empty stacks that can go. */
+/** The cluster's apps, by stack (K3a), and the stacks that can go, with their apps when asked. */
 function Apps({ project }: { project: string }) {
   const access = useAccess();
   const { run, version } = useActions();
   const apps = useApi(`k3s:apps:${project}:${version}`, () => fetchApps(project), 10_000);
-  const stacks = useApi(`k3s:stacks:${project}:${version}`, () => fetchStacks(project));
+  // polled too: a stack being deleted is shown so until it's gone (review)
+  const stacks = useApi(`k3s:stacks:${project}:${version}`, () => fetchStacks(project), 10_000);
   const manage = access.can(project, "manage");
   const q = encodeURIComponent(project);
-  const used = new Set((apps.data ?? []).map((a) => a.stack));
   // only once the apps are known: else every stack would look empty (D102 review)
-  const empty = apps.data ? (stacks.data ?? []).filter((s) => s.managed && !used.has(s.name)) : [];
-  const [dropping, setDropping] = useState<Stack | null>(null);
+  // every stack of ours can go; one with apps takes them with it, when asked (owner, 2026-11-29)
+  const ours = apps.data ? (stacks.data ?? []).filter((s) => s.managed && !s.terminating) : [];
+  const going = (stacks.data ?? []).filter((s) => s.terminating).map((s) => s.name);
+  const [deleting, setDeleting] = useState(false);
+  // what was shown when it was chosen: what's confirmed is what goes (review)
+  const [dropping, setDropping] = useState<{ stack: Stack; apps: { name: string; managed: boolean }[] } | null>(null);
   const [withVolumes, setWithVolumes] = useState(false);
+  const [withApps, setWithApps] = useState(false);
+  const choose = (name: string) => {
+    const stack = ours.find((s) => s.name === name);
+    setWithApps(false);
+    setWithVolumes(false);
+    setDropping(stack ? { stack, apps: (apps.data ?? []).filter((a) => a.stack === name).map((a) => ({ name: a.name, managed: a.managed })) } : null);
+  };
   return (
     <section aria-label="Apps">
       <h2>Apps</h2>
@@ -451,41 +462,71 @@ function Apps({ project }: { project: string }) {
           <Link className="button" to={`/kubernetes/${q}/compose`}>
             Import a Compose file
           </Link>
-          {empty.map((s) => (
+          {ours.length > 0 && (
             <button
-              key={s.name}
               type="button"
               onClick={() => {
-                setWithVolumes(false);
-                setDropping(s);
+                setDropping(null);
+                setDeleting(true);
               }}
             >
-              Delete empty stack {s.name}
+              Delete a stack…
             </button>
-          ))}
+          )}
         </p>
       )}
-      {dropping && (
+      {going.length > 0 && <p className="muted">Being deleted: {going.join(", ")}.</p>}
+      {deleting && (
         <Confirm
-          title={`Delete stack ${dropping.name}?`}
+          title={dropping ? `Delete stack ${dropping.stack.name}?` : "Delete a stack"}
           confirmLabel="Delete"
           danger
-          onCancel={() => setDropping(null)}
+          confirmDisabled={!dropping || (dropping.apps.length > 0 && !withApps) || (dropping.stack.claims.length > 0 && !withVolumes)}
+          onCancel={() => setDeleting(false)}
           onConfirm={() => {
-            const st = dropping;
-            setDropping(null);
-            void run(`Delete stack ${st.name}`, () => deleteStack(project, st.name, withVolumes).then(() => undefined));
+            if (!dropping) return;
+            const name = dropping.stack.name;
+            setDeleting(false);
+            void run(`Delete stack ${name}`, () => deleteStack(project, name, withApps, withVolumes).then(() => undefined));
           }}
         >
-          <p>Its stack secrets go with it.</p>
-          {dropping.claims.length > 0 && (
+          <label className="field">
+            Stack
+            <select value={dropping?.stack.name ?? ""} onChange={(e) => choose(e.target.value)}>
+              <option value="">Choose one</option>
+              {ours.map((s) => (
+                <option key={s.name} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {dropping && (
             <>
-              <p role="alert">
-                It keeps volumes: {dropping.claims.join(", ")}. Deleting the stack deletes them, and their LXD volumes.
-              </p>
-              <label>
-                <input type="checkbox" checked={withVolumes} onChange={(e) => setWithVolumes(e.target.checked)} /> Delete them too
-              </label>
+              <p>Its stack secrets go with it.</p>
+              {dropping.apps.length > 0 && (
+                <>
+                  <p>
+                    It has apps:{" "}
+                    {dropping.apps.map((a) => (a.managed ? a.name : `${a.name} (not ours)`)).join(", ")}. Deleting the stack deletes
+                    them, and everything else in its namespace.
+                  </p>
+                  <label>
+                    <input type="checkbox" checked={withApps} onChange={(e) => setWithApps(e.target.checked)} /> Delete its apps too
+                  </label>
+                </>
+              )}
+              {dropping.stack.claims.length > 0 && (
+                <>
+                  <p>
+                    It keeps volumes: {dropping.stack.claims.join(", ")}. Deleting the stack deletes them, and their LXD volumes.
+                  </p>
+                  <label>
+                    <input type="checkbox" checked={withVolumes} onChange={(e) => setWithVolumes(e.target.checked)} /> Delete its volumes
+                    too
+                  </label>
+                </>
+              )}
             </>
           )}
         </Confirm>

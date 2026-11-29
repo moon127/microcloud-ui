@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import logging
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
@@ -21,6 +22,7 @@ from mcui.experimental.k3s import apps, kube
 from mcui.experimental.k3s.apps import AppSpec
 from mcui.experimental.k3s.kube import Kube, KubeError
 
+log = logging.getLogger(__name__)
 MANAGED_SELECTOR = "app.kubernetes.io/managed-by=microcloud-ui"
 # Kubernetes' generated name suffixes: no vowels, so "db-backup" isn't one of db's
 SUFFIX = "[bcdfghjklmnpqrstvwxz2-9]"
@@ -120,7 +122,16 @@ class Stacks:
                     continue
                 labels = meta.get("labels") or {}
                 ours = labels.get("app.kubernetes.io/managed-by") == "microcloud-ui"
-                out.append({"name": n, "managed": ours, "claims": sorted(claims.get(n, []))})
+                # being deleted: shown so, not offered again (review)
+                gone = (ns.get("status") or {}).get("phase") == "Terminating"
+                out.append(
+                    {
+                        "name": n,
+                        "managed": ours,
+                        "claims": sorted(claims.get(n, [])),
+                        "terminating": gone,
+                    }
+                )
             for st in out:
                 if st["managed"] and st["claims"]:
                     used = await self._claim_users(k, st["name"])
@@ -312,7 +323,7 @@ class Stacks:
             except KubeError:
                 await k.delete(path)  # the one it just made; nothing runs it
                 raise
-            await k.adopt(path)  # the create's fields: the apply's alone (review)
+            await _adopt_softly(k, path, spec.name)  # the create's fields: the apply's alone
             await self._service(k, spec)
 
         await self._call(project, go)
@@ -353,7 +364,7 @@ class Stacks:
                 # new secret values or credentials: the pods read them when they start
                 stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
             await k.apply(path, apps.deployment(spec, stamp))
-            await k.adopt(path)
+            await _adopt_softly(k, path, spec.name)
             await self._service(k, spec)
             for op, target, body in after:  # what it no longer needs, once it's applied
                 if op == "delete":
@@ -644,19 +655,29 @@ class Stacks:
             detail={"stack": stack, "app": name, "keep_volume": keep_volume},
         )
 
-    async def delete_stack(self, project: str, stack: str, with_volumes: bool, user: str) -> None:
-        """An empty stack of ours, with its secrets. Its claims go with it, and their LXD
+    async def delete_stack(
+        self, project: str, stack: str, with_apps: bool, with_volumes: bool, user: str
+    ) -> None:
+        """A stack of ours, with its secrets; its apps only when asked to (the owner,
+        2026-11-29: one at a time was a chore). Its claims go with it, and their LXD
         volumes (the storage classes delete them), so a stack with claims is deleted only
         when asked to (a kept volume isn't lost by a click, D102 review)."""
 
-        async def go(k: Kube) -> list[str]:
+        async def go(k: Kube) -> tuple[list[str], list[str]]:
             await self._our_stack(k, stack, create=False)
+            apps: list[str] = []
             for path in (
                 "/apis/apps/v1/namespaces/{s}/deployments",
                 "/apis/apps/v1/namespaces/{s}/statefulsets",
             ):
-                if (await k.get(path.format(s=stack))).get("items"):
-                    raise KubeError(f"{stack} still has apps: delete them first", 409)
+                items = (await k.get(path.format(s=stack))).get("items") or []
+                apps += [str((i.get("metadata") or {}).get("name")) for i in items]
+            if apps and not with_apps:
+                raise KubeError(
+                    f"{stack} still has apps ({', '.join(sorted(apps))}): delete them first, "
+                    "or delete it with its apps",
+                    409,
+                )
             items = (await k.get(f"{_ns(stack)}/persistentvolumeclaims")).get("items") or []
             names = sorted(str((c.get("metadata") or {}).get("name")) for c in items)
             if names and not with_volumes:
@@ -664,11 +685,23 @@ class Stacks:
                     f"{stack} keeps volumes ({', '.join(names)}): deleting it deletes them too",
                     409,
                 )
-            await k.delete(_ns(stack))
-            return names
+            await k.delete(_ns(stack))  # its apps, services and the rest go with it
+            return sorted(apps), names
 
-        names = await self._call(project, go)
-        self.audit(user, "k3s.stack.delete", project, detail={"stack": stack, "volumes": names})
+        apps, names = await self._call(project, go)
+        detail = {"stack": stack, "apps": apps, "volumes": names}
+        self.audit(user, "k3s.stack.delete", project, detail=detail)
+
+
+async def _adopt_softly(k: Kube, path: str, app: str) -> None:
+    """Take over an app's fields after a change that's done: not worth failing it when
+    the Deployment stays busy (its next edit takes them over, as for an app from before)."""
+    try:
+        await k.adopt(path)
+    except KubeError as e:
+        if e.status not in (409, 422):
+            raise
+        log.warning("k3s: taking over %s's fields: %s", app, e)
 
 
 # generation stays in what's shown: changed since (its spec, not its status, which

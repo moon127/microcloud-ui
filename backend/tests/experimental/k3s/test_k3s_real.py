@@ -29,6 +29,10 @@ async def until(what, check, seconds=240):
         await asyncio.sleep(2)
 
 
+async def _gone(s):
+    return await s.apps("ci") == []
+
+
 async def test_a_stack_on_a_real_cluster():
     text = KUBECONFIG
     audits = []
@@ -114,10 +118,11 @@ async def test_a_stack_on_a_real_cluster():
     await until("two ready", two)
     await s.restart("ci", "shop", "web", "ci")
     with pytest.raises(Problem, match="still has apps"):
-        await s.delete_stack("ci", "shop", False, "ci")
-    await s.delete("ci", "shop", "web", False, "ci")
-    assert await s.apps("ci") == []
-    await s.delete_stack("ci", "shop", False, "ci")
+        await s.delete_stack("ci", "shop", False, False, "ci")
+    await s.deploy("ci", AppSpec(stack="shop", name="extra", image=IMAGE), {}, "ci")
+    await s.delete("ci", "shop", "extra", False, "ci")  # one app alone
+    await s.delete_stack("ci", "shop", True, False, "ci")  # its app with it (owner, 2026-11-29)
+    await until("the stack gone", lambda: _gone(s))
     await s.aclose()
     assert audits == [
         "k3s.stack.secrets",
@@ -128,6 +133,7 @@ async def test_a_stack_on_a_real_cluster():
         "k3s.app.yaml",
         "k3s.app.scale",
         "k3s.app.restart",
+        "k3s.app.deploy",
         "k3s.app.delete",
         "k3s.stack.delete",
     ]

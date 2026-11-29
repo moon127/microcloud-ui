@@ -84,9 +84,14 @@ routers the next address there without checking load balancers.
 - **A stack** is a namespace of related apps, like a Docker Compose project. The app
   makes it with Pod Security "baseline" enforced (no privileged pods, host paths, host
   networking or host ports), and deploys only into stacks it made: never into `default`
-  or a namespace made otherwise. A stack without apps can be deleted from the cluster's
-  page, with its stack secrets. If it still has claims (volumes kept when their apps
-  were deleted), it says which, and deletes them, and their LXD volumes, only when asked.
+  or a namespace made otherwise. **Delete a stack…** on the cluster's page deletes one,
+  with its stack secrets: choose it, and Delete stays off until you've ticked what goes
+  with it. If it has apps, it names them (and any made otherwise, "not ours"): **Delete
+  its apps too** deletes them and everything else in its namespace. If it has claims
+  (its apps' volumes, or ones kept when their apps were deleted), it names them: **Delete
+  its volumes too** deletes them and their LXD volumes. A stack being deleted is shown
+  so until Kubernetes has finished. Don't deploy into a stack while deleting it: what
+  arrives in between goes with it.
 - **Deploy an app** asks for:
   - the stack (an existing one, or a new name), the app's name and its image;
   - replicas;

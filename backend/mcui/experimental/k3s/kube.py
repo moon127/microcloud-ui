@@ -7,6 +7,7 @@ fields are read directly. Names that reach URLs are checked first (``name``).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
@@ -20,6 +21,7 @@ from typing import Any
 import httpx
 
 FIELD_MANAGER = "microcloud-ui"
+ADOPT_TRIES = 5
 MAX_BODY = 8 * 1024 * 1024  # a list or object read whole
 MAX_LOG = 1024 * 1024  # of a log read at once
 # DNS-1123 labels: namespaces, apps (Services are named after them)
@@ -133,8 +135,12 @@ class Kube:
         except ValueError:
             parsed = None
         if r.status_code >= 400:
-            msg = parsed.get("message") if isinstance(parsed, dict) else None
-            raise KubeError(str(msg or f"HTTP {r.status_code}"), r.status_code)
+            msg = str(parsed.get("message") or "") if isinstance(parsed, dict) else ""
+            causes = ((parsed or {}).get("details") or {}).get("causes") if msg else None
+            cause = str((causes[0] or {}).get("message") or "") if causes else ""
+            if cause and cause not in msg:  # a 422's real reason is only there (review)
+                msg = f"{msg}: {cause}"
+            raise KubeError(msg or f"HTTP {r.status_code}", r.status_code)
         return parsed
 
     async def get(self, path: str, **params: str) -> Any:
@@ -171,27 +177,45 @@ class Kube:
         its applies own fields and an apply can drop what it no longer sets. Without
         this, Kubernetes keeps every field an Update ever set (D102 review). As kubectl's
         csaupgrade does: the managedFields rewritten, guarded by the resourceVersion.
-        Returns whether anything was dropped."""
-        obj = await self.get(path)
-        meta = obj.get("metadata") or {}
-        fields = meta.get("managedFields") or []
-        keep = [f for f in fields if not _ours_update(f)]
-        if len(keep) == len(fields):
-            return False
-        await self.request(
-            "PATCH",
-            path,
-            body=[
-                {
-                    "op": "test",
-                    "path": "/metadata/resourceVersion",
-                    "value": meta.get("resourceVersion"),
-                },
-                {"op": "replace", "path": "/metadata/managedFields", "value": keep},
-            ],
-            content_type="application/json-patch+json",
-        )
-        return True
+        Returns whether anything was dropped.
+
+        Read again and tried again when the object changed in between: right after a
+        create, the controller updates the Deployment's status, and the guarded patch is
+        refused ("the server rejected our request due to an error in our request", live)."""
+        refused: KubeError | None = None
+        tested = None
+        for attempt in range(ADOPT_TRIES):
+            obj = await self.get(path)
+            meta = obj.get("metadata") or {}
+            if refused and meta.get("resourceVersion") == tested:
+                raise refused  # refused for something else: trying again won't help (review)
+            tested = meta.get("resourceVersion")
+            fields = meta.get("managedFields") or []
+            keep = [f for f in fields if not _ours_update(f)]
+            if len(keep) == len(fields):
+                return False
+            try:
+                await self.request(
+                    "PATCH",
+                    path,
+                    body=[
+                        {
+                            "op": "test",
+                            "path": "/metadata/resourceVersion",
+                            "value": meta.get("resourceVersion"),
+                        },
+                        {"op": "replace", "path": "/metadata/managedFields", "value": keep},
+                    ],
+                    content_type="application/json-patch+json",
+                )
+            except KubeError as e:
+                if e.status not in (409, 422) or attempt == ADOPT_TRIES - 1:
+                    raise
+                refused = e
+                await asyncio.sleep(0.05 * (attempt + 1))  # a burst of status updates
+                continue
+            return True
+        return False  # pragma: no cover - the loop returns or raises
 
     async def updated_by_us(self, path: str) -> bool:
         """Does an "Update" entry of ours still own fields (an app from before adopt)?"""

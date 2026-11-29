@@ -57,30 +57,52 @@ const DETAIL: api.AppDetail = {
 describe("k3s apps and stacks (D102, K3a)", () => {
   beforeEach(() => {
     vi.spyOn(api, "fetchStacks").mockResolvedValue([
-      { name: "shop", managed: true, claims: [] },
+      { name: "shop", managed: true, claims: ["web-data"] },
       { name: "old", managed: true, claims: ["db-data"] },
+      { name: "gone", managed: true, claims: [], terminating: true },
       { name: "default", managed: false, claims: [] },
     ]);
   });
 
-  it("lists a cluster's apps by stack, and offers deploying and empty stacks' removal", async () => {
+  it("lists a cluster's apps by stack, and offers deploying and deleting a stack", async () => {
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: CLUSTER });
-    vi.spyOn(api, "fetchApps").mockResolvedValue([DB, WEB, { ...WEB, stack: "default", name: "theirs", managed: false }]);
+    vi.spyOn(api, "fetchApps").mockResolvedValue([DB, WEB, { ...WEB, name: "theirs", managed: false }]);
     const del = vi.spyOn(api, "deleteStack").mockResolvedValue({ status: "deleted" });
     renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
     const table = within(await screen.findByRole("table", { name: "Apps" }));
     expect(table.getByRole("link", { name: "web" })).toHaveAttribute("href", "/kubernetes/lab/apps/shop/web");
     expect(table.getByText(/not ours: shown only/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Deploy an app" })).toHaveAttribute("href", "/kubernetes/lab/deploy");
-    fireEvent.click(screen.getByRole("button", { name: "Delete empty stack old" }));
+    // one button, a stack chosen in the dialog; none for one that isn't ours or is going
+    expect(screen.getAllByRole("button", { name: /stack/i })).toHaveLength(1);
+    expect(await screen.findByText("Being deleted: gone.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete a stack…" }));
+    let d = within(screen.getByRole("dialog"));
+    expect(d.getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose one", "shop", "old"]);
+    expect(d.getByRole("button", { name: "Delete" })).toBeDisabled();
     // its kept volume isn't lost by a click (D102 review): said, and asked for
-    const d = within(screen.getByRole("dialog"));
-    expect(d.getByRole("alert")).toHaveTextContent("It keeps volumes: db-data");
-    expect(del).not.toHaveBeenCalled();
-    fireEvent.click(d.getByLabelText("Delete them too"));
+    fireEvent.change(d.getByLabelText("Stack"), { target: { value: "old" } });
+    expect(d.getByText(/It keeps volumes: db-data/)).toBeInTheDocument();
+    expect(d.getByRole("button", { name: "Delete" })).toBeDisabled();
+    fireEvent.click(d.getByLabelText("Delete its volumes too"));
+    expect(d.getByRole("button", { name: "Delete" })).toBeEnabled();
     fireEvent.click(d.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(del).toHaveBeenCalledWith("lab", "old", true));
-    expect(screen.queryByRole("button", { name: /Delete empty stack shop/ })).toBeNull(); // has apps
+    await waitFor(() => expect(del).toHaveBeenCalledWith("lab", "old", false, true));
+    // a stack with apps and a volume: both asked for; ticks reset on another choice
+    fireEvent.click(screen.getByRole("button", { name: "Delete a stack…" }));
+    d = within(screen.getByRole("dialog"));
+    fireEvent.change(d.getByLabelText("Stack"), { target: { value: "shop" } });
+    expect(d.getByText(/It has apps: .*web.*Deleting the stack deletes them/)).toBeInTheDocument();
+    expect(d.getByText(/theirs \(not ours\)/)).toBeInTheDocument();
+    fireEvent.click(d.getByLabelText("Delete its apps too"));
+    expect(d.getByRole("button", { name: "Delete" })).toBeDisabled(); // its volume too
+    fireEvent.change(d.getByLabelText("Stack"), { target: { value: "old" } });
+    fireEvent.change(d.getByLabelText("Stack"), { target: { value: "shop" } });
+    expect(d.getByLabelText("Delete its apps too")).not.toBeChecked();
+    fireEvent.click(d.getByLabelText("Delete its apps too"));
+    fireEvent.click(d.getByLabelText("Delete its volumes too"));
+    fireEvent.click(d.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith("lab", "shop", true, true));
   });
 
   it("says when the cluster's API can't be reached, and shows viewers no actions", async () => {

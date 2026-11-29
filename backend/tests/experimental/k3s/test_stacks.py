@@ -42,6 +42,7 @@ class FakeK8s:
         self.down = False
         self.fail_apply = False
         self.json_patches: list[str] = []
+        self.stale = 0  # the next json-patches find the object changed (a controller's update)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.down:
@@ -62,6 +63,11 @@ class FakeK8s:
             name = body["metadata"]["name"]
             if f"{path}/{name}" in self.objects:
                 return httpx.Response(409, json={"message": f"{name} already exists"})
+            # as the API server: a create's fields owned by an Update entry
+            meta = body.setdefault("metadata", {})
+            manager = request.url.params.get("fieldManager", "python-httpx/0.28")
+            meta.setdefault("managedFields", [{"manager": manager, "operation": "Update"}])
+            meta.setdefault("resourceVersion", "1")
             self.objects[f"{path}/{name}"] = body
             return httpx.Response(201, json=body)
         if method == "PATCH":
@@ -78,6 +84,11 @@ class FakeK8s:
                 self.objects[path] = body
             elif ctype == "application/json-patch+json":  # adopt's managedFields rewrite
                 obj = self.objects[path]
+                if self.stale:  # the controller got there first
+                    self.stale -= 1
+                    obj["metadata"]["resourceVersion"] += "+"
+                    msg = "the server rejected our request due to an error in our request"
+                    return httpx.Response(422, json={"message": msg})
                 for op in body:
                     if op["op"] == "test":
                         assert obj["metadata"].get("resourceVersion") == op["value"]
@@ -260,7 +271,7 @@ async def test_restart_scale_delete(k8s, stacks):
     with pytest.raises(Problem, match="0 to 20"):
         await stacks.scale("lab", "shop", "db", 21, "admin")
     with pytest.raises(Problem, match="still has apps"):
-        await stacks.delete_stack("lab", "shop", False, "admin")
+        await stacks.delete_stack("lab", "shop", False, False, "admin")
     await stacks.delete("lab", "shop", "db", True, "admin")
     assert path not in k8s.objects
     assert "/api/v1/namespaces/shop/persistentvolumeclaims/db-data" in k8s.objects  # kept
@@ -268,11 +279,50 @@ async def test_restart_scale_delete(k8s, stacks):
     [shop] = [x for x in await stacks.stacks("lab") if x["name"] == "shop"]
     assert shop["claims"] == ["db-data"]
     with pytest.raises(Problem, match=r"keeps volumes \(db-data\)"):
-        await stacks.delete_stack("lab", "shop", False, "admin")
+        await stacks.delete_stack("lab", "shop", False, False, "admin")
     assert "/api/v1/namespaces/shop" in k8s.objects
-    await stacks.delete_stack("lab", "shop", True, "admin")
+    await stacks.delete_stack("lab", "shop", False, True, "admin")
     assert "/api/v1/namespaces/shop" not in k8s.objects
-    assert stacks.audits[-1][1]["detail"] == {"stack": "shop", "volumes": ["db-data"]}
+    detail = {"stack": "shop", "apps": [], "volumes": ["db-data"]}
+    assert stacks.audits[-1][1]["detail"] == detail
+
+
+async def test_a_stack_deleted_with_its_apps(k8s, stacks):
+    """Not one at a time (owner, 2026-11-29): asked for, the apps go with the stack."""
+    await stacks.deploy("lab", AppSpec("blog", "web", "nginx"), {}, "admin")
+    await stacks.deploy("lab", AppSpec("blog", "cache", "redis"), {}, "admin")
+    with pytest.raises(Problem, match=r"still has apps \(cache, web\)"):
+        await stacks.delete_stack("lab", "blog", False, False, "admin")
+    await stacks.delete_stack("lab", "blog", True, False, "admin")
+    assert "/api/v1/namespaces/blog" not in k8s.objects
+    assert stacks.audits[-1][1]["detail"]["apps"] == ["cache", "web"]
+    k8s.objects["/api/v1/namespaces/old"] = {
+        "metadata": {"name": "old", "labels": {"app.kubernetes.io/managed-by": "microcloud-ui"}},
+        "status": {"phase": "Terminating"},
+    }
+    [old] = [x for x in await stacks.stacks("lab") if x["name"] == "old"]
+    assert old["terminating"] is True
+
+
+async def test_a_deploy_isnt_failed_by_a_busy_deployment(k8s, stacks, caplog):
+    """Right after the create, the controller changes the Deployment, and the guarded
+    take-over of its fields is refused ("an error in our request", live with Compose's
+    three apps): read again and tried again; a deploy that's done never fails on it."""
+    dep = "/apis/apps/v1/namespaces/blog/deployments/web"
+    k8s.stale = 2
+    await stacks.deploy("lab", AppSpec("blog", "web", "nginx"), {}, "admin")
+    assert [f["operation"] for f in k8s.objects[dep]["metadata"]["managedFields"]] == []
+    k8s.stale = 99
+    await stacks.deploy("lab", AppSpec("blog", "cache", "redis"), {}, "admin")
+    assert "/apis/apps/v1/namespaces/blog/deployments/cache" in k8s.objects
+    assert "taking over cache's fields" in caplog.text
+    k8s.stale = 0
+    # an edit's too (review): done, and the next edit takes the fields over
+    await stacks.update("lab", AppSpec("blog", "cache", "redis:8"), {}, "admin")
+    assert [
+        f["operation"]
+        for f in k8s.objects[dep.replace("web", "cache")]["metadata"]["managedFields"]
+    ] == []
 
 
 async def test_only_its_own(k8s, stacks):
@@ -298,7 +348,7 @@ async def test_only_its_own(k8s, stacks):
         with pytest.raises(Problem, match="wasn't deployed by microcloud-ui"):
             await change
     with pytest.raises(Problem, match="wasn't made by microcloud-ui"):
-        await stacks.delete_stack("lab", "default", True, "admin")
+        await stacks.delete_stack("lab", "default", True, True, "admin")
     with pytest.raises(Problem, match="isn't an image reference"):
         await stacks.deploy("lab", AppSpec("shop", "web", "bad image"), {}, "admin")
     assert not [c for c in k8s.calls if c[0] != "GET"]

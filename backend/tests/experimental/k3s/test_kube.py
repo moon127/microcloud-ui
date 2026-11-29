@@ -113,6 +113,36 @@ async def test_requests_and_errors(k):
     respx.get(f"{API}/down").mock(side_effect=httpx.ConnectError("refused"))
     with pytest.raises(KubeError, match="ConnectError"):
         await k.get("/down")
+    # a 422's real reason is in its causes (review)
+    generic = "the server rejected our request due to an error in our request"
+    causes = {"causes": [{"message": "testing value /metadata/resourceVersion failed"}]}
+    respx.get(f"{API}/bad").mock(
+        return_value=httpx.Response(422, json={"message": generic, "details": causes})
+    )
+    with pytest.raises(KubeError, match="in our request: testing value"):
+        await k.get("/bad")
+
+
+@respx.mock
+async def test_adopt_tries_again_only_when_the_object_changed(k):
+    path = "/apis/apps/v1/namespaces/shop/deployments/web"
+    fields = [{"manager": "microcloud-ui", "operation": "Update"}]
+    versions = iter(["1", "2", "2"])
+    respx.get(f"{API}{path}").mock(
+        side_effect=lambda r: httpx.Response(
+            200, json={"metadata": {"resourceVersion": next(versions), "managedFields": fields}}
+        )
+    )
+    p = respx.patch(f"{API}{path}").mock(return_value=httpx.Response(422, json={"message": "no"}))
+    # refused at "1", the object changed ("2"): tried again; refused at "2" unchanged: raised
+    with pytest.raises(KubeError, match="no"):
+        await k.adopt(path)
+    assert p.call_count == 2
+    p.mock(return_value=httpx.Response(400, json={"message": "malformed"}))
+    versions = iter(["3"])
+    with pytest.raises(KubeError, match="malformed"):  # not tried again
+        await k.adopt(path)
+    assert p.call_count == 3
 
 
 @respx.mock

@@ -124,6 +124,8 @@ export interface Stack {
   claims: string[];
   /** those no app uses: one an app can take (one app per claim) */
   free_claims?: string[];
+  /** being deleted (its namespace is terminating) */
+  terminating?: boolean;
 }
 
 export interface AppSummary {
@@ -231,8 +233,8 @@ export const logsUrl = (project: string, stack: string, app: string, pod: string
 export const fetchStackSecrets = (project: string, stack: string) => api<{ keys: string[] }>(`${s(project, stack)}/secrets`);
 export const setStackSecrets = (project: string, stack: string, values: Record<string, string>) =>
   send<{ status: string }>("PUT", `${s(project, stack)}/secrets`, { values });
-export const deleteStack = (project: string, stack: string, withVolumes: boolean) =>
-  send<{ status: string }>("DELETE", `${s(project, stack)}?with_volumes=${withVolumes}`);
+export const deleteStack = (project: string, stack: string, withApps: boolean, withVolumes: boolean) =>
+  send<{ status: string }>("DELETE", `${s(project, stack)}?with_apps=${withApps}&with_volumes=${withVolumes}`);
 
 // --- Compose files (K3c) ---------------------------------------------------------------
 

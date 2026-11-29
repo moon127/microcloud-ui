@@ -60,7 +60,7 @@ def test_a_wordpress_stack():
     assert db["form"]["volume"]["mount_path"] == "/var/lib/mysql"
     assert db["form"]["check"] is None  # health checks are left to the user
     assert any("health check isn't taken" in n for n in db["notes"])
-    assert any("look secret" in n for n in db["notes"])
+    assert any("look secret" in n or "looks secret" in n for n in db["notes"])
     w = wp["form"]
     assert w["ports"] == [{"port": 80, "protocol": "TCP", "name": ""}]  # the container's
     assert any("published on 8080" in n for n in wp["notes"])

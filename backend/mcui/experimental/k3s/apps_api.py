@@ -344,10 +344,13 @@ async def delete_stack(
     stack: Stack,
     session: ProjectManageDep,
     k3s: K3sDep,
+    with_apps: bool = False,
     with_volumes: bool = False,
 ) -> dict[str, str]:
-    """An empty stack; with claims, only ``with_volumes`` (they and their LXD volumes go)."""
-    await _do(k3s.stacks.delete_stack(project, stack, with_volumes, session.user.username))
+    """A stack; with apps, only ``with_apps``; with claims, only ``with_volumes`` (they and
+    their LXD volumes go)."""
+    user = session.user.username
+    await _do(k3s.stacks.delete_stack(project, stack, with_apps, with_volumes, user))
     return {"status": "deleted"}
 
 

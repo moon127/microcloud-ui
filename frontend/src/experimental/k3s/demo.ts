@@ -157,7 +157,7 @@ const COMPOSE = {
       notes: [
         "its health check isn't taken: add one in the form if you want one",
         "${DB_ROOT_PASSWORD} isn't set here: give its value",
-        "some variables look secret: they're plain values in the file; make them secret values or stack secrets before deploying",
+        "MARIADB_ROOT_PASSWORD looks secret: made secret values (write-only)",
         "volume db becomes 5 GiB on Ceph: set its size",
       ],
       refused: "",

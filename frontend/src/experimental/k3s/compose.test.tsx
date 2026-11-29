@@ -30,7 +30,7 @@ const SERVICES: api.ComposeService[] = [
     service: "db",
     name: "db",
     form: form({ name: "db", image: "mariadb:11", env: [{ name: "MARIADB_ROOT_PASSWORD", value: "pw", from_secret: "" }], volume: { size_gib: 5, mount_path: "/var/lib/mysql", storage_class: "ceph", claim: "" } }),
-    notes: ["MARIADB_ROOT_PASSWORD look secret: made secret values (write-only)"],
+    notes: ["MARIADB_ROOT_PASSWORD looks secret: made secret values (write-only)"],
     refused: "",
     after: [],
     secret_like: ["MARIADB_ROOT_PASSWORD"],

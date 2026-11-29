@@ -148,7 +148,8 @@ def _service(service: str, spec: dict[str, Any], named: dict[str, str]) -> dict[
     secret_like = [e["name"] for e in env if SECRET_LIKE.search(e["name"])]
     unset = [e["name"] for e in env if e["value"] == ""]
     if secret_like:
-        notes.append(f"{', '.join(secret_like)} look secret: made secret values (write-only)")
+        verb = "looks" if len(secret_like) == 1 else "look"
+        notes.append(f"{', '.join(secret_like)} {verb} secret: made secret values (write-only)")
     ports, published = _ports(spec.get("ports"), spec.get("expose"), notes)
     if published:
         notes.append(
@@ -311,7 +312,7 @@ def _volumes(
         ):
             files.append({"path": str(target), "content": ""})
             notes.append(
-                f"{source} is a file from the host: paste its content as the config file {target}"
+                f"{source} is a file of the project: paste its content as the config file {target}"
             )
         elif kind == "bind" and _project(str(source)) and not volume:
             # a directory of the project: its data starts empty on a volume (review)
