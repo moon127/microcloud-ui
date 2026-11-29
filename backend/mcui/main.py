@@ -169,8 +169,16 @@ def create_app(
             if path.startswith("api/"):
                 raise HTTPException(status_code=404)
             candidate = (root / path).resolve()
-            if path and candidate.is_file() and candidate.is_relative_to(root):
+            page = root / "index.html"
+            if (
+                path
+                and candidate.is_file()
+                and candidate.is_relative_to(root)
+                and candidate != page
+            ):
                 return FileResponse(candidate)
-            return FileResponse(root / "index.html")
+            # asked again each time (revalidated, cheap): a cached one would name an older
+            # build's scripts after an upgrade; the assets themselves have hashed names
+            return FileResponse(page, headers={"cache-control": "no-cache"})
 
     return app

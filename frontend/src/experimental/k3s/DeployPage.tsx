@@ -93,6 +93,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
   const names = stacks.map((s) => s.name);
   const [stack, setStack] = useState(editing?.stack ?? names[0] ?? "");
   const [newStack, setNewStack] = useState(!editing && names.length === 0);
+  const [newName, setNewName] = useState("");
   const [name, setName] = useState(editing?.name ?? "");
   const [image, setImage] = useState(f?.image ?? "");
   const [replicas, setReplicas] = useState(f?.replicas ?? 1);
@@ -205,8 +206,22 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
             </label>
           )}
           <label>
-            <input type="radio" name="stack-kind" checked={newStack} onChange={() => (setNewStack(true), setStack(""))} /> A new one{" "}
-            <input aria-label="New stack" value={newStack ? stack : ""} disabled={!newStack} required={newStack} pattern={NAME} title={NAME_TITLE} onChange={(e) => setStack(e.target.value)} />
+            <input type="radio" name="stack-kind" checked={newStack} onChange={() => (setNewStack(true), setStack(newName))} /> A new one, named{" "}
+            <input
+              aria-label="New stack"
+              value={newName}
+              placeholder="e.g. monitoring"
+              required={newStack}
+              pattern={newStack ? NAME : undefined}
+              title={NAME_TITLE}
+              onChange={(e) => {
+                // typing a name chooses a new stack: a disabled box was too easy to miss
+                // (owner, 2026-11-29)
+                setNewName(e.target.value);
+                setNewStack(true);
+                setStack(e.target.value);
+              }}
+            />
           </label>
         </fieldset>
       )}
@@ -498,11 +513,16 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
           </ul>
         </div>
       )}
-      {(!stack || !name || !image) && <p className="muted">Needs a stack, a name and an image.</p>}
+      {(!stack || !name || !image) && (
+        <p className="muted" id="deploy-needs">
+          Needs {listed([!stack && (newStack ? "the new stack's name" : "a stack"), !name && "the app's name", !image && "an image"])}.
+        </p>
+      )}
       <button
         type="submit"
         className="primary"
         disabled={!stack || !name || !image}
+        aria-describedby={!stack || !name || !image ? "deploy-needs" : undefined}
         onClick={(e) => {
           // the browser says why only for a field it can show: one in a closed section
           // stopped the form silently (owner, 2026-11-29); open it, and list them all
@@ -538,4 +558,10 @@ function fieldName(el: HTMLElement): string {
     .join(" ")
     .trim();
   return text || el.getAttribute("placeholder") || "a field";
+}
+
+/** "a", "a and b", "a, b and c". */
+function listed(items: (string | false)[]): string {
+  const xs = items.filter((x): x is string => !!x);
+  return xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? "");
 }

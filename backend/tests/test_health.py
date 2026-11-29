@@ -42,7 +42,10 @@ def dist(tmp_path: Path) -> Path:
 
 async def test_spa_serves_index_and_assets(dist: Path, services):
     async with client(create_app(services=services, static_dir=dist)) as c:
-        assert (await c.get("/")).text == "<html>spa</html>"
+        page = await c.get("/")
+        assert page.text == "<html>spa</html>"
+        assert page.headers["cache-control"] == "no-cache"  # never an old build's page
+        assert (await c.get("/index.html")).headers["cache-control"] == "no-cache"
         assert (await c.get("/instances/foo")).text == "<html>spa</html>"
         assert (await c.get("/assets/app.js")).text == "console.log(1)"
 

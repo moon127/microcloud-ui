@@ -402,11 +402,33 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
     renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
     const form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.click(form.getByLabelText(/A new one, named/)); // its name's pattern applies then
     fireEvent.click(form.getByRole("button", { name: "Add a file" }));
     fireEvent.change(form.getByLabelText("Health check"), { target: { value: "http" } });
     const patterns = [...document.querySelectorAll<HTMLInputElement>("input[pattern]")].map((el) => el.pattern);
     expect(patterns.length).toBeGreaterThanOrEqual(4);
     for (const p of patterns) expect(() => new RegExp(`^(?:${p})$`, "v")).not.toThrow();
     expect(new RegExp("^(?:/.*[^\\/])$", "v").test("/app/")).toBe(false);
+  });
+
+  it("typing a new stack's name chooses it, and a greyed Deploy says what's missing (owner, 2026-11-29)", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    const form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    expect(form.getByText("Needs the app's name and an image.")).toBeInTheDocument(); // stack: shop
+    expect(form.getByRole("button", { name: "Deploy" })).toHaveAccessibleDescription("Needs the app's name and an image.");
+    fireEvent.click(form.getByLabelText(/A new one, named/));
+    expect(form.getByText("Needs the new stack's name, the app's name and an image.")).toBeInTheDocument();
+    fireEvent.click(form.getByLabelText(/An existing one/));
+    const box = form.getByLabelText("New stack");
+    expect(box).toBeEnabled();
+    fireEvent.change(box, { target: { value: "monitoring" } });
+    expect(form.getByLabelText(/A new one, named/)).toBeChecked();
+    expect(form.getByText("Needs the app's name and an image.")).toBeInTheDocument(); // the stack's set
+    // a bad name left behind doesn't block a deploy into an existing stack
+    fireEvent.change(box, { target: { value: "My Stack" } });
+    fireEvent.click(form.getByLabelText(/An existing one/));
+    expect(box).toBeValid();
   });
 });
