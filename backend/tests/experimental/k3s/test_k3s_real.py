@@ -58,7 +58,7 @@ async def test_a_stack_on_a_real_cluster():
     assert any(e["reason"] in ("Pulled", "Started", "Created") for e in a["events"])
     assert [x["name"] for x in await s.apps("ci")] == ["web"]
     assert await s.stack_secret_keys("ci", "shop") == ["db-password"]
-    logs = await s.logs("ci", "shop", pod["name"], "web", 50)
+    logs = await s.logs("ci", "shop", "web", pod["name"], "web", 50)
     assert "nginx" in logs or "start worker" in logs
 
     # the stack's Pod Security: a privileged pod is refused
