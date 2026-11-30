@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from mcui.api.deps import AdminDep, ProjectManageDep, ProjectReadDep, ServicesDep
 from mcui.api.instances import ProjectName
-from mcui.experimental.k3s import apps, certs, compose, web
+from mcui.experimental.k3s import apps, certs, compose, shares, web
 from mcui.experimental.k3s.kube import KubeError
 from mcui.experimental.k3s.service import K3s
 from mcui.experimental.k3s.service import Problem as ClusterProblem
@@ -369,6 +369,61 @@ class RestoreIn(BaseModel):
     claim: str = Field(pattern=POD_NAME, max_length=253)
 
 
+class ShareIn(BaseModel):
+    name: str = Field(pattern=POD_NAME, max_length=63)  # as the form's
+    kind: Literal["nfs", "smb"]
+    server: str = Field(max_length=253)
+    path: str = Field(max_length=1024)
+    read_only: bool = True
+    nfs_version: Literal["4.2", "4.1", "4.0", "3"] = "4.1"
+    uid: int = Field(default=1000, ge=0, le=2**31 - 1)
+    gid: int = Field(default=1000, ge=0, le=2**31 - 1)
+    username: str = Field(default="", max_length=104)
+    password: str = Field(default="", max_length=256)
+    domain: str = Field(default="", max_length=253)
+
+
+class CredentialsIn(BaseModel):
+    username: str = Field(max_length=104)
+    password: str = Field(max_length=256)
+    domain: str = Field(default="", max_length=253)
+
+
+@router.post("/stacks/{stack}/shares")
+async def add_share(
+    project: ProjectName, stack: Stack, body: ShareIn, session: AdminDep, k3s: K3sDep
+) -> dict[str, str]:
+    """A network share as a claim (cluster admins: it points the cluster at a server on
+    the LAN, with credentials; K5c)."""
+    share = shares.Share(
+        name=body.name,
+        kind=body.kind,
+        server=body.server,
+        path=body.path,
+        read_only=body.read_only,
+        nfs_version=body.nfs_version,
+        uid=body.uid,
+        gid=body.gid,
+    )
+    creds = (body.username, body.password, body.domain) if body.kind == "smb" else None
+    await _do(k3s.stacks.add_share(project, stack, share, creds, session.user.username))
+    return {"status": "added"}
+
+
+@router.put("/stacks/{stack}/shares/{claim}/credentials")
+async def set_share_credentials(
+    project: ProjectName,
+    stack: Stack,
+    claim: Claim,
+    body: CredentialsIn,
+    session: AdminDep,
+    k3s: K3sDep,
+) -> dict[str, str]:
+    creds = (body.username, body.password, body.domain)
+    await _do(k3s.stacks.set_share_credentials(project, stack, claim, creds, session.user.username))
+    return {"status": "set"}
+
+
 @router.get("/storage")
 async def get_storage(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> dict[str, Any]:
     """Claims and snapshots (K5b)."""
@@ -406,7 +461,9 @@ async def snapshot_claim(
 async def delete_claim(
     project: ProjectName, stack: Stack, claim: Claim, session: ProjectManageDep, k3s: K3sDep
 ) -> dict[str, str]:
-    await _do(k3s.stacks.delete_claim(project, stack, claim, session.user.username))
+    # a network share: cluster admins, who add them (review)
+    admin = session.user.is_admin
+    await _do(k3s.stacks.delete_claim(project, stack, claim, session.user.username, admin))
     return {"status": "deleted"}
 
 
@@ -599,7 +656,8 @@ async def delete_stack(
     """A stack; with apps, only ``with_apps``; with claims, only ``with_volumes`` (they and
     their LXD volumes go)."""
     user = session.user.username
-    await _do(k3s.stacks.delete_stack(project, stack, with_apps, with_volumes, user))
+    admin = session.user.is_admin  # a stack holding network shares: cluster admins (review)
+    await _do(k3s.stacks.delete_stack(project, stack, with_apps, with_volumes, user, admin))
     return {"status": "deleted"}
 
 

@@ -13,6 +13,7 @@ import math
 import re
 from typing import Any
 
+from mcui.experimental.k3s import shares
 from mcui.experimental.k3s.kube import Kube, KubeError, name
 
 SNAP = "/apis/snapshot.storage.k8s.io/v1"
@@ -160,7 +161,12 @@ async def claims(
                 or bool(conds & {"Resizing", "FileSystemResizePending"}),
                 "error": failed,
                 "used_by": sorted(users.get((ns, str(meta.get("name"))), set())),
-                "volume": lxd_volume(str(spec.get("volumeName") or "")),
+                "volume": ""
+                if shares.is_share(c)
+                else lxd_volume(str(spec.get("volumeName") or "")),
+                # a network share (K5c): what it mounts, not a size
+                "share": shares.is_share(c),
+                "source": str((meta.get("annotations") or {}).get(shares.SOURCE, "")),
             }
         )
     return sorted(out, key=lambda x: (not x["managed"], str(x["namespace"]), str(x["name"])))
@@ -206,6 +212,8 @@ async def grow(k: Kube, ns: str, claim: str, size_gib: int) -> None:
     """A claim asks for more: the CSI driver grows its LXD volume, and the filesystem
     (online, or when a pod next mounts it). Never smaller (Kubernetes can't)."""
     pvc = await k.get(_claim_path(ns, claim))
+    if shares.is_share(pvc):
+        raise KubeError(f"{claim} is a network share: its size is the server's", 409)
     if (pvc.get("status") or {}).get("phase") != "Bound":  # Kubernetes refuses it (review)
         raise KubeError(f"{claim} isn't bound to a volume yet: an app must use it first", 409)
     spec = pvc.get("spec") or {}
@@ -226,6 +234,8 @@ async def grow(k: Kube, ns: str, claim: str, size_gib: int) -> None:
 async def snapshot(k: Kube, ns: str, claim: str, snap: str) -> None:
     """A snapshot of a bound claim, named ``snap``, through the app's snapshot class."""
     pvc = await k.get(_claim_path(ns, claim))
+    if shares.is_share(pvc):
+        raise KubeError(f"{claim} is a network share: snapshot it on its server", 409)
     if (pvc.get("status") or {}).get("phase") != "Bound":
         raise KubeError(f"{claim} isn't bound to a volume yet", 409)
     cls = str((pvc.get("spec") or {}).get("storageClassName") or "")
@@ -348,14 +358,45 @@ async def delete_snapshot(k: Kube, ns: str, snap: str) -> None:
     await k.delete(f"{SNAP}/namespaces/{name(ns)}/volumesnapshots/{name(snap, label=False)}")
 
 
-async def delete_claim(k: Kube, ns: str, claim: str) -> None:
+async def delete_claim(k: Kube, ns: str, claim: str, shares_too: bool = False) -> None:
     """A claim no pod uses (one kept from a deleted app, say), and its LXD volume."""
     for p in await _items(k, f"/api/v1/namespaces/{name(ns)}/pods"):
         for v in (p.get("spec") or {}).get("volumes") or []:
             if (v.get("persistentVolumeClaim") or {}).get("claimName") == claim:
                 who = (p.get("metadata") or {}).get("name")
                 raise KubeError(f"pod {who} uses {claim}: delete or change its app first", 409)
-    snaps = await _snapshots_of(k, ns, claim)
+    try:
+        pvc: dict[str, Any] | None = await k.get(_claim_path(ns, claim))
+    except KubeError as e:
+        if e.status != 404:
+            raise
+        pvc = None  # gone already: a share's volume may still be left (a retry; review)
+    kind = await shares.verified(k, pvc) if pvc else ""
+    if (kind or (pvc and shares.is_share(pvc))) and not shares_too:
+        raise KubeError(f"{claim} is a network share: cluster admins remove those", 409)
+    snaps = [] if kind else await _snapshots_of(k, ns, claim)
     if snaps:  # they'd go with its LXD volume, leaving snapshots that can't restore (review)
         raise KubeError(f"{claim} has snapshots ({', '.join(snaps)}): delete them first", 409)
-    await k.delete(_claim_path(ns, claim))
+    vol = str(((pvc or {}).get("spec") or {}).get("volumeName") or shares.pv_name(ns, claim))
+    if pvc is not None:
+        await k.delete(_claim_path(ns, claim))
+    if kind or (pvc is None and shares_too):
+        await delete_share_volume(k, ns, claim, vol)
+
+
+async def delete_share_volume(k: Kube, ns: str, claim: str, vol: str) -> None:
+    """A share's volume, if it's one the app made for this claim, and its credentials;
+    the data on the server is never touched (``Retain``, no driver call)."""
+    path = f"/api/v1/persistentvolumes/{name(vol, label=False)}"
+    try:
+        pv = await k.get(path)
+    except KubeError as e:
+        if e.status != 404:
+            raise
+        return
+    if not shares.ours(pv, ns, claim):
+        return
+    await k.delete(path)
+    if ((pv.get("metadata") or {}).get("labels") or {}).get(shares.LABEL) == "smb":
+        secret = name(shares.secret_name(claim), label=False)
+        await k.delete(f"/api/v1/namespaces/{name(ns)}/secrets/{secret}")

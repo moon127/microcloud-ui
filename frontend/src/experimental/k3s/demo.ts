@@ -238,6 +238,7 @@ export const K3S_DEMO: Record<string, unknown> = {
   "/api/experimental/k3s/projects/lab/stacks": [
     { name: "shop", managed: true, claims: ["db-data", "web-data"] },
     { name: "wiki", managed: true, claims: [] },
+    { name: "media", managed: true, claims: ["films", "music"] },
     { name: "default", managed: false, claims: [] },
   ],
   "/api/experimental/k3s/projects/lab/stacks/shop/secrets": { keys: ["db-password"] },
@@ -256,6 +257,8 @@ export const K3S_DEMO: Record<string, unknown> = {
       { namespace: "shop", name: "data-db-1", managed: true, class: "local", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 20, capacity_gib: 20, growing: false, error: "", used_by: ["db"], volume: "csi-7a2e9c41d3b84f0e9d6a1c5b8e2f3a71" },
       { namespace: "shop", name: "data-db-2", managed: true, class: "local", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 20, capacity_gib: 20, growing: false, error: "", used_by: ["db"], volume: "csi-9c5b1e7a2d4f4c8b8a3e6d0f1b2c7e95" },
       { namespace: "wiki", name: "wiki-data", managed: true, class: "ceph", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 10, capacity_gib: 5, growing: true, error: "", used_by: ["wiki"], volume: "csi-2b8d4f6a1c3e4a5b9d7f0e2c4a6b8d13" },
+      { namespace: "media", name: "films", managed: true, class: "", access: ["ReadOnlyMany"], phase: "Bound", size_gib: 1024, capacity_gib: 1024, growing: false, error: "", used_by: ["jellyfin", "plex"], volume: "", share: "nfs", source: "nas.home.example.com:/volume1/films (read-only)" },
+      { namespace: "media", name: "music", managed: true, class: "", access: ["ReadOnlyMany"], phase: "Bound", size_gib: 1024, capacity_gib: 1024, growing: false, error: "", used_by: ["jellyfin"], volume: "", share: "smb", source: "//192.0.2.40/music (read-only)" },
       { namespace: "wiki", name: "wiki-data-restored", managed: true, class: "ceph", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 5, capacity_gib: 5, growing: false, error: "", used_by: [], volume: "csi-5e7a9c1b3d5f4e6a8c0b2d4f6a8c0e27" },
     ],
     snapshots: [

@@ -881,6 +881,16 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     expect(screen.getByLabelText(/Size/)).toBeDisabled();
   });
 
+  it("says an app's volume is a network share (K5c)", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue({
+      ...DETAIL,
+      share: "NFS share nas.lan:/volume1/films (read-only)",
+      form: { ...DETAIL.form!, volume: { size_gib: 1, mount_path: "/media", storage_class: "cephfs", claim: "films" } },
+    });
+    renderAt(<AppPage />, { url: "/kubernetes/lab/apps/shop/db", path: "/kubernetes/:project/apps/:stack/:app" });
+    expect(await screen.findByText("Volume: NFS share nas.lan:/volume1/films (read-only) at /media (claim films)")).toBeInTheDocument();
+  });
+
   it("shows a StatefulSet's claims, scales it past one, and asks about all its volumes", async () => {
     const sts: api.AppDetail = {
       ...DETAIL,

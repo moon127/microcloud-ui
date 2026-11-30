@@ -65,7 +65,15 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           )}
           {volume && (
             <li>
-              Volume: {volume.size_gib} GiB on {volume.storage_class} at {volume.mount_path} ({claimsOf})
+              {d.share ? (
+                <>
+                  Volume: {d.share} at {volume.mount_path} (claim {volume.claim})
+                </>
+              ) : (
+                <>
+                  Volume: {volume.size_gib} GiB on {volume.storage_class} at {volume.mount_path} ({claimsOf})
+                </>
+              )}
             </li>
           )}
           {!!d.secret_keys_set.length && <li>Secret values set: {d.secret_keys_set.join(", ")}</li>}

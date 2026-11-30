@@ -248,6 +248,61 @@ Grows, snapshots, restores and deletes are audited (`k3s.storage.*`).
 
 ![Volumes and snapshots](../screenshots/k3s-storage.png)
 
+**Network shares (K5c):** on the Volumes page, a cluster admin can **Add a network share**:
+an NFS export or an SMB (Windows, Samba) share on your network, as a claim in a stack.
+Apps then use it as an **existing claim**, several at once (a media library for Plex and
+Jellyfin, say). The node running an app mounts it itself, so nothing changes on the
+MicroCloud members and the app can run on any node.
+- **NFS:** the server and the export's path (e.g. `/volume1/media`), and the NFS version
+  (4.1 by default). The export must allow the cluster's nodes: on a **routed** OVN
+  network (no NAT) the server sees the nodes' own addresses; on a **NAT'd** one, the
+  network's address on the uplink (its `volatile.network.ipv4.address`). Where the
+  cluster reaches your LAN through a router or firewall, allow NFS (TCP 2049) from
+  there too. NFS has no user mapping: the app's user must be allowed on the export
+  (`root_squash` turns an app running as root into `nobody`). Linux NFS servers want a
+  privileged source port by default (`secure`); if mounts are refused behind NAT, the
+  export may need `insecure`. Allowing the nodes allows every pod in that cluster, so
+  export only what the apps need. Version 4.1 or 4.2 is best; 3 may need locking set up
+  on the server.
+- **SMB:** the server, the share (and a folder in it, optionally), a username and
+  password (and a domain, if the server wants one). SMB has no Unix owners, so every file
+  appears to belong to one user and group: give the ones the app runs as (1000 by
+  default). That only changes how files look: every write reaches the NAS as the SMB
+  account, so what that account may do is what the app may do. The password is kept in a Secret in the stack, never shown again; anyone
+  with the cluster's kubeconfig (project and cluster admins) could read it there, so an
+  account just for the cluster, read-only on the NAS, is best. Put a domain in **Domain**,
+  not as `DOMAIN\user`; a password can't start or end with a space. **Credentials** on
+  its row replaces all three (type the domain again if it has one); they're used the next
+  time a node mounts the share, which is once no app on that node uses it: scale its apps
+  to none and back (a restart isn't enough: the new pod joins the node's existing mount;
+  seen live). SMB 2 and 3 only. Allow TCP 445 from the
+  cluster.
+- **Read-only** is the default; untick it for an app that writes (Immich's uploads, say).
+- The first NFS or SMB share installs the Kubernetes project's CSI driver for it
+  (`csi-driver-nfs` 4.13.6, `csi-driver-smb` 1.20.4) in `kube-system`, through k3s's
+  Helm controller; it mounts shares on the nodes, so it runs privileged there (never in
+  your stacks, whose Pod Security is unchanged).
+- A share has no size here and can't be grown or snapshotted: that's the server's job.
+  **Delete** (once no app uses it) unmounts it from the cluster: nothing here ever
+  deletes files on the server (its volume is `Retain`). Host names must resolve from the
+  nodes (the cluster's DNS servers); IPv6 servers by name only.
+- If a share won't mount, the app's page shows its events (`FailedMount` with the
+  server's answer: wrong password, access denied, no route).
+- **Who:** cluster admins add, change and remove shares (and delete a stack holding
+  one); project managers' apps use them. Deleting a stack with its volumes unmounts its
+  shares too, leaving their files. An app scaled to none still counts as using one.
+- **Fixed once added:** the server, path, kind, read-only, user and group, and NFS version
+  can't be changed: take it off its apps (a share in use can't be deleted), delete it,
+  add it again under the same name, and give it back to the apps.
+- **Names:** host names resolve through the cluster's DNS servers, so a NAS's `.local`
+  (mDNS) name won't work: use its DNS name or IPv4 address. SMB folders can't have spaces
+  (the share's name can).
+- **First use needs the internet:** the drivers come from GitHub and registry.k8s.io. Until
+  one is installed the share's row says its driver is being installed; if it can't be,
+  mounts fail with "driver name … not found". The drivers stay when the last share goes.
+
+![Adding a network share](../screenshots/k3s-shares.png)
+
 **MicroCloud addresses (K4a):** tick **On a MicroCloud address** for a port, and the app
 is reached from outside the cluster at an address of the cluster's **services** pool
 (cluster admins add one on the Kubernetes page, beside the API pools), on that same
@@ -597,6 +652,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
 | K19 | A StatefulSet of three replicas on `ceph`; scale it to 2 and back; update its image; delete it with its volumes | One pod per node, `data-<app>-0..2` bound, each its own data; `<app>-0.<app>` resolves from another replica; scaled down, the third claim kept and its data back on scale-up; rolled one by one; claims and LXD volumes gone |
 | K21 | Volumes page: grow an app's claim, then edit the app; snapshot it, change its data, restore the snapshot to a new claim and deploy an app on it; delete the snapshot, then the unused claims | Grown online (df in the pod), the edit keeps the size; the snapshot ready and an LXD snapshot of the volume; the restored claim has the old data; LXD volumes and snapshots gone |
+| K22 | Your NAS: add an NFS export (read-only) and an SMB share with a read-only account; deploy two apps on the NFS share and one on the SMB share; change the SMB password to a wrong one and restart its app | Both mounted, files readable, writes refused on read-only; both apps on one share; the wrong password said in the app's events (`FailedMount`) |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
@@ -980,7 +1036,8 @@ role matching the app's role) could come later.
 | **K4** | Exposing: the load-balancer controller (OVN), network pools beside uplink pools, web addresses through Traefik with uploaded certificates | medium |
 | **K5a** | StatefulSets (a volume per replica, stable names, spread over nodes) and a `local` StorageClass on a local LXD pool | medium |
 | **K5b** | The Volumes page: claims, growing, snapshots and restoring to a new claim | medium |
-| **K5** | Later: stack templates (PostgreSQL, app + PostgreSQL, Redis), Helm install, image update checks, add nodes, snapshots and restore, CronJobs, Helm listing, cert-manager, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
+| **K5c** | Network shares (NFS, SMB) as claims; then app templates (twelve, media ones on shares) | medium |
+| **K5** | Later: Helm listing and install, Jobs and CronJobs, image update checks, add nodes, GPUs for transcoding, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each
 pushes to edge with the feature switched off.

@@ -4,7 +4,20 @@ import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
-import { deleteClaim, deleteSnapshot, fetchVolumes, growClaim, restoreSnapshot, snapshotClaim, type ClaimRow, type SnapshotRow } from "./api";
+import {
+  addShare,
+  deleteClaim,
+  deleteSnapshot,
+  fetchStacks,
+  fetchVolumes,
+  growClaim,
+  restoreSnapshot,
+  setShareCredentials,
+  snapshotClaim,
+  type ClaimRow,
+  type NewShare,
+  type SnapshotRow,
+} from "./api";
 
 const NAME = "[a-z0-9]([a-z0-9.\\-]{0,61}[a-z0-9])?";
 const gib = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} GiB`;
@@ -32,7 +45,8 @@ export default function StoragePage() {
       {got.error && <p role="alert">{got.error}</p>}
       {got.data && (
         <>
-          <Claims project={project} claims={got.data.claims} manage={manage} snapshots={got.data.snapshots_supported} />
+          <Claims project={project} claims={got.data.claims} manage={manage} snapshots={got.data.snapshots_supported} drivers={got.data.share_drivers ?? {}} />
+          {access.clusterAdmin && <AddShare project={project} />}
           <Snapshots project={project} snaps={got.data.snapshots} supported={got.data.snapshots_supported} manage={manage} />
         </>
       )}
@@ -40,11 +54,25 @@ export default function StoragePage() {
   );
 }
 
-type Doing = { what: "grow" | "snapshot" | "delete"; c: ClaimRow } | null;
+type Doing = { what: "grow" | "snapshot" | "delete" | "credentials"; c: ClaimRow } | null;
 
-function Claims({ project, claims, manage, snapshots }: { project: string; claims: ClaimRow[]; manage: boolean; snapshots: boolean }) {
+function Claims({
+  project,
+  claims,
+  manage,
+  snapshots,
+  drivers,
+}: {
+  project: string;
+  claims: ClaimRow[];
+  manage: boolean;
+  snapshots: boolean;
+  drivers: Partial<Record<"nfs" | "smb", boolean>>;
+}) {
   const { run } = useActions();
+  const clusterAdmin = useAccess().clusterAdmin;
   const [doing, setDoing] = useState<Doing>(null);
+  const [creds, setCreds] = useState({ username: "", password: "", domain: "" });
   const [size, setSize] = useState(0);
   const [snap, setSnap] = useState("");
   const close = () => setDoing(null);
@@ -76,7 +104,19 @@ function Claims({ project, claims, manage, snapshots }: { project: string; claim
                     {c.phase !== "Bound" && <span className="muted"> ({c.phase || "pending"})</span>}
                   </td>
                   <td>
-                    {gib(c.size_gib)}
+                    {c.share ? (
+                      <>
+                        {c.share === "nfs" ? "NFS" : "SMB"} share {c.source}
+                        {drivers[c.share] === false && (
+                          <span className="muted" role="status">
+                            {" "}
+                            (its driver is being installed: apps can mount it once it&apos;s there)
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      gib(c.size_gib)
+                    )}
                     {c.error ? (
                       <span role="alert"> (growing failed: {c.error})</span>
                     ) : c.growing && (
@@ -88,13 +128,13 @@ function Claims({ project, claims, manage, snapshots }: { project: string; claim
                   </td>
                   <td>{c.class}</td>
                   <td>{c.used_by.length ? c.used_by.join(", ") : <span className="muted">none</span>}</td>
-                  <td>{c.volume || <span className="muted">none yet</span>}</td>
+                  <td>{c.volume || <span className="muted">{c.share ? "none: on its server" : "none yet"}</span>}</td>
                   {manage && (
                     <td className="actions">
                       {c.managed ? (
                         <>
                           {/* Kubernetes grows only a bound claim (review) */}
-                          {c.phase === "Bound" && (
+                          {c.phase === "Bound" && !c.share && (
                           <button
                             type="button"
                             aria-label={`Grow ${c.namespace}/${c.name}`}
@@ -106,7 +146,7 @@ function Claims({ project, claims, manage, snapshots }: { project: string; claim
                             Grow
                           </button>
                           )}
-                          {snapshots && c.phase === "Bound" && (
+                          {snapshots && c.phase === "Bound" && !c.share && (
                             <button
                               type="button"
                               aria-label={`Snapshot ${c.namespace}/${c.name}`}
@@ -118,7 +158,19 @@ function Claims({ project, claims, manage, snapshots }: { project: string; claim
                               Snapshot
                             </button>
                           )}
-                          {c.used_by.length === 0 && (
+                          {c.share === "smb" && clusterAdmin && (
+                            <button
+                              type="button"
+                              aria-label={`Credentials of ${c.namespace}/${c.name}`}
+                              onClick={() => {
+                                setCreds({ username: "", password: "", domain: "" });
+                                setDoing({ what: "credentials", c });
+                              }}
+                            >
+                              Credentials
+                            </button>
+                          )}
+                          {c.used_by.length === 0 && (!c.share || clusterAdmin) && (
                             <button type="button" className="danger" aria-label={`Delete ${c.namespace}/${c.name}`} onClick={() => setDoing({ what: "delete", c })}>
                               Delete
                             </button>
@@ -191,8 +243,175 @@ function Claims({ project, claims, manage, snapshots }: { project: string; claim
             void run(`Delete ${c.name}`, () => deleteClaim(project, c.namespace, c.name).then(() => undefined));
           }}
         >
-          <p>The claim and its data go{doing.c.volume ? `, with LXD volume ${doing.c.volume}` : ""}. A claim with snapshots can&apos;t: delete them first.</p>
+          {doing.c.share ? (
+            <p>The share is no longer mounted in the cluster; its files on {doing.c.source} are left alone.</p>
+          ) : (
+            <p>The claim and its data go{doing.c.volume ? `, with LXD volume ${doing.c.volume}` : ""}. A claim with snapshots can&apos;t: delete them first.</p>
+          )}
         </Confirm>
+      )}
+      {doing?.what === "credentials" && (
+        <Confirm
+          title={`Credentials of ${doing.c.name}`}
+          confirmLabel="Set"
+          confirmDisabled={!creds.username || !creds.password}
+          onCancel={close}
+          onConfirm={() => {
+            const { c } = doing;
+            close();
+            void run(`Set ${c.name}'s credentials`, () => setShareCredentials(project, c.namespace, c.name, creds).then(() => undefined));
+          }}
+        >
+          <Credentials value={creds} onChange={setCreds} />
+          <p className="muted">
+            All three are replaced: type the domain again if it has one. Used the next time a node mounts it: scale the apps that use it to
+            none and back (a restart keeps the node&apos;s existing mount).
+          </p>
+        </Confirm>
+      )}
+    </section>
+  );
+}
+
+type Creds = { username: string; password: string; domain: string };
+
+function Credentials({ value, onChange }: { value: Creds; onChange: (c: Creds) => void }) {
+  return (
+    <>
+      <label className="field">
+        Username
+        <input value={value.username} autoComplete="off" onChange={(e) => onChange({ ...value, username: e.target.value })} />
+      </label>
+      <label className="field">
+        Password
+        <input type="password" value={value.password} autoComplete="new-password" onChange={(e) => onChange({ ...value, password: e.target.value })} />
+      </label>
+      <label className="field">
+        Domain (optional)
+        <input value={value.domain} onChange={(e) => onChange({ ...value, domain: e.target.value })} />
+      </label>
+    </>
+  );
+}
+
+const BLANK: NewShare = { name: "", kind: "nfs", server: "", path: "", read_only: true, nfs_version: "4.1", uid: 1000, gid: 1000, username: "", password: "", domain: "" };
+
+/** A network share as a claim in a stack (K5c; cluster admins): an NFS export or an SMB
+ * share on the LAN, mounted by the node a pod runs on. */
+function AddShare({ project }: { project: string }) {
+  const { run } = useActions();
+  const stacks = useApi(`k3s:stacks:${project}`, () => fetchStacks(project));
+  const ours = (stacks.data ?? []).filter((s) => s.managed && !s.terminating).map((s) => s.name);
+  const [open, setOpen] = useState(false);
+  const [stack, setStack] = useState("");
+  const [f, setF] = useState<NewShare>(BLANK);
+  const set = (patch: Partial<NewShare>) => setF({ ...f, ...patch });
+  const smb = f.kind === "smb";
+  // the one chosen, while it's still there (it may have gone meanwhile; review)
+  const into = ours.includes(stack) ? stack : ours[0];
+  const ids = Number.isInteger(f.uid) && f.uid >= 0 && Number.isInteger(f.gid) && f.gid >= 0;
+  const ok = !!into && (!smb || ids) && new RegExp(`^${NAME}$`).test(f.name) && !!f.server.trim() && !!f.path.trim() && (!smb || (!!f.username && !!f.password));
+  return (
+    <section aria-label="Network shares">
+      <h2>Network shares</h2>
+      <p className="muted">
+        An NFS export or SMB share on your network, as a claim apps can use (several at once). The node running an app mounts it, so the
+        server must let the cluster&apos;s nodes in. Read-only unless you untick it; nothing here ever deletes files on the server.
+      </p>
+      {!open ? (
+        <p className="actions">
+          <button
+            type="button"
+            onClick={() => {
+              setF(BLANK);
+              setOpen(true);
+            }}
+          >
+            Add a network share
+          </button>
+        </p>
+      ) : (
+        <form
+          aria-label="Add a network share"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(`Add share ${f.name}`, () =>
+              // credentials only for SMB (review)
+              addShare(project, into, { ...f, server: f.server.trim(), path: f.path.trim(), ...(smb ? {} : { username: "", password: "", domain: "" }) }).then(() => {
+                setOpen(false);
+              }),
+            );
+          }}
+        >
+          {ours.length === 0 ? (
+            <p className="muted">No stack yet: a share goes in a stack, so deploy an app first.</p>
+          ) : (
+            <label className="field">
+              Stack
+              <select value={into} onChange={(e) => setStack(e.target.value)}>
+                {ours.map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="field">
+            Claim name
+            <input value={f.name} pattern={NAME} maxLength={63} placeholder="e.g. media" onChange={(e) => set({ name: e.target.value })} />
+          </label>
+          <label className="field">
+            Kind
+            <select value={f.kind} onChange={(e) => set({ kind: e.target.value as NewShare["kind"] })}>
+              <option value="nfs">NFS</option>
+              <option value="smb">SMB (Windows file sharing, Samba)</option>
+            </select>
+          </label>
+          <label className="field">
+            Server (host name or IPv4 address)
+            <input value={f.server} placeholder="e.g. nas.home.example.com" onChange={(e) => set({ server: e.target.value })} />
+          </label>
+          <label className="field">
+            {smb ? "Share (and folder, optionally)" : "Export path"}
+            <input value={f.path} placeholder={smb ? "e.g. media or media/films" : "e.g. /volume1/media"} onChange={(e) => set({ path: e.target.value })} />
+          </label>
+          {smb ? (
+            <>
+              <Credentials value={f} onChange={(c) => set(c)} />
+              <p className="actions">
+                <label>
+                  Files appear as user <input type="number" className="narrow" min={0} required value={Number.isNaN(f.uid) ? "" : f.uid} onChange={(e) => set({ uid: e.target.value === "" ? NaN : Number(e.target.value) })} />
+                </label>
+                <label>
+                  group <input type="number" className="narrow" min={0} required value={Number.isNaN(f.gid) ? "" : f.gid} onChange={(e) => set({ gid: e.target.value === "" ? NaN : Number(e.target.value) })} />
+                </label>
+              </p>
+              <p className="muted">
+                SMB has no Unix owners: give the user and group the app runs as. The password is kept in the cluster (anyone with its
+                kubeconfig can read it): an account just for this, read-only on the NAS, is best.
+              </p>
+            </>
+          ) : (
+            <label className="field">
+              NFS version
+              <select value={f.nfs_version} onChange={(e) => set({ nfs_version: e.target.value as NewShare["nfs_version"] })}>
+                {["4.2", "4.1", "4.0", "3"].map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            <input type="checkbox" checked={f.read_only} onChange={(e) => set({ read_only: e.target.checked })} /> Read-only
+          </label>
+          <p className="actions">
+            <button type="submit" className="primary" disabled={!ok}>
+              Add
+            </button>
+            <button type="button" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </p>
+        </form>
       )}
     </section>
   );

@@ -251,6 +251,8 @@ export interface AppForm {
 
 export interface AppDetail extends AppSummary {
   form: AppForm | null;
+  /** its volume a network share: what it mounts (K5c) */
+  share?: string;
   /** the secret values' names (values are never read back) */
   secret_keys_set: string[];
   pods: PodRow[];
@@ -299,6 +301,9 @@ export interface ClaimRow {
   error: string;
   used_by: string[];
   volume: string;
+  /** a network share (K5c): "nfs" or "smb", and what it mounts */
+  share?: "" | "nfs" | "smb";
+  source?: string;
 }
 export interface SnapshotRow {
   namespace: string;
@@ -313,6 +318,8 @@ export interface SnapshotRow {
   error: string;
 }
 export interface Volumes {
+  /** each kind of share in use: is its CSI driver registered yet (K5c) */
+  share_drivers?: Partial<Record<"nfs" | "smb", boolean>>;
   claims: ClaimRow[];
   snapshots: SnapshotRow[];
   snapshots_supported: boolean;
@@ -327,6 +334,23 @@ export const deleteClaim = (project: string, stack: string, claim: string) =>
   send<{ status: string }>("DELETE", `${sp(project, stack)}/claims/${encodeURIComponent(claim)}`);
 export const restoreSnapshot = (project: string, stack: string, snapshot: string, claim: string) =>
   send<{ status: string }>("POST", `${sp(project, stack)}/snapshots/${encodeURIComponent(snapshot)}/restore`, { claim });
+/** A network share as a claim (K5c; cluster admins). */
+export interface NewShare {
+  name: string;
+  kind: "nfs" | "smb";
+  server: string;
+  path: string;
+  read_only: boolean;
+  nfs_version: "4.2" | "4.1" | "4.0" | "3";
+  uid: number;
+  gid: number;
+  username: string;
+  password: string;
+  domain: string;
+}
+export const addShare = (project: string, stack: string, body: NewShare) => send<{ status: string }>("POST", `${sp(project, stack)}/shares`, body);
+export const setShareCredentials = (project: string, stack: string, claim: string, body: { username: string; password: string; domain: string }) =>
+  send<{ status: string }>("PUT", `${sp(project, stack)}/shares/${encodeURIComponent(claim)}/credentials`, body);
 export const deleteSnapshot = (project: string, stack: string, snapshot: string) =>
   send<{ status: string }>("DELETE", `${sp(project, stack)}/snapshots/${encodeURIComponent(snapshot)}`);
 export const caUrl = (project: string) => `${p(project)}/cluster/ca.crt`;

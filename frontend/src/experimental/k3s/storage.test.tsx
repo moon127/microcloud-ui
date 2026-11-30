@@ -87,6 +87,91 @@ describe("k3s storage (D102, K5b)", () => {
     await waitFor(() => expect(delSnap).toHaveBeenCalledWith("lab", "shop", "db-1"));
   });
 
+  it("adds network shares, shows them by what they mount, and changes SMB credentials (K5c)", async () => {
+    vi.spyOn(api, "fetchVolumes").mockResolvedValue({
+      claims: [
+        { ...CLAIM, name: "films", share: "nfs", source: "nas.lan:/volume1/films (read-only)", used_by: ["plex", "jellyfin"], volume: "" },
+        { ...CLAIM, name: "music", share: "smb", source: "//nas.lan/music", used_by: [], volume: "" },
+      ],
+      snapshots: [],
+      snapshots_supported: true,
+      share_drivers: { nfs: true, smb: false },
+    });
+    vi.spyOn(api, "fetchStacks").mockResolvedValue([
+      { name: "media", managed: true, claims: [] },
+      { name: "default", managed: false, claims: [] },
+    ]);
+    const add = vi.spyOn(api, "addShare").mockResolvedValue({ status: "added" });
+    const creds = vi.spyOn(api, "setShareCredentials").mockResolvedValue({ status: "set" });
+    renderAt(<StoragePage />, at);
+    const claims = within(await screen.findByRole("table", { name: "Claims" }));
+    expect(claims.getByText(/NFS share nas.lan:\/volume1\/films \(read-only\)/)).toBeInTheDocument();
+    expect(claims.getByText(/its driver is being installed/)).toBeInTheDocument(); // SMB's, not yet
+    expect(claims.queryByRole("button", { name: "Grow shop/films" })).toBeNull();
+    expect(claims.queryByRole("button", { name: "Snapshot shop/films" })).toBeNull();
+    expect(claims.queryByRole("button", { name: "Credentials of shop/films" })).toBeNull(); // NFS has none
+    fireEvent.click(claims.getByRole("button", { name: "Credentials of shop/music" }));
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "plex" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set" }));
+    await waitFor(() => expect(creds).toHaveBeenCalledWith("lab", "shop", "music", { username: "plex", password: "pw", domain: "" }));
+    fireEvent.click(claims.getByRole("button", { name: "Delete shop/music" }));
+    expect(screen.getByText(/its files on \/\/nas.lan\/music are left alone/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    // add an SMB share
+    fireEvent.click(screen.getByRole("button", { name: "Add a network share" }));
+    const form = within(screen.getByRole("form", { name: "Add a network share" }));
+    expect(form.getByLabelText("Stack")).toHaveValue("media"); // ours only
+    fireEvent.change(form.getByLabelText("Claim name"), { target: { value: "tv" } });
+    fireEvent.change(form.getByLabelText(/^Server/), { target: { value: " nas.lan " } });
+    expect(form.getByLabelText("NFS version")).toHaveValue("4.1");
+    fireEvent.change(form.getByLabelText("Kind"), { target: { value: "smb" } });
+    fireEvent.change(form.getByLabelText(/^Share/), { target: { value: "tv" } });
+    expect(form.getByRole("button", { name: "Add" })).toBeDisabled(); // needs credentials
+    fireEvent.change(form.getByLabelText("Username"), { target: { value: "kube" } });
+    fireEvent.change(form.getByLabelText("Password"), { target: { value: "pw2" } });
+    fireEvent.change(form.getByLabelText(/Files appear as user/), { target: { value: "" } });
+    expect(form.getByRole("button", { name: "Add" })).toBeDisabled(); // empty: not root by accident
+    fireEvent.change(form.getByLabelText(/Files appear as user/), { target: { value: "568" } });
+    fireEvent.click(form.getByLabelText("Read-only"));
+    fireEvent.click(form.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(add).toHaveBeenCalled());
+    expect(add.mock.calls[0]).toEqual([
+      "lab",
+      "media",
+      { name: "tv", kind: "smb", server: "nas.lan", path: "tv", read_only: false, nfs_version: "4.1", uid: 568, gid: 1000, username: "kube", password: "pw2", domain: "" },
+    ]);
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Add a network share" })).toBeNull());
+  });
+
+  it("lets only cluster admins delete a share", async () => {
+    vi.spyOn(api, "fetchVolumes").mockResolvedValue({
+      claims: [{ ...CLAIM, name: "music", share: "smb", source: "//nas.lan/music", used_by: [], volume: "" }, { ...CLAIM, name: "old", used_by: [] }],
+      snapshots: [],
+      snapshots_supported: true,
+    });
+    // a project admin manages the project, but shares are cluster admins'
+    renderAt(<StoragePage />, { ...at, s: session({ user: { username: "pam", role: "project", grants: { lab: "admin" } } }) });
+    await screen.findByRole("table", { name: "Claims" });
+    expect(screen.getByRole("button", { name: "Delete shop/old" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete shop/music" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Credentials of shop/music" })).toBeNull();
+  });
+
+  it("offers shares only to cluster admins, and says when there's no stack", async () => {
+    vi.spyOn(api, "fetchVolumes").mockResolvedValue({ claims: [], snapshots: [], snapshots_supported: true });
+    vi.spyOn(api, "fetchStacks").mockResolvedValue([]);
+    const view = renderAt(<StoragePage />, at);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a network share" }));
+    expect(screen.getByText(/No stack yet/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    view.unmount();
+    renderAt(<StoragePage />, { ...at, s: session({ user: { username: "pam", role: "project" } }) });
+    await screen.findByText(/No claims yet/);
+    expect(screen.queryByRole("region", { name: "Network shares" })).toBeNull();
+  });
+
   it("says when there's nothing, or no snapshot support, and shows a viewer no buttons", async () => {
     vi.spyOn(api, "fetchVolumes").mockResolvedValue({ claims: [], snapshots: [], snapshots_supported: false });
     const view = renderAt(<StoragePage />, at);
