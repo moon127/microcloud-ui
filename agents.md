@@ -663,6 +663,11 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   dangling sentence); the run label plain, its wait in the progress line. Live again: the
   throwaway cluster on the owner's network timed out reaching their bind (an hour after
   it had answered), now reported as "can't be reached from the cluster".
+- **0.5.3 released 2026-11-30** (owner's call): k3s experimental only: network pools
+  (K4c), Let's Encrypt by HTTP-01 and DNS-01 (K4b-2), the MicroCloud's DNS zone with a
+  key per cluster and wildcards (K4b-3), stuck certificates explained, retried and the
+  key tested from inside the cluster (K4b-4); all tested live with the owner's bind9 and
+  router. Next for k3s: K5; HA placement planned (D104).
 - **0.5.2 released 2026-11-29** (owner's call, before K4c): k3s apps experimental behind
   the flag (K3a–K3c, K4a, K4b: stacks, editing, Compose import, MicroCloud addresses,
   web addresses with the cluster's CA or uploaded certificates). Core: index.html served
