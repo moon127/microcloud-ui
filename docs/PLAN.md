@@ -913,6 +913,31 @@ on the MicroCloud itself as an LXD instance (NF-6).
 
 **Later:** OVN/OVS node agent (MO-11), buckets, LXD auth management beyond identities.
 
+**Future: where a stable microcloud-ui runs, and HA (D104; owner, 2026-11-30; not started).**
+A UI that runs on the cloud it manages can go down with it in a partial outage. Two
+placements, both from the same app and backups:
+
+- **Off the cloud** (recommended first): a small separate machine (a NUC, a Pi) with the
+  bundle (DEPLOY.md). It survives cloud trouble as long as that machine does; nothing
+  new to build.
+- **On the cloud's own k3s, HA** (an experimental feature later, in steps):
+  1. *One replica, fast failover:* a 1-replica Deployment in a dedicated, cluster-admin-only
+     project (e.g. `mcui-system`), its SQLite on a Ceph volume, tolerations shortened so a
+     dead node's pod moves in about 30-60 s (k3s's default is about 5 min), reached on an
+     OVN load balancer that keeps working while it moves. Guards: the app refuses to
+     delete its own cluster and upgrades it with care (a drain moves the app itself); the
+     LXD client certificate lives in that cluster, so its kubeconfig is effectively LXD
+     admin, hence the locked-down project. Depends on Ceph and LXD quorum to re-attach the
+     volume.
+  2. *Active/standby:* two replicas, one doing the background work (alerts, the load
+     balancer controller, cluster jobs) by a Kubernetes Lease; writes still need one
+     database (SQLite replicated, e.g. Litestream, or Postgres).
+  3. *Active/active:* a shared database (Postgres in the cluster, or dqlite as LXD uses)
+     and leader election for the background loops: most work, least gain at home scale.
+
+For now the owner runs the development copy (`make serve`), which is easiest while things
+change.
+
 ## 4. Test strategy
 - Unit: parser, rollups, rate maths (incl. counter resets), config, auth.
 - API: FastAPI `AsyncClient` with LXD mocked by `respx` from recorded,
