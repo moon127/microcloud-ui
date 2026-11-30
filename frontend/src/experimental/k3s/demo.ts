@@ -25,8 +25,12 @@ const LAB: Cluster = {
   acme_server: "production",
   acme_http: 1,
   dns_server: "192.0.2.53:53",
-  dns_zone: "apps.example.com",
-  dns_key_name: "mcui-acme",
+  dns_zone: "apps.k3s.example.com",
+  dns_key_name: "k3s-apps",
+  dns_shared: 1,
+  acme_wildcard: 1,
+  dns_shared_zone: "apps.k3s.example.com",
+  default_zone: "apps.k3s.example.com",
   dns_key_alg: "hmac-sha256",
   dns_key_secret_set: true,
   acme_state: "",
@@ -213,6 +217,7 @@ const COMPOSE = {
 export const K3S_DEMO: Record<string, unknown> = {
   "/api/experimental/k3s/clusters": [LAB],
   "/api/experimental/k3s/uplinks": [UPLINK],
+  "/api/experimental/k3s/dns": { dns: { server: "192.0.2.53:53", zone: "k3s.example.com", alg: "hmac-sha256" } },
   "/api/experimental/k3s/networks": [
     {
       project: "default",

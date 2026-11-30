@@ -301,4 +301,26 @@ describe("k3s clusters (D102)", () => {
     renderAt(<ClustersPage />, { url: "/kubernetes" });
     expect(await screen.findByText("LXD: busy")).toBeInTheDocument();
   });
+
+  it("sets the MicroCloud's DNS zone for clusters (K4b-3)", async () => {
+    vi.spyOn(api, "fetchClusters").mockResolvedValue([]);
+    vi.spyOn(core, "fetchProjects").mockResolvedValue([] as core.Project[]);
+    vi.spyOn(api, "fetchUplinks").mockResolvedValue([]);
+    const got = vi.spyOn(api, "fetchDns").mockResolvedValue({ dns: null });
+    const set = vi.spyOn(api, "setDns").mockResolvedValue({ status: "set" });
+    renderAt(<ClustersPage />, { url: "/kubernetes" });
+    const r = within(await screen.findByRole("region", { name: "DNS for Let's Encrypt" }));
+    expect(await r.findByText("None set.")).toBeInTheDocument();
+    fireEvent.click(r.getByRole("button", { name: "Set one" }));
+    expect(r.getByLabelText("Zone")).toBeDisabled();
+    fireEvent.change(r.getByLabelText(/DNS server/), { target: { value: "192.0.2.53" } });
+    fireEvent.change(r.getByLabelText("Zone"), { target: { value: "k3s.example.com" } });
+    fireEvent.change(r.getByLabelText(/algorithm/), { target: { value: "hmac-sha512" } });
+    got.mockResolvedValue({ dns: { server: "192.0.2.53:53", zone: "k3s.example.com", alg: "hmac-sha512" } });
+    fireEvent.click(r.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith({ server: "192.0.2.53", zone: "k3s.example.com", alg: "hmac-sha512" }));
+    expect(await r.findByText("k3s.example.com, through 192.0.2.53:53 (keys hmac-sha512).")).toBeInTheDocument();
+    fireEvent.click(r.getByRole("button", { name: "Change" }));
+    fireEvent.click(r.getByRole("button", { name: "Cancel" }));
+  });
 });

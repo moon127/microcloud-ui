@@ -97,6 +97,18 @@ TABLES = [
     ALTER TABLE exp_k3s_clusters ADD COLUMN dns_key_name TEXT NOT NULL DEFAULT '';
     ALTER TABLE exp_k3s_clusters ADD COLUMN dns_key_alg TEXT NOT NULL DEFAULT 'hmac-sha256';
     ALTER TABLE exp_k3s_clusters ADD COLUMN dns_key_secret TEXT NOT NULL DEFAULT ''""",
+    # the MicroCloud's DNS zone for clusters (K4b-3): each cluster a subdomain of it, with
+    # a key of its own the app makes; and a cluster's Let's Encrypt wildcard
+    """CREATE TABLE exp_k3s_dns (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        server TEXT NOT NULL,
+        zone TEXT NOT NULL,
+        alg TEXT NOT NULL,
+        updated_by TEXT NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_shared INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE exp_k3s_clusters ADD COLUMN acme_wildcard INTEGER NOT NULL DEFAULT 0""",
 ]
 SECRET_COLUMNS = ("token", "kubeconfig", "dns_key_secret")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
@@ -127,6 +139,13 @@ class Acme:
     dns_key_name: str = ""
     dns_key_alg: str = "hmac-sha256"
     dns_key_secret: str = ""  # write-only; empty keeps the one set
+    shared: bool = False  # DNS-01 in the MicroCloud's zone, a key made here (K4b-3)
+    wildcard: bool = False  # *.zone from Let's Encrypt as Traefik's default
+
+
+def _new_secret() -> str:
+    """A TSIG key's secret: 256 random bits, base64 (as tsig-keygen makes them)."""
+    return base64.b64encode(secrets.token_bytes(32)).decode()
 
 
 def _dns_server(text: str) -> str:
@@ -729,6 +748,8 @@ class K3s:
                 raise Problem(why)
         if ca_domain and not web.domain_ok(ca_domain):
             raise Problem(f"{ca_domain!r} isn't a domain name (e.g. lab.internal)")
+        full = self.row(project, with_secrets=True) or row
+        await self._default_kept(project, full, {"web": int(enabled), "ca_domain": ca_domain})
         self._set(project, web=int(enabled), web_address=address, ca_domain=ca_domain)
         detail = {"web": enabled, "address": address, "ca_domain": ca_domain}
         self.store.audit(user, "k3s.web", project, detail=detail)
@@ -750,13 +771,55 @@ class K3s:
         server = _dns_server(acme.dns_server)  # Problem if it isn't one
         # as pasted from a key file: spaces, newlines, quotes and its ';' (review)
         given = re.sub(r"[\s\"';]", "", acme.dns_key_secret)
-        secret = given or (row["dns_key_secret"] if server else "")
+        # a key made here isn't carried over to a key of yours (review)
+        secret = given or (row["dns_key_secret"] if server and not row["dns_shared"] else "")
+        alg = acme.dns_key_alg
+        if acme.shared:  # the MicroCloud's zone: its own subdomain and key (K4b-3)
+            shared = self.dns_default()
+            if shared is None and row["dns_shared"] and row["dns_zone"]:
+                # the MicroCloud's zone cleared since: what the cluster has stays (review)
+                shared = {
+                    "server": row["dns_server"],
+                    "zone": row["dns_zone"].split(".", 1)[1],
+                    "alg": row["dns_key_alg"],
+                }
+            if shared is None:
+                raise Problem(
+                    "the MicroCloud has no DNS zone for clusters (cluster admins: the "
+                    "Kubernetes page)"
+                )
+            zone = f"{row['name']}.{shared['zone']}"
+            taken = self.db.execute(
+                "SELECT project FROM exp_k3s_clusters WHERE dns_zone = ? AND project != ?",
+                (zone, project),
+            ).fetchone()
+            if taken:
+                raise Problem(
+                    f"{zone} is project {taken[0]}'s cluster's: use a zone and key of your "
+                    "own for one of them"
+                )
+            server, alg = shared["server"], shared["alg"]
+            same = (
+                row["dns_shared"]
+                and row["dns_zone"] == zone
+                and row["dns_key_alg"] == alg
+                and row["dns_key_secret"]
+            )
+            # a new key has a new name: never one an old grant in bind9 still knows (review)
+            key_name = row["dns_key_name"] if same else f"k3s-{row['name']}-{secrets.token_hex(3)}"
+            secret = row["dns_key_secret"] if same else _new_secret()
+            if not same:
+                detail = {"key": key_name, "zone": zone, "was": row["dns_key_name"] or ""}
+                self.store.audit(user, "k3s.dns.key-made", project, detail=detail)
+        elif server and (shared := self.dns_default()) and web.under(zone, shared["zone"]):
+            # the MicroCloud's zone is for its keys: no squatting a cluster's subdomain (review)
+            raise Problem(f"{zone} is in the MicroCloud's zone: use it, not a key of yours")
         if server:
             if not web.domain_ok(zone):
                 raise Problem(f"{zone!r} isn't a zone (e.g. apps.example.com)")
             if not re.fullmatch(r"[a-z0-9_]([a-z0-9_.-]{0,250}[a-z0-9_])?", key_name):
                 raise Problem(f"{key_name!r} isn't a TSIG key name")
-            if acme.dns_key_alg not in web.TSIG_ALGORITHMS:
+            if alg not in web.TSIG_ALGORITHMS:
                 raise Problem(f"the key's algorithm is {' or '.join(web.TSIG_ALGORITHMS)}")
             if not secret:
                 raise Problem("the TSIG key's secret (base64, as in its key file) is needed")
@@ -766,6 +829,17 @@ class K3s:
                 raise Problem("the TSIG key's secret isn't base64 (as in its key file)") from None
         else:
             zone = key_name = secret = ""
+        await self._default_kept(
+            project,
+            row,
+            {
+                "acme_wildcard": int(acme.wildcard and bool(server)),
+                "dns_zone": zone,
+                "acme_http": int(acme.http),
+                "dns_server": server,
+                "dns_key_name": key_name,
+            },
+        )
         self._set(
             project,
             acme_email=email,
@@ -774,17 +848,88 @@ class K3s:
             dns_server=server,
             dns_zone=zone,
             dns_key_name=key_name,
-            dns_key_alg=acme.dns_key_alg,
+            dns_key_alg=alg,
             dns_key_secret=secret,
+            dns_shared=int(acme.shared and bool(server)),
+            acme_wildcard=int(acme.wildcard and bool(server)),
         )
         detail = {
             "email": email,
             "server": acme.server,
             "http01": acme.http,
             "dns01": f"{zone} via {server}" if server else "",
+            "shared": acme.shared,
+            "wildcard": acme.wildcard and bool(server),
         }
         self.store.audit(user, "k3s.acme", project, detail=detail)  # never the secret
         self.lbs.kick()
+
+    # --- the MicroCloud's DNS zone for clusters (K4b-3) ---------------------------------
+
+    async def _default_kept(
+        self, project: str, row: dict[str, Any], changes: dict[str, Any]
+    ) -> None:
+        """Refuse a change of what Traefik's default certificate covers while apps are
+        served it (HTTPS "default"): their names would no longer match (review)."""
+        before = web.default_zone(row)
+        after = web.default_zone({**row, **changes})
+        if before == after or not before or row["state"] not in ("ready", "upgrading"):
+            return
+        try:
+            apps_on = await web.on_default(self.stacks.client(project))
+        except Exception:  # noqa: BLE001 - an unreachable cluster: nothing to check against
+            return
+        if apps_on:
+            raise Problem(
+                f"apps use the cluster's default certificate (*.{before}): "
+                f"{', '.join(apps_on)}; give them another HTTPS first"
+            )
+
+    def dns_default(self) -> dict[str, Any] | None:
+        cur = self.db.execute("SELECT server, zone, alg, updated_by FROM exp_k3s_dns")
+        r = cur.fetchone()
+        return dict(zip([c[0] for c in cur.description], r, strict=True)) if r else None
+
+    def set_dns_default(self, server: str, zone: str, alg: str, user: str) -> None:
+        """Where clusters' DNS-01 goes by default: a DNS server and a zone, each cluster a
+        subdomain of it ('' server: none)."""
+        server = _dns_server(server)
+        if not server:
+            self.db.execute("DELETE FROM exp_k3s_dns")
+            self.store.audit(user, "k3s.dns", None, detail={"server": ""})
+            return
+        zone = zone.strip().lower().rstrip(".")
+        if not web.domain_ok(zone):
+            raise Problem(f"{zone!r} isn't a zone (e.g. k3s.example.com)")
+        if alg not in web.TSIG_ALGORITHMS:
+            raise Problem(f"the keys' algorithm is {' or '.join(web.TSIG_ALGORITHMS)}")
+        self.db.execute(
+            "INSERT INTO exp_k3s_dns (id, server, zone, alg, updated_by, updated_at) "
+            "VALUES (1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET server = excluded.server, "
+            "zone = excluded.zone, alg = excluded.alg, updated_by = excluded.updated_by, "
+            "updated_at = excluded.updated_at",
+            (server, zone, alg, user, self.clock()),
+        )
+        detail = {"server": server, "zone": zone, "alg": alg}
+        self.store.audit(user, "k3s.dns", None, detail=detail)
+
+    def bind_lines(self, project: str) -> str:
+        """What a cluster's key needs in bind9 (K4b-3): the key, and its right to write TXT
+        records under the cluster's subdomain only. It holds the secret: for cluster
+        admins, who run the DNS server."""
+        row = self.row(project, with_secrets=True)
+        if row is None or not row["dns_shared"] or not row["dns_key_secret"]:
+            raise Problem("the cluster doesn't use the MicroCloud's DNS zone")
+        parent = row["dns_zone"].split(".", 1)[1]  # the zone it was made in (review)
+        key = row["dns_key_name"]
+        return (
+            f'key "{key}." {{\n    algorithm {row["dns_key_alg"]};\n'
+            f'    secret "{row["dns_key_secret"]}";\n}};\n\n'
+            f'# in zone "{parent}"\'s update-policy {{ ... }};\n'
+            f"grant {key}. subdomain {row['dns_zone']}. TXT;\n\n"
+            f"# and remove any earlier k3s-{row['name']}-* key and its grant: a key made\n"
+            "# before (another zone, a re-made cluster) must not keep its rights.\n"
+        )
 
     async def ca_certificate(self, project: str) -> str:
         return await web.ca_certificate(self.stacks.client(project))
@@ -1410,7 +1555,11 @@ class K3s:
             self._status[project] = (self.clock(), live)
         self._refresh_channels()  # a page never waits on update.k3s.io (review)
         seen = self.lbs.state(project)
+        shared = self.dns_default()
         web_state = {
+            # the subdomain it'd have in the MicroCloud's zone (K4b-3), for the form
+            "dns_shared_zone": f"{row['name']}.{shared['zone']}" if shared else "",
+            "default_zone": web.default_zone(self.row(project, with_secrets=True) or row),
             "acme_state": seen.acme_state,
             "web_step": seen.web_step,
             "web_error": seen.web_error,

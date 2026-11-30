@@ -397,7 +397,7 @@ def service(spec: AppSpec) -> dict[str, Any] | None:
 
 
 PUBLIC = "-public"
-TLS = ("", "cluster", "upload", "letsencrypt")
+TLS = ("", "cluster", "upload", "letsencrypt", "default")  # default: Traefik's own
 ISSUERS = {"cluster": "mcui-ca", "letsencrypt": "mcui-letsencrypt"}  # cert-manager's
 # lower-case labels of at most 63, at most 253 in all, the last not all digits (an IP
 # address isn't a host name; the Ingress API refuses one) (review)
@@ -461,12 +461,14 @@ def ingresses(spec: AppSpec) -> list[dict[str, Any]]:
     }
     if spec.tls in ISSUERS:
         notes["cert-manager.io/cluster-issuer"] = ISSUERS[spec.tls]
+    # the cluster's wildcard (K4b-3): Traefik's default certificate, none of its own
+    tls = [] if spec.tls == "default" else [{"hosts": hosts, "secretName": tls_name(spec.name)}]
     return [
         {
             "apiVersion": "networking.k8s.io/v1",
             "kind": "Ingress",
             "metadata": {"name": main, "annotations": notes, **meta},
-            "spec": {"tls": [{"hosts": hosts, "secretName": tls_name(spec.name)}], "rules": rules},
+            "spec": {**({"tls": tls} if tls else {}), "rules": rules},
         },
         {
             "apiVersion": "networking.k8s.io/v1",

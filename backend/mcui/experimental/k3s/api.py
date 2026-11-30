@@ -208,6 +208,8 @@ class AcmeIn(BaseModel):
     dns_key_name: str = Field(default="", max_length=253)
     dns_key_alg: Literal["hmac-sha256", "hmac-sha512", "hmac-sha1"] = "hmac-sha256"
     dns_key_secret: str = Field(default="", max_length=1024)  # write-only; empty keeps
+    shared: bool = False  # the MicroCloud's zone, a key made here (K4b-3)
+    wildcard: bool = False
 
 
 @router.put("/projects/{project}/cluster/acme")
@@ -220,6 +222,41 @@ async def set_acme(
     except Problem as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return {"status": "set"}
+
+
+class DnsDefault(BaseModel):
+    server: str = Field(default="", max_length=260)  # "": none
+    zone: str = Field(default="", max_length=253)
+    alg: Literal["hmac-sha256", "hmac-sha512", "hmac-sha1"] = "hmac-sha256"
+
+
+@router.get("/dns")
+async def get_dns(_: AdminDep, k3s: K3sDep) -> dict[str, Any]:
+    """The MicroCloud's DNS zone for clusters' DNS-01 (cluster admins; K4b-3)."""
+    return {"dns": k3s.dns_default()}
+
+
+@router.put("/dns")
+async def put_dns(body: DnsDefault, session: AdminDep, k3s: K3sDep) -> dict[str, str]:
+    try:
+        k3s.set_dns_default(body.server, body.zone, body.alg, session.user.username)
+    except Problem as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"status": "set"}
+
+
+@router.get("/projects/{project}/cluster/bind")
+async def bind_lines(
+    project: ProjectName, session: AdminDep, k3s: K3sDep, services: ServicesDep
+) -> PlainTextResponse:
+    """The cluster's key for bind9, with its secret (cluster admins: they run the DNS
+    server; audited)."""
+    try:
+        text = k3s.bind_lines(project)
+    except Problem as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    services.store.audit(session.user.username, "k3s.dns.key", project)
+    return PlainTextResponse(text, headers={"cache-control": "no-store"})
 
 
 @router.get("/projects/{project}/cluster/ca.crt")

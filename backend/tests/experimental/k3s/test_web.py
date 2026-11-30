@@ -2,6 +2,7 @@
 cluster's CA, apps' host names, uploaded certificates; against the small fake API."""
 
 import base64
+import re
 
 import pytest
 
@@ -757,3 +758,236 @@ async def test_lets_encrypt_switched_and_off(cluster, k8s):  # noqa: F811
     await k.lbs.sync("web")
     applied = [c for c in k8s.calls[before:] if c[0] == "PATCH" and "clusterissuers" in c[1]]
     assert applied == [] and k.lbs.states["web"].acme_state == "no"
+
+
+# --- the MicroCloud's zone, per-cluster keys, a wildcard (K4b-3) --------------------------
+
+
+async def test_the_microclouds_zone_and_a_clusters_key(cluster, k8s):  # noqa: F811
+    from mcui.experimental.k3s.service import Acme
+
+    k, _ = cluster
+    with pytest.raises(Exception, match="has no DNS zone for clusters"):
+        await k.set_acme("web", Acme(shared=True), "admin")
+    for server, zone, alg, says in (
+        ("x y", "k3s.example.org", "hmac-sha256", "isn't a DNS server"),
+        ("192.0.2.53", "nope", "hmac-sha256", "isn't a zone"),
+        ("192.0.2.53", "k3s.example.org", "md5", "algorithm"),
+    ):
+        with pytest.raises(Exception, match=says):
+            k.set_dns_default(server, zone, alg, "admin")
+    k.set_dns_default("192.0.2.53", "K3s.Example.org.", "hmac-sha256", "admin")
+    assert k.dns_default()["zone"] == "k3s.example.org"
+    await k.set_acme("web", Acme(shared=True, wildcard=True, http=True), "admin")
+    row = k.row("web", with_secrets=True)
+    assert (row["dns_zone"], row["dns_server"]) == ("dev.k3s.example.org", "192.0.2.53:53")
+    key = row["dns_key_name"]
+    assert re.fullmatch(r"k3s-dev-[0-9a-f]{6}", key)  # a new key, a new name (review)
+    secret = row["dns_key_secret"]
+    assert len(base64.b64decode(secret)) == 32 and row["dns_shared"] and row["acme_wildcard"]
+    await k.set_acme("web", Acme(shared=True), "admin")  # saved again: the same key
+    assert k.row("web", with_secrets=True)["dns_key_secret"] == secret
+    lines = k.bind_lines("web")
+    assert f'secret "{secret}";' in lines
+    assert f"grant {key}. subdomain dev.k3s.example.org. TXT;" in lines
+    assert "remove any earlier k3s-dev-* key" in lines
+    # another algorithm: a new key (bind9 knows the old one by its algorithm too)
+    k.set_dns_default("192.0.2.53", "k3s.example.org", "hmac-sha512", "admin")
+    await k.set_acme("web", Acme(shared=True), "admin")
+    row2 = k.row("web", with_secrets=True)
+    assert row2["dns_key_name"] != key and row2["dns_key_secret"] != secret
+    made = [e for e in k.store.audit_entries() if e["action"] == "k3s.dns.key-made"]
+    assert made[0]["detail"]["was"] == key  # (newest first)
+    # a key of mine: the one made here isn't carried over; nor may it squat the zone
+    with pytest.raises(Exception, match="secret"):
+        await k.set_acme(
+            "web",
+            Acme(dns_server="192.0.2.54", dns_zone="mine.example.org", dns_key_name="k"),
+            "admin",
+        )
+    with pytest.raises(Exception, match="is in the MicroCloud's zone"):
+        await k.set_acme(
+            "web",
+            Acme(
+                dns_server="192.0.2.54",
+                dns_zone="x.k3s.example.org",
+                dns_key_name="k",
+                dns_key_secret=SECRET,
+            ),
+            "admin",
+        )
+    assert 'zone "k3s.example.org"' in lines
+    st = await k.status("web")
+    assert st["dns_shared_zone"] == "dev.k3s.example.org" and secret not in str(st)
+    # another project's cluster of the same name: its subdomain is taken
+    k.db.execute("UPDATE exp_k3s_clusters SET project = 'other' WHERE project = 'web'")
+    k._insert(
+        "web", __import__("tests.experimental.k3s.test_k3s", fromlist=["spec"]).spec(), "admin", 0
+    )
+    with pytest.raises(Exception, match="is project other's cluster's"):
+        await k.set_acme("web", Acme(shared=True), "admin")
+    with pytest.raises(Exception, match="doesn't use the MicroCloud's DNS zone"):
+        k.bind_lines("web")
+    # none set any more
+    k.set_dns_default("", "", "hmac-sha256", "admin")
+    assert k.dns_default() is None
+    lines = k.bind_lines("other")
+    assert "subdomain dev.k3s.example.org" in lines and 'zone "k3s.example.org"' in lines
+
+
+async def test_a_lets_encrypt_wildcard_as_the_default(cluster, k8s):  # noqa: F811
+    from mcui.experimental.k3s.service import Acme
+
+    k, _ = cluster
+    k._set("web", web=1, ca_domain="lab.internal")
+    k8s.objects["/apis/cert-manager.io/v1"] = {}
+    k8s.objects["/api/v1/namespaces/cert-manager/secrets/mcui-ca"] = {"data": {"ca.crt": "Q0E="}}
+    store = "/apis/traefik.io/v1alpha1/namespaces/kube-system/tlsstores/default"
+    await k.lbs.sync("web")
+    assert k8s.objects[store]["spec"]["defaultCertificate"]["secretName"] == "mcui-wildcard"
+    assert web.default_zone(k.row("web")) == "lab.internal"
+    dns = Acme(
+        dns_server="192.0.2.53",
+        dns_zone="apps.example.org",
+        dns_key_name="k",
+        dns_key_secret=SECRET,
+        wildcard=True,
+    )
+    await k.set_acme("web", dns, "admin")
+    await k.lbs.sync("web")
+    state = await k.lbs.sync("web")
+    # not issued yet: the CA's stays the default, and the wait is said (review)
+    assert k8s.objects[store]["spec"]["defaultCertificate"]["secretName"] == "mcui-wildcard"
+    assert state.web_step.startswith("waiting for the wildcard certificate")
+    k8s.objects["/api/v1/namespaces/kube-system/secrets/mcui-le-wildcard"] = {"data": {}}
+    await k.lbs.sync("web")
+    wild = k8s.objects[
+        "/apis/cert-manager.io/v1/namespaces/kube-system/certificates/mcui-le-wildcard"
+    ]
+    assert wild["spec"]["dnsNames"] == ["apps.example.org", "*.apps.example.org"]
+    assert wild["spec"]["issuerRef"]["name"] == "mcui-letsencrypt"
+    assert k8s.objects[store]["spec"]["defaultCertificate"]["secretName"] == "mcui-le-wildcard"
+    assert web.default_zone(k.row("web", with_secrets=True)) == "apps.example.org"
+    # off: the CA's wildcard is the default again
+    await k.set_acme(
+        "web", Acme(**{**dns.__dict__, "wildcard": False, "dns_key_secret": ""}), "admin"
+    )
+    await k.lbs.sync("web")
+    assert (
+        "/apis/cert-manager.io/v1/namespaces/kube-system/certificates/mcui-le-wildcard"
+        not in k8s.objects
+    )
+    assert k8s.objects[store]["spec"]["defaultCertificate"]["secretName"] == "mcui-wildcard"
+    assert "/api/v1/namespaces/kube-system/secrets/mcui-le-wildcard" not in k8s.objects
+    assert web.default_zone({"web": 0}) == ""
+    # neither: nothing left to serve (review)
+    await k.set_acme("web", Acme(), "admin")
+    k._set("web", ca_domain="")
+    await k.lbs.sync("web")
+    assert store not in k8s.objects
+    # apps on the default certificate: its zone can't change under them (review)
+    k._set("web", ca_domain="lab.internal")
+    k8s.objects["/apis/networking.k8s.io/v1/namespaces/shop/ingresses/wiki.web"] = {
+        "metadata": {
+            "name": "wiki.web",
+            "namespace": "shop",
+            "annotations": {"traefik.ingress.kubernetes.io/router.tls": "true"},
+        },
+        "spec": {"rules": []},
+    }
+    with pytest.raises(
+        Exception,
+        match=r"apps use the cluster's default certificate \(\*\.lab\.internal\): shop/wiki\.web",
+    ):
+        await k.set_acme("web", dns, "admin")
+    with pytest.raises(Exception, match="apps use the cluster's default certificate"):
+        await k.set_web("web", True, "", "other.internal", "admin")
+    assert await web.on_default(k.stacks.client("web")) == ["shop/wiki.web"]
+
+
+def test_an_app_on_the_clusters_wildcard():
+    spec = AppSpec("shop", "wiki", "x", ports=[Port(80, host="wiki.lab.internal")], tls="default")
+    main, redirect = apps.ingresses(spec)
+    assert "tls" not in main["spec"]  # Traefik's default certificate
+    assert main["metadata"]["annotations"]["traefik.ingress.kubernetes.io/router.tls"] == "true"
+    assert "cert-manager.io/cluster-issuer" not in main["metadata"]["annotations"]
+    assert redirect["metadata"]["name"] == "wiki.redirect"
+
+
+async def test_routes_for_the_zone_and_wildcards(svc, k8s):  # noqa: F811
+    from mcui.api.deps import CSRF_HEADER
+    from mcui.main import create_app
+    from tests.experimental.k3s.test_k3s import FakeOps, finish, spec
+    from tests.experimental.k3s.test_stacks import KUBECONFIG
+    from tests.test_api import client, login
+
+    app = create_app(services=svc, static_dir=None)
+    ops = FakeOps()
+    k = svc.experimental["k3s"]
+    k.ops = lambda: ops
+    k.poll = 0
+    base = "/api/experimental/k3s/projects/web"
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
+        assert (await c.get("/api/experimental/k3s/dns")).json() == {"dns": None}
+        r = await c.put(
+            "/api/experimental/k3s/dns", json={"server": "192.0.2.53", "zone": "x"}, headers=h
+        )
+        assert r.status_code == 400
+        r = await c.put(
+            "/api/experimental/k3s/dns",
+            json={"server": "192.0.2.53", "zone": "k3s.example.org"},
+            headers=h,
+        )
+        assert r.status_code == 200
+        await k.create("web", spec(1), "admin")
+        await finish(k)
+        k._set("web", kubeconfig=KUBECONFIG)
+        assert (await c.get(f"{base}/cluster/bind")).status_code == 404
+        r = await c.put(f"{base}/cluster/acme", json={"shared": True, "wildcard": True}, headers=h)
+        assert r.status_code == 200, r.text
+        r = await c.get(f"{base}/cluster/bind")
+        assert re.search(
+            r"grant k3s-dev-[0-9a-f]{6}\. subdomain dev\.k3s\.example\.org\. TXT;", r.text
+        )
+        assert r.headers["cache-control"] == "no-store"
+        assert "k3s.dns.key" in [e["action"] for e in svc.store.audit_entries()]
+        # an app on the cluster's wildcard: one level under its zone only
+        await c.put(f"{base}/cluster/web", json={"enabled": True}, headers=h)
+        body = {
+            "stack": "shop",
+            "name": "wiki",
+            "image": "x",
+            "tls": "default",
+            "ports": [{"port": 80, "host": "a.b.dev.k3s.example.org"}],
+        }
+        r = await c.post(f"{base}/apps", json=body, headers=h)
+        assert r.status_code == 400 and "covers *.dev.k3s.example.org (one level)" in r.text
+        r = await c.post(
+            f"{base}/apps",
+            json={**body, "ports": [{"port": 80, "host": "wiki.dev.k3s.example.org"}]},
+            headers=h,
+        )
+        assert r.status_code == 200, r.text
+        # its wildcard can't go while an app is served it (review)
+        r = await c.put(f"{base}/cluster/acme", json={}, headers=h)
+        assert r.status_code == 400 and "apps use the cluster's default certificate" in r.text
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "viewer", "viewerpw")}
+        assert (await c.get("/api/experimental/k3s/dns")).status_code == 403
+        assert (await c.get(f"{base}/cluster/bind")).status_code == 403
+
+
+async def test_a_shared_cluster_kept_when_the_zone_goes(cluster, k8s):  # noqa: F811
+    from mcui.experimental.k3s.service import Acme
+
+    k, _ = cluster
+    k.set_dns_default("192.0.2.53", "k3s.example.org", "hmac-sha256", "admin")
+    await k.set_acme("web", Acme(shared=True), "admin")
+    before = k.row("web", with_secrets=True)
+    k.set_dns_default("", "", "hmac-sha256", "admin")
+    await k.set_acme("web", Acme(shared=True, email="a@example.org"), "admin")  # e.g. its email
+    after = k.row("web", with_secrets=True)
+    assert [after[c] for c in ("dns_zone", "dns_key_name", "dns_key_secret")] == [
+        before[c] for c in ("dns_zone", "dns_key_name", "dns_key_secret")
+    ]

@@ -105,7 +105,7 @@ class Deploy(BaseModel):
     registry_username: str = Field(default="", max_length=256)  # write-only, with the
     registry_password: str = Field(default="", max_length=4096)  # registry's password
     address: str = Field(default="", max_length=15)  # its public ports' (K4a); "": next free
-    tls: Literal["", "cluster", "upload", "letsencrypt"] = ""  # its host names' HTTPS
+    tls: Literal["", "cluster", "upload", "letsencrypt", "default"] = ""  # its host names' HTTPS
     tls_cert: str = Field(default="", max_length=65536)  # write-only, an uploaded certificate
     tls_key: str = Field(default="", max_length=16384)  # and its key; empty keeps the set
 
@@ -213,6 +213,18 @@ async def _address_ok(k3s: K3s, project: str, body: Deploy, new: bool = True) ->
                 status_code=400,
                 detail=f"the cluster's CA signs names under {domain} only",
             )
+        if body.tls == "default":  # K4b-3: the cluster's wildcard covers one level
+            zone = web.default_zone(row)
+            if not zone:
+                raise HTTPException(
+                    status_code=400, detail="the cluster has no wildcard certificate"
+                )
+            for h in hosts:
+                if not (h == zone or (h.endswith("." + zone) and "." not in h[: -len(zone) - 1])):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"{h}: the cluster's wildcard covers *.{zone} (one level)",
+                    )
         if body.tls == "letsencrypt":  # K4b-2: a way to prove each name
             if not web.acme_on(row):
                 raise HTTPException(

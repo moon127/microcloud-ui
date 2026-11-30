@@ -10,6 +10,8 @@ import {
   deleteStack,
   caUrl,
   setAcme,
+  bindUrl,
+  fetchText,
   type AcmeSettings,
   fetchAddresses,
   fetchApps,
@@ -437,7 +439,8 @@ function Web({ c, addrs }: { c: Cluster; addrs: ApiState<AddressList> }) {
       )}
       {!!c.web && c.ca_domain && (
         <p>
-          The cluster&apos;s CA signs names under <strong>{c.ca_domain}</strong>, and Traefik serves *.{c.ca_domain} by default.{" "}
+          The cluster&apos;s CA signs names under <strong>{c.ca_domain}</strong>
+          {c.default_zone === c.ca_domain ? `, and Traefik serves *.${c.ca_domain} by default` : ""}.{" "}
           {!c.web_ready || c.web_error ? (
             <span className="muted">{c.web_step || "setting up"}…</span>
           ) : (
@@ -526,8 +529,23 @@ function LetsEncrypt({ c, manage }: { c: Cluster; manage: boolean }) {
     dns_key_name: c.dns_key_name ?? "",
     dns_key_alg: c.dns_key_alg ?? "hmac-sha256",
     dns_key_secret: "",
+    shared: !!c.dns_shared,
+    wildcard: !!c.acme_wildcard,
   });
   const [f, setF] = useState<AcmeSettings>(blank);
+  const access = useAccess();
+  const [bind, setBind] = useState<string | null>(null);
+  // DNS-01: off, the MicroCloud's zone (a key made here, K4b-3) or one of yours
+  const [own, setOwn] = useState(!!c.dns_server && !c.dns_shared);
+  const mode = f.shared ? "shared" : own ? "own" : "off";
+  const setMode = (m: string) => {
+    setOwn(m === "own");
+    if (m === "shared") set({ shared: true, dns_server: "" });
+    // a key made here isn't yours: its zone, name and secret aren't carried over (review)
+    else if (m === "own")
+      set(c.dns_shared ? { shared: false, dns_server: "", dns_zone: "", dns_key_name: "", dns_key_secret: "" } : { shared: false, dns_server: f.dns_server || c.dns_server || "" });
+    else set({ shared: false, dns_server: "", wildcard: false });
+  };
   const set = (patch: Partial<AcmeSettings>) => setF({ ...f, ...patch });
   const on = !!c.acme_http || !!c.dns_zone; // a way to prove names (review)
   return (
@@ -540,6 +558,7 @@ function LetsEncrypt({ c, manage }: { c: Cluster; manage: boolean }) {
           {c.acme_server === "production" ? "Production" : "Staging (untrusted certificates, for trying it)"}
           {c.acme_email ? `, account ${c.acme_email}` : ""}. {c.acme_http ? "HTTP-01 for names reaching the web address from the internet. " : ""}
           {c.dns_zone ? `DNS-01 for names in ${c.dns_zone}, through ${c.dns_server} (key ${c.dns_key_name}). ` : ""}
+          {c.acme_wildcard ? `Its wildcard *.${c.dns_zone} is served by default. ` : ""}
           {!c.acme_state ? (
             <span className="muted">Its account is ready.</span>
           ) : ["not set up yet", "registering with Let's Encrypt"].includes(c.acme_state) ? (
@@ -557,19 +576,40 @@ function LetsEncrypt({ c, manage }: { c: Cluster; manage: boolean }) {
             type="button"
             onClick={() => {
               setF(blank());
+              setOwn(!!c.dns_server && !c.dns_shared);
+              setBind(null); // shown lines may be about to go stale
               setEditing(true);
             }}
           >
             {on ? "Change Let's Encrypt" : "Set up Let's Encrypt"}
           </button>
+          {access.clusterAdmin && !!c.dns_shared && (
+            <button type="button" onClick={() => void run("Show the key for bind9", () => fetchText(bindUrl(c.project)).then(setBind))}>
+              Its key for bind9
+            </button>
+          )}
         </p>
+      )}
+      {bind !== null && (
+        <div role="region" aria-label="Its key for bind9">
+          <p className="muted">
+            Add the key to bind9&apos;s configuration and the grant to the zone&apos;s <code>update-policy</code>, then{" "}
+            <code>named-checkconf &amp;&amp; rndc reload</code>. It holds the key&apos;s secret: keep it out of chats and tickets.
+          </p>
+          <pre className="log">{bind}</pre>
+          <button type="button" onClick={() => setBind(null)}>
+            Hide it
+          </button>
+        </div>
       )}
       {editing && (
         <form
           aria-label="Let's Encrypt settings"
           onSubmit={(e) => {
             e.preventDefault();
-            void run("Set Let's Encrypt", () => setAcme(c.project, f).then(() => setEditing(false)));
+            // off: no server sent, whatever was typed before (its key then forgotten)
+            const body = mode === "off" ? { ...f, dns_server: "", wildcard: false } : f;
+            void run("Set Let's Encrypt", () => setAcme(c.project, body).then(() => setEditing(false)));
           }}
         >
           <fieldset>
@@ -596,6 +636,27 @@ function LetsEncrypt({ c, manage }: { c: Cluster; manage: boolean }) {
           <fieldset>
             <legend>DNS-01 through RFC2136 (optional)</legend>
             <p className="muted">No port opened: LAN-only names too. Names in the zone use it; others use HTTP-01.</p>
+            <label>
+              <input type="radio" name="dns-mode" checked={mode === "off"} onChange={() => setMode("off")} /> Off
+            </label>
+            {(c.dns_shared_zone || !!c.dns_shared) && (
+              <label>
+                <input type="radio" name="dns-mode" checked={mode === "shared"} onChange={() => setMode("shared")} /> The MicroCloud&apos;s
+                zone: <strong>{c.dns_shared_zone || c.dns_zone}</strong>
+                {!c.dns_shared_zone ? " (no longer offered: kept as it is)" : c.dns_shared && c.dns_zone !== c.dns_shared_zone ? ` (now ${c.dns_shared_zone}: saving makes a new key)` : ""}, with a key made for this cluster (its lines for bind9 after saving)
+              </label>
+            )}
+            <label>
+              <input type="radio" name="dns-mode" checked={mode === "own"} onChange={() => setMode("own")} /> A zone and key of mine
+            </label>
+            <label>
+              <input type="checkbox" checked={f.wildcard} disabled={mode === "off"} onChange={(e) => set({ wildcard: e.target.checked })} /> A
+              wildcard for the zone, served by default: apps with names directly under it need no certificate of their own
+            </label>
+          </fieldset>
+          {mode === "own" && (
+          <fieldset>
+            <legend>A zone and key of mine</legend>
             <label className="field">
               DNS server (its address, :port; empty: DNS-01 off, its key forgotten)
               <input value={f.dns_server} placeholder="e.g. 192.0.2.53:53" onChange={(e) => set({ dns_server: e.target.value })} />
@@ -617,17 +678,18 @@ function LetsEncrypt({ c, manage }: { c: Cluster; manage: boolean }) {
               </select>
             </label>
             <label className="field">
-              Its secret (base64, as in the key file; write-only{c.dns_key_secret_set && f.dns_server ? ", set: empty keeps it" : ""})
+              Its secret (base64, as in the key file; write-only{c.dns_key_secret_set && f.dns_server && !c.dns_shared ? ", set: empty keeps it" : ""})
               <input
                 type="password"
                 autoComplete="off"
                 value={f.dns_key_secret}
                 disabled={!f.dns_server}
-                required={!!f.dns_server && !c.dns_key_secret_set}
+                required={!!f.dns_server && (!c.dns_key_secret_set || !!c.dns_shared)}
                 onChange={(e) => set({ dns_key_secret: e.target.value })}
               />
             </label>
           </fieldset>
+          )}
           <p className="actions">
             <button type="submit" className="primary">
               Save

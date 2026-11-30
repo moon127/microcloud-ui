@@ -166,6 +166,7 @@ def ca_objects(cluster: str, domain: str) -> list[tuple[str, dict[str, Any]]]:
 
 
 LETSENCRYPT = "mcui-letsencrypt"  # the ACME ClusterIssuer (K4b-2)
+LE_WILDCARD = "mcui-le-wildcard"  # *.zone from Let's Encrypt, Traefik's default (K4b-3)
 ACCOUNT = "mcui-letsencrypt-account"  # its account key (cert-manager's namespace)
 TSIG = "mcui-rfc2136"  # the TSIG key's Secret (cert-manager's namespace)
 ACME_SERVERS = {
@@ -264,6 +265,8 @@ def key(row: dict[str, Any]) -> str:
 
 
 ACME_KEYS = (
+    "acme_wildcard",
+    "dns_shared",
     "acme_email",
     "acme_server",
     "acme_http",
@@ -301,6 +304,12 @@ async def sync(k: Kube, row: dict[str, Any]) -> str:
         await k.delete(f"/api/v1/namespaces/{CERT_MANAGER_NS}/secrets/{TSIG}")
     if not acme:
         await k.delete(f"{cm}/clusterissuers/{LETSENCRYPT}")
+    wild = acme and wildcard_on(row)
+    if not wild:  # no Let's Encrypt wildcard: nothing left to serve an unrenewed one (review)
+        await k.delete(f"{cm}/namespaces/{SYSTEM}/certificates/{LE_WILDCARD}")
+        await k.delete(f"/api/v1/namespaces/{SYSTEM}/secrets/{LE_WILDCARD}")
+        if not domain:
+            await k.delete(STORE)
     if not domain and not acme:
         return ""
     await k.apply(
@@ -313,7 +322,10 @@ async def sync(k: Kube, row: dict[str, Any]) -> str:
         if e.status == 404:
             return f"installing cert-manager {CERT_MANAGER}"
         raise
-    if domain and (step := await _apply_all(k, ca_objects(str(row.get("name", "")), domain))):
+    ca = ca_objects(str(row.get("name", "")), domain) if domain else []
+    # the default certificate stays the CA's until Let's Encrypt's wildcard exists (review)
+    wild_ready = wild and await _exists(k, f"/api/v1/namespaces/{SYSTEM}/secrets/{LE_WILDCARD}")
+    if ca and (step := await _apply_all(k, ca[:-1] if wild_ready else ca)):
         return step
     if acme:
         before = await _issuer_server(k)
@@ -321,8 +333,90 @@ async def sync(k: Kube, row: dict[str, Any]) -> str:
             return step
         if before and before != ACME_SERVERS[row.get("acme_server") or "staging"]:
             await _reissue(k)  # staging's certificates replaced by production's (review)
+    if wild:
+        cert, store = le_wildcard(row)
+        if step := await _apply_all(k, [cert] + ([store] if wild_ready else [])):
+            return step
+        if not wild_ready:
+            return "waiting for the wildcard certificate (its DNS-01 key in bind9?)"
     if domain and not await ca_certificate(k):
         return "making the cluster's CA"
+    return ""
+
+
+STORE = f"/apis/traefik.io/v1alpha1/namespaces/{SYSTEM}/tlsstores/default"
+
+
+async def _exists(k: Kube, path: str) -> bool:
+    try:
+        await k.get(path)
+    except KubeError as e:
+        if e.status == 404:
+            return False
+        raise
+    return True
+
+
+async def on_default(k: Kube) -> list[str]:
+    """Apps served Traefik's default certificate (HTTPS "default", K4b-3): their Ingress
+    has TLS on and no certificate of its own."""
+    try:
+        got = await k.get("/apis/networking.k8s.io/v1/ingresses")
+    except KubeError as e:
+        if e.status == 404:
+            return []
+        raise
+    out = []
+    for i in got.get("items") or []:
+        meta, spec = i.get("metadata") or {}, i.get("spec") or {}
+        notes = meta.get("annotations") or {}
+        if notes.get("traefik.ingress.kubernetes.io/router.tls") == "true" and not spec.get("tls"):
+            out.append(f"{meta.get('namespace')}/{meta.get('name')}")
+    return sorted(out)
+
+
+def wildcard_on(row: dict[str, Any]) -> bool:
+    return bool(row.get("acme_wildcard")) and dns_on(row)
+
+
+def le_wildcard(row: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """A wildcard for the cluster's DNS-01 zone from Let's Encrypt, served by Traefik by
+    default: apps' names directly under it need no certificate of their own (K4b-3)."""
+    zone = row["dns_zone"]
+    return [
+        (
+            f"/apis/cert-manager.io/v1/namespaces/{SYSTEM}/certificates/{LE_WILDCARD}",
+            {
+                "apiVersion": "cert-manager.io/v1",
+                "kind": "Certificate",
+                "metadata": {"name": LE_WILDCARD, "namespace": SYSTEM, "labels": LABELS},
+                "spec": {
+                    "secretName": LE_WILDCARD,
+                    "dnsNames": [zone, f"*.{zone}"],
+                    "privateKey": {"algorithm": "ECDSA", "size": 256},
+                    "issuerRef": {"name": LETSENCRYPT, "kind": "ClusterIssuer"},
+                },
+            },
+        ),
+        (
+            f"/apis/traefik.io/v1alpha1/namespaces/{SYSTEM}/tlsstores/default",
+            {
+                "apiVersion": "traefik.io/v1alpha1",
+                "kind": "TLSStore",
+                "metadata": {"name": "default", "namespace": SYSTEM, "labels": LABELS},
+                "spec": {"defaultCertificate": {"secretName": LE_WILDCARD}},
+            },
+        ),
+    ]
+
+
+def default_zone(row: dict[str, Any]) -> str:
+    """The zone Traefik's default certificate covers (*.zone): Let's Encrypt's wildcard,
+    else the cluster CA's; '' without one."""
+    if row.get("web") and acme_on(row) and wildcard_on(row):
+        return str(row["dns_zone"])
+    if row.get("web") and row.get("ca_domain"):
+        return str(row["ca_domain"])
     return ""
 
 

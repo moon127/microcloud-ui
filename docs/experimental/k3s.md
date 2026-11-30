@@ -286,6 +286,50 @@ one of two ways, and renews the certificate on its own:
   namespace); editing, empty keeps it; clearing the DNS server forgets it and removes
   it from the cluster. Changes are audited (`k3s.acme`), never the key.
 
+**The MicroCloud's zone for clusters (K4b-3):** rather than a zone and key per cluster,
+cluster admins can set one zone on the **Kubernetes** page (**DNS for Let's Encrypt**:
+its DNS server, e.g. `192.0.2.53`, its zone, e.g. `k3s.example.com`, and the keys'
+algorithm). A cluster's Let's
+Encrypt form then offers **The MicroCloud's zone**: the cluster gets its own subdomain,
+`<cluster>.k3s.example.com`, and a TSIG key the app makes for it. **Its key for bind9**
+(cluster admins, audited) shows the two pieces to add to bind9: the key, and a grant
+that lets it write TXT records under that subdomain only:
+
+```
+key "k3s-lab." { algorithm hmac-sha256; secret "…"; };
+
+zone "k3s.example.com" {
+    …
+    update-policy {
+        grant mcui-acme. zonesub TXT;                       # any others, one per line
+        grant k3s-lab. subdomain lab.k3s.example.com. TXT;
+    };
+};
+```
+
+then `named-checkconf && rndc reload`. A leaked cluster key can only get certificates
+for its own cluster's names. Two clusters of the same name in different projects can't
+both use it (one of them uses a zone and key of its own). Saving the form again keeps
+the key. A new key (another zone or algorithm for the MicroCloud, a cluster made
+again) has a new name, `k3s-<cluster>-<6 hex>`, and its lines say to remove the
+earlier key and its grant from bind9: an old key mustn't keep its rights. Each key
+made is audited (`k3s.dns.key-made`, with the one it replaces). Changing the
+MicroCloud's zone moves no cluster until its form is saved again; clearing it leaves
+the clusters on it as they are. No cluster can use a zone of its own inside the
+MicroCloud's.
+
+**A cluster's wildcard:** with DNS-01 on, tick **A wildcard for the zone**: Let's
+Encrypt issues `*.lab.k3s.example.com` (and the zone itself), and Traefik serves it by
+default, instead of the cluster CA's. An app then picks **The cluster's wildcard
+certificate** as its HTTPS: a name directly under the zone (`wiki.lab.k3s.example.com`;
+a wildcard covers one level) needs no certificate of its own, so a new app is HTTPS at
+once and uses none of Let's Encrypt's limits. Apps with their own certificates keep
+them. The same choice serves the cluster CA's wildcard when there's no Let's Encrypt
+one. Until Let's Encrypt has issued the wildcard (bind9 needs the cluster's key
+first), the CA's stays the default and the cluster's page says it's waiting. What the
+default covers can't change (the wildcard on or off, the CA's domain) while apps use
+it: give them another HTTPS first.
+
 **A zone for DNS-01 with bind9** (an example: `apps.example.com`, delegated from
 `example.com`, on the bind9 that serves `example.com` publicly):
 
@@ -435,6 +479,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K15 | Let's Encrypt **staging**, HTTP-01: a public name pointing at your public address, port 80 (and 443) forwarded to the web address; an app with that host name and Let's Encrypt | Its certificate issued (staging: untrusted issuer "(STAGING)"); renewals left to cert-manager |
 | K16 | Let's Encrypt **staging**, DNS-01: the bind9 zone and key above; an app with a name in the zone, LAN-only | The TXT record written and removed by cert-manager; the certificate issued with no port open |
 | K17 | Switch to **production** for one name | A trusted certificate |
+| K18 | The MicroCloud's zone for clusters; a cluster on it with a wildcard: its key's lines added to bind9; an app on the cluster's wildcard | `*.<cluster>.<zone>` issued by DNS-01 with the cluster's own key; the app served with it, no certificate of its own |
 | K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 

@@ -8,6 +8,7 @@ import {
   editApp,
   fetchApp,
   fetchAddresses,
+  fetchCluster,
   fetchApps,
   fetchStacks,
   fetchStackSecrets,
@@ -113,6 +114,9 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
   const [address, setAddress] = useState(f?.address ?? "");
   const anyPublic = ports.some((p) => p.public);
   const addrs = useApi(`k3s:addresses:${project}`, () => fetchAddresses(project));
+  // what the cluster's default certificate covers (K4b-3), for the HTTPS choice
+  const clusterInfo = useApi(`k3s:cluster-zone:${project}`, () => fetchCluster(project));
+  const defaultZone = clusterInfo.data?.cluster?.default_zone ?? "";
   const [vol, setVol] = useState<Vol | null>(f?.volume ? { ...f.volume, claim: f.volume.claim ?? "" } : null);
   const [files, setFiles] = useState(f?.files ?? []);
   const [cpu, setCpu] = useState(f?.cpu ?? "");
@@ -402,6 +406,9 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
                 <option value="cluster">The cluster&apos;s CA (names under its domain)</option>
                 <option value="upload">A certificate of mine</option>
                 <option value="letsencrypt">Let&apos;s Encrypt (set up on the cluster&apos;s page)</option>
+                <option value="default" disabled={!defaultZone && tls !== "default"}>
+                  {defaultZone ? `The cluster's wildcard certificate (*.${defaultZone})` : "The cluster's wildcard certificate (none yet)"}
+                </option>
               </select>
             </label>
             <p className="muted">

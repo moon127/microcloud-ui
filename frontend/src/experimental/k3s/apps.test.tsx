@@ -698,7 +698,8 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     fireEvent.click(le.getByRole("button", { name: "Set up Let's Encrypt" }));
     fireEvent.change(le.getByLabelText(/^Email/), { target: { value: "ops@example.org" } });
     fireEvent.click(le.getByLabelText(/Let's Encrypt fetches a file/));
-    expect(le.getByLabelText(/Zone it updates/)).toBeDisabled();
+    expect(le.queryByLabelText(/Zone it updates/)).toBeNull(); // DNS-01 off
+    fireEvent.click(le.getByLabelText("A zone and key of mine"));
     fireEvent.change(le.getByLabelText(/DNS server/), { target: { value: "192.0.2.53:53" } });
     fireEvent.change(le.getByLabelText(/Zone it updates/), { target: { value: "apps.example.org" } });
     fireEvent.change(le.getByLabelText(/TSIG key name/), { target: { value: "mcui-acme" } });
@@ -718,6 +719,8 @@ describe("k3s apps and stacks (D102, K3a)", () => {
         dns_key_name: "mcui-acme",
         dns_key_alg: "hmac-sha256",
         dns_key_secret: "c2VjcmV0",
+        shared: false,
+        wildcard: false,
       }),
     );
     expect(await le.findByText(/DNS-01 for names in apps.example.org, through 192.0.2.53:53/)).toBeInTheDocument();
@@ -726,12 +729,13 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     fireEvent.click(le.getByRole("button", { name: "Change Let's Encrypt" }));
     expect(le.getByLabelText(/Its secret/)).not.toBeRequired();
     expect(le.getByLabelText(/set: empty keeps it/)).toHaveValue("");
-    // clearing the server: its key forgotten, said, and no "keeps it"
-    fireEvent.change(le.getByLabelText(/DNS server/), { target: { value: "" } });
+    // the server's field says what clearing it does; DNS-01 off: its fields go
+    fireEvent.change(le.getByLabelText(/Its algorithm/), { target: { value: "hmac-sha512" } });
     expect(le.getByLabelText(/DNS server/)).toHaveAccessibleName(/its key forgotten/);
+    fireEvent.click(le.getByLabelText("Off"));
+    expect(le.queryByLabelText(/DNS server/)).toBeNull();
     expect(le.queryByLabelText(/set: empty keeps it/)).toBeNull();
     fireEvent.change(le.getByLabelText(/^Server/), { target: { value: "production" } });
-    fireEvent.change(le.getByLabelText(/Its algorithm/), { target: { value: "hmac-sha512" } });
     fireEvent.click(le.getByRole("button", { name: "Cancel" }));
   });
 
@@ -752,5 +756,64 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     expect(le.getByText(/^Production/)).toBeInTheDocument();
     expect(le.getByRole("status")).toHaveTextContent("registering with Let's Encrypt");
     expect(le.queryByRole("alert")).toBeNull();
+  });
+
+  it("uses the MicroCloud's zone, with a wildcard, and shows its bind9 lines to cluster admins (K4b-3)", async () => {
+    const base = { ...CLUSTER, web: 1, ca_domain: "", web_step: "", web_error: "", web_ready: true, dns_shared_zone: "lab.k3s.example.com" };
+    const fc = vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: base });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
+    const set = vi.spyOn(api, "setAcme").mockResolvedValue({ status: "set" });
+    const text = vi.spyOn(api, "fetchText").mockResolvedValue('key "k3s-lab." { ... };');
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    const le = within(await screen.findByRole("group", { name: "Let's Encrypt" }));
+    fireEvent.click(le.getByRole("button", { name: "Set up Let's Encrypt" }));
+    expect(le.getByLabelText(/wildcard for the zone/)).toBeDisabled(); // DNS-01 off
+    fireEvent.click(le.getByLabelText(/The MicroCloud's zone/));
+    expect(le.getByText("lab.k3s.example.com")).toBeInTheDocument();
+    expect(le.queryByLabelText(/DNS server/)).toBeNull(); // not asked for: the MicroCloud's
+    fireEvent.click(le.getByLabelText(/wildcard for the zone/));
+    fc.mockResolvedValue({ cluster: { ...base, acme_server: "staging", dns_shared: 1, acme_wildcard: 1, dns_zone: "lab.k3s.example.com", dns_server: "192.0.2.53:53", dns_key_name: "k3s-lab", acme_state: "" } });
+    fireEvent.click(le.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith("lab", expect.objectContaining({ shared: true, wildcard: true, dns_server: "" })));
+    expect(await le.findByText(/Its wildcard \*\.lab\.k3s\.example\.com is served by default/)).toBeInTheDocument();
+    fireEvent.click(le.getByRole("button", { name: "Its key for bind9" }));
+    await waitFor(() => expect(text).toHaveBeenCalledWith("/api/experimental/k3s/projects/lab/cluster/bind"));
+    expect(await le.findByText(/key "k3s-lab\."/)).toBeInTheDocument();
+    fireEvent.click(le.getByRole("button", { name: "Hide it" }));
+    expect(le.queryByText(/key "k3s-lab\."/)).toBeNull();
+    // to a key of mine: the made one isn't carried over, its secret asked for (review)
+    fireEvent.click(le.getByRole("button", { name: "Change Let's Encrypt" }));
+    fireEvent.click(le.getByLabelText("A zone and key of mine"));
+    expect(le.getByLabelText(/Zone it updates/)).toHaveValue("");
+    fireEvent.change(le.getByLabelText(/DNS server/), { target: { value: "192.0.2.54" } });
+    expect(le.getByLabelText(/Its secret/)).toBeRequired();
+    expect(le.queryByLabelText(/set: empty keeps it/)).toBeNull();
+    fireEvent.click(le.getByRole("button", { name: "Cancel" }));
+    // switching DNS-01 off clears the wildcard
+    fireEvent.click(le.getByRole("button", { name: "Change Let's Encrypt" }));
+    fireEvent.click(le.getByLabelText("Off"));
+    expect(le.getByLabelText(/wildcard for the zone/)).not.toBeChecked();
+    fireEvent.click(le.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith("lab", expect.objectContaining({ shared: false, dns_server: "", wildcard: false })));
+  });
+
+  it("offers the cluster's wildcard by its zone, or not at all (K4b-3)", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
+    const fc = vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, default_zone: "" } });
+    const view = renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    let form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.click(form.getByRole("button", { name: "Add a port" }));
+    fireEvent.change(form.getByLabelText("Port 1 host name"), { target: { value: "wiki.lab.example.org" } });
+    expect(await form.findByRole("option", { name: "The cluster's wildcard certificate (none yet)" })).toBeDisabled();
+    view.unmount();
+    fc.mockResolvedValue({ cluster: { ...CLUSTER, default_zone: "lab.example.org" } });
+    renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.click(form.getByRole("button", { name: "Add a port" }));
+    fireEvent.change(form.getByLabelText("Port 1 host name"), { target: { value: "wiki.lab.example.org" } });
+    expect(await form.findByRole("option", { name: "The cluster's wildcard certificate (*.lab.example.org)" })).toBeEnabled();
   });
 });

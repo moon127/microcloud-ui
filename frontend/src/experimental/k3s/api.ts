@@ -1,4 +1,4 @@
-import { api, send } from "../../api";
+import { api, ApiError, send } from "../../api";
 
 /** k3s clusters (D102): the backend's /api/experimental/k3s routes. */
 export interface LiveNode {
@@ -53,6 +53,13 @@ export interface Cluster {
   dns_key_secret_set?: boolean;
   /** its account: "" ready, else why not */
   acme_state?: string;
+  /** DNS-01 in the MicroCloud's zone with a key made here; a Let's Encrypt wildcard (K4b-3) */
+  dns_shared?: number;
+  acme_wildcard?: number;
+  /** the subdomain it'd have in the MicroCloud's zone ("" without one) */
+  dns_shared_zone?: string;
+  /** what Traefik's default certificate covers (*.zone; "" none) */
+  default_zone?: string;
 }
 
 export interface Options {
@@ -234,8 +241,8 @@ export interface AppForm {
   registry?: string;
   /** its public ports' address, in a services pool; "": the next free one (K4a) */
   address?: string;
-  /** its host names' HTTPS (K4b): "" none, the cluster's CA, an uploaded certificate, Let's Encrypt (K4b-2) */
-  tls?: "" | "cluster" | "upload" | "letsencrypt";
+  /** its host names' HTTPS (K4b): "" none, the cluster's CA, an uploaded certificate, Let's Encrypt (K4b-2), the cluster's wildcard (K4b-3) */
+  tls?: "" | "cluster" | "upload" | "letsencrypt" | "default";
 }
 
 export interface AppDetail extends AppSummary {
@@ -278,7 +285,20 @@ export interface AcmeSettings {
   dns_key_alg: "hmac-sha256" | "hmac-sha512" | "hmac-sha1";
   /** write-only; empty keeps the one set */
   dns_key_secret: string;
+  /** the MicroCloud's zone, a key made here (K4b-3) */
+  shared: boolean;
+  /** a Let's Encrypt wildcard for the zone, Traefik's default */
+  wildcard: boolean;
 }
+export const bindUrl = (project: string) => `${p(project)}/cluster/bind`;
+/** The MicroCloud's DNS zone for clusters' DNS-01 (cluster admins; K4b-3). */
+export interface DnsDefault {
+  server: string;
+  zone: string;
+  alg: "hmac-sha256" | "hmac-sha512" | "hmac-sha1";
+}
+export const fetchDns = () => api<{ dns: DnsDefault | null }>(`${base}/dns`);
+export const setDns = (body: DnsDefault) => send<{ status: string }>("PUT", `${base}/dns`, body);
 export const setAcme = (project: string, body: AcmeSettings) => send<{ status: string }>("PUT", `${p(project)}/cluster/acme`, body);
 
 /** What the deploy form sends: secret_env holds the values, once. */
@@ -340,3 +360,20 @@ export interface ComposeService {
 }
 
 export const readCompose = (project: string, text: string) => send<{ services: ComposeService[] }>("POST", `${p(project)}/compose`, { text });
+
+export async function detailOf(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { detail?: unknown };
+    if (typeof body.detail === "string") return body.detail;
+  } catch {
+    // not JSON
+  }
+  return `HTTP ${res.status}`;
+}
+
+export async function fetchText(url: string): Promise<string> {
+  const res = await fetch(url, { credentials: "same-origin" });
+  if (!res.ok) throw new ApiError(res.status, await detailOf(res));
+  return res.text();
+}
+

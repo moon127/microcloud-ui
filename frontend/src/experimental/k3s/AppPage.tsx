@@ -5,7 +5,7 @@ import { useAccess } from "../../access";
 import { ApiError } from "../../api";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
-import { deleteApp, fetchApp, fetchYaml, logsUrl, putYaml, restartApp, scaleApp, setImage, type AppDetail, type AppForm, type PodRow } from "./api";
+import { deleteApp, fetchApp, fetchYaml, logsUrl, putYaml, restartApp, scaleApp, setImage, type AppDetail, type AppForm, type PodRow, fetchText, detailOf } from "./api";
 
 /** One app in a cluster's stack (D102, K3a): pods, logs, events, and what can be done. */
 export default function AppPage() {
@@ -342,22 +342,6 @@ function Logs({ project, stack, app, pod }: { project: string; stack: string; ap
       <pre className="log">{text || "(empty)"}</pre>
     </div>
   );
-}
-
-async function detailOf(res: Response): Promise<string> {
-  try {
-    const body = (await res.json()) as { detail?: unknown };
-    if (typeof body.detail === "string") return body.detail;
-  } catch {
-    // not JSON
-  }
-  return `HTTP ${res.status}`;
-}
-
-async function fetchText(url: string): Promise<string> {
-  const res = await fetch(url, { credentials: "same-origin" });
-  if (!res.ok) throw new ApiError(res.status, await detailOf(res));
-  return res.text();
 }
 
 /** Does a restart pull the image again (a moving tag)? As the backend decides. */

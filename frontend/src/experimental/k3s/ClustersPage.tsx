@@ -4,7 +4,7 @@ import { useActions } from "../../actions";
 import { fetchProjects } from "../../api";
 import { useAccess } from "../../access";
 import { useApi } from "../../useApi";
-import { addNetworkPool, addPool, deletePool, fetchClusters, fetchNetworks, fetchUplinks, STATE, type OvnNetwork, type Pool } from "./api";
+import { addNetworkPool, addPool, deletePool, fetchClusters, fetchDns, fetchNetworks, fetchUplinks, setDns, STATE, type DnsDefault, type OvnNetwork, type Pool } from "./api";
 
 /** Kubernetes clusters (k3s, experimental, D102): one per project. */
 export default function ClustersPage() {
@@ -77,6 +77,7 @@ export default function ClustersPage() {
         </form>
       )}
       {access.clusterAdmin && <Pools projects={(projects.data ?? []).map((p) => p.name)} />}
+      {access.clusterAdmin && <DnsZone />}
     </>
   );
 }
@@ -263,5 +264,75 @@ function PoolGroup({
         </form>
       )}
     </div>
+  );
+}
+
+/** The MicroCloud's DNS zone for clusters' DNS-01 (cluster admins; K4b-3): each cluster
+ * can use its own subdomain, with a key made for it that may write there only. */
+function DnsZone() {
+  const { run, version } = useActions();
+  const got = useApi(`k3s:dns:${version}`, fetchDns);
+  const [editing, setEditing] = useState(false);
+  const [f, setF] = useState<DnsDefault>({ server: "", zone: "", alg: "hmac-sha256" });
+  const d = got.data?.dns;
+  return (
+    <section aria-label="DNS for Let's Encrypt">
+      <h2>DNS for Let&apos;s Encrypt</h2>
+      <p className="muted">
+        A zone on a DNS server that takes signed updates (RFC2136, e.g. bind9), for clusters&apos; DNS-01: each cluster may use
+        its own subdomain of it (<code>&lt;cluster&gt;.zone</code>), with a key made for that cluster which may only write
+        challenge records there. Its lines for bind9 are on the cluster&apos;s page.
+      </p>
+      {got.error && <p role="alert">{got.error}</p>}
+      {got.data && (
+        <p>{d ? `${d.zone}, through ${d.server} (keys ${d.alg}).` : "None set."}</p>
+      )}
+      {!editing ? (
+        <p className="actions">
+          <button
+            type="button"
+            onClick={() => {
+              setF(d ?? { server: "", zone: "", alg: "hmac-sha256" });
+              setEditing(true);
+            }}
+          >
+            {d ? "Change" : "Set one"}
+          </button>
+        </p>
+      ) : (
+        <form
+          aria-label="The DNS zone for clusters"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run("Set the DNS zone for clusters", () => setDns(f).then(() => setEditing(false)));
+          }}
+        >
+          <label className="field">
+            DNS server (its address, :port; empty: none)
+            <input value={f.server} placeholder="e.g. 192.0.2.53" onChange={(e) => setF({ ...f, server: e.target.value })} />
+          </label>
+          <label className="field">
+            Zone
+            <input value={f.zone} placeholder="e.g. k3s.example.com" disabled={!f.server} onChange={(e) => setF({ ...f, zone: e.target.value })} />
+          </label>
+          <label className="field">
+            Keys&apos; algorithm
+            <select value={f.alg} disabled={!f.server} onChange={(e) => setF({ ...f, alg: e.target.value as DnsDefault["alg"] })}>
+              <option value="hmac-sha256">hmac-sha256</option>
+              <option value="hmac-sha512">hmac-sha512</option>
+              <option value="hmac-sha1">hmac-sha1</option>
+            </select>
+          </label>
+          <p className="actions">
+            <button type="submit" className="primary">
+              Save
+            </button>
+            <button type="button" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </p>
+        </form>
+      )}
+    </section>
   );
 }
