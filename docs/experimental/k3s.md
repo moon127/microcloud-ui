@@ -330,6 +330,44 @@ first), the CA's stays the default and the cluster's page says it's waiting. Wha
 default covers can't change (the wildcard on or off, the CA's domain) while apps use
 it: give them another HTTPS first.
 
+**When a certificate is stuck (K4b-4):** the cluster's page lists its **Certificates**:
+each one's names, where it comes from (Let's Encrypt, the cluster's CA), and, when it
+isn't ready, the most telling reason (a challenge's, else its order's, else its own)
+with a hint for the reasons met in practice:
+
+| It says | Look at |
+|---|---|
+| HTTP-01: connection refused, unauthorized, invalid response, timeouts | the name's public DNS, port 80 forwarded to the web address, and from the LAN hairpin NAT or split DNS |
+| `bad authentication`, BADSIG, BADKEY, "didn't accept the key" | the key: its name, secret and algorithm must match the server's key block exactly |
+| `REFUSED`, NOTAUTH, NOTZONE | the server's `update-policy` for this key, a frozen zone, or a resolver in between that answered for the zone (updates then go to the parent zone): give the cluster the DNS server's own address |
+| DNS-01: timeouts, connection refused | the DNS server's address and port 53 (UDP and TCP) from the cluster |
+| NXDOMAIN, propagation | wait a few minutes: a new zone can be cached as missing for its parent SOA's last number, in seconds |
+| rate limits, rejected names | Let's Encrypt's limits (use staging), or a name it won't issue for |
+
+- **Retry now** starts a stuck certificate again at once: its challenges (their clean-up
+  included, which can't succeed against a zone or key that's gone), orders and requests
+  go, and the Certificate is deleted, then made again by its Ingress (or, for the
+  cluster's wildcard, by the app) with none of cert-manager's back-off (an hour
+  after a failure, then two, four...). Fix what its reason says first. It's offered only
+  for certificates something makes again: not for one applied by hand. A stuck
+  challenge's clean-up is skipped, so its `_acme-challenge` TXT record may be left in
+  the zone: harmless, and safe to delete. Changing the cluster's DNS-01 server, zone or
+  key restarts every stuck Let's Encrypt certificate once the new settings are in
+  place.
+- **Test the key** (Let's Encrypt, with DNS-01 on) sends the DNS server one signed update
+  from the app, adding and removing a TXT `_acme-challenge.mcui-test-….<zone>`, and says
+  whether the key is accepted, the zone the server answered for, and if not, why. It
+  catches a typo in the key's name, a wrong secret or a missing grant in seconds. It
+  doesn't see what's between the cluster and the server, and a key granted only
+  `name _acme-challenge.<zone>.` (the zone's own name) fails it though the wildcard
+  would work. If removing the test record fails, it says so and names it. Each test is
+  audited (`k3s.dns.test`).
+- An app on the cluster's wildcard shows the wildcard's state on its page; the
+  cluster's page says while it's waiting for it.
+- **Give the cluster the DNS server's own (LAN) address,** not a public one: on the way
+  through a router a resolver may answer DNS in its place (UniFi and others can
+  intercept LAN DNS), from a cache that may still think a new zone doesn't exist.
+
 **A zone for DNS-01 with bind9** (an example: `apps.example.com`, delegated from
 `example.com`, on the bind9 that serves `example.com` publicly):
 

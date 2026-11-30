@@ -183,7 +183,18 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
               </li>
             ))}
           </ul>
-          {d.certificate !== undefined && d.certificate !== "" && <p className="muted">Its certificate: {d.certificate}.</p>}
+          {d.certificate !== undefined && d.certificate !== "" && (
+            <p className="muted">
+              Its certificate: {d.certificate.replace(/\.$/, "")}.{d.certificate_hint ? ` Look at: ${d.certificate_hint}.` : ""}
+              {access.can(project, "manage") && (
+                <>
+                  {" "}
+                  <Link to={`/kubernetes/${encodeURIComponent(project)}`}>Retry it on the cluster&apos;s page</Link> once that&apos;s
+                  fixed.
+                </>
+              )}
+            </p>
+          )}
         </section>
       )}
       {d.public?.service && (

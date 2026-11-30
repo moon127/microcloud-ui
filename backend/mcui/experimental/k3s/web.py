@@ -375,6 +375,13 @@ async def on_default(k: Kube) -> list[str]:
     return sorted(out)
 
 
+def dns_signature(row: dict[str, Any]) -> str:
+    """The DNS-01 settings, hashed (the secret too): a change restarts stuck certificates."""
+    keys = ("dns_server", "dns_zone", "dns_key_name", "dns_key_alg", "dns_key_secret")
+    raw = json.dumps([row.get(k) for k in keys])
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
 def wildcard_on(row: dict[str, Any]) -> bool:
     return bool(row.get("acme_wildcard")) and dns_on(row)
 

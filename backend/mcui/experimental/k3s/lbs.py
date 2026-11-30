@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from mcui.experimental.k3s import web
+from mcui.experimental.k3s import certs, web
 from mcui.experimental.k3s.apps import ADDRESS_ANNOTATION
 from mcui.experimental.k3s.kube import KubeError
 from mcui.lxd.client import LXDError
@@ -76,6 +76,7 @@ class State:
     web_at: float = 0.0  # when they were last applied: again every WEB_AGAIN (review)
     web_error: str = ""
     acme_state: str = ""  # Let's Encrypt's account: '' ready, else why not (K4b-2)
+    dns_sig: str = ""  # the DNS-01 settings last applied (K4b-4)
 
 
 def wanted(items: list[dict[str, Any]], web_address: str | None = None) -> list[Want]:
@@ -345,6 +346,12 @@ class Controller:
             state.web_error = ""
             if acme and not state.web_step:
                 state.acme_state = await web.acme_state(k)
+                sig = web.dns_signature(row)
+                if state.dns_sig and sig != state.dns_sig:
+                    # the new issuer is in place: what was stuck on the old zone or key
+                    # starts afresh now, not after cert-manager's back-off (review)
+                    await certs.retry_issuer(k, web.LETSENCRYPT)
+                state.dns_sig = sig
         except Exception as e:  # noqa: BLE001 - said on the page; tried again next pass
             state.web_step, state.web_error = "", f"{type(e).__name__}: {e}"
             return

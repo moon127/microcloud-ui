@@ -18,7 +18,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import replace
 from typing import Any
 
-from mcui.experimental.k3s import apps, kube
+from mcui.experimental.k3s import apps, certs, kube
 from mcui.experimental.k3s.apps import AppSpec
 from mcui.experimental.k3s.kube import Kube, KubeError
 
@@ -802,59 +802,8 @@ async def _adopt_softly(k: Kube, path: str, app: str) -> None:
 
 
 async def _certificate_state(k: Kube, stack: str, app: str) -> str:
-    """'' when cert-manager's certificate for the app is ready, else the most telling
-    reason: the newest challenge's (a DNS update that failed, port 80 not reached), its
-    order's (a name Let's Encrypt refuses), or the certificate's own (K4b-2). Its own
-    requests only, followed by ownership, not name (review); never fails the page."""
-    try:
-        cert = await k.get(_certificate_path(stack, app))
-    except KubeError as e:
-        return "being requested" if e.status == 404 else f"not read: {e}"
-    ready = next(
-        (c for c in (cert.get("status") or {}).get("conditions") or [] if c.get("type") == "Ready"),
-        None,
-    )
-    if ready and ready.get("status") == "True":
-        return ""
-    ns = kube.name(stack)
-    try:
-        reqs = await k.get(f"/apis/cert-manager.io/v1/namespaces/{ns}/certificaterequests")
-        orders = await k.get(f"/apis/acme.cert-manager.io/v1/namespaces/{ns}/orders")
-        challenges = await k.get(f"/apis/acme.cert-manager.io/v1/namespaces/{ns}/challenges")
-    except KubeError:
-        reqs = orders = challenges = {}  # no ACME here (the cluster's CA only)
-    mine = {
-        r["metadata"]["name"]
-        for r in reqs.get("items") or []
-        if ((r.get("metadata") or {}).get("annotations") or {}).get(
-            "cert-manager.io/certificate-name"
-        )
-        == apps.tls_name(app)
-    }
-
-    def owned(items: list[dict[str, Any]], by: set[str]) -> list[dict[str, Any]]:
-        out = [
-            x
-            for x in items
-            if any(
-                o.get("name") in by for o in (x.get("metadata") or {}).get("ownerReferences") or []
-            )
-        ]
-        return sorted(out, key=lambda x: str((x.get("metadata") or {}).get("creationTimestamp")))
-
-    my_orders = owned(orders.get("items") or [], mine)
-    my_challenges = owned(challenges.get("items") or [], {o["metadata"]["name"] for o in my_orders})
-    for x in reversed(my_challenges):
-        st, sp = x.get("status") or {}, x.get("spec") or {}
-        if st.get("reason"):
-            head = f"{sp.get('type', '')} challenge for {sp.get('dnsName', '')}: "
-            return f"{head}{st.get('state') or 'pending'}, {st['reason']}"
-    if my_orders and (st := my_orders[-1].get("status") or {}).get("reason"):
-        return f"Let's Encrypt: {st.get('state') or 'pending'}, {st['reason']}"
-    reason = str((ready or {}).get("reason") or "")
-    if reason in ("DoesNotExist", "Issuing", "InProgress", ""):
-        return "being issued"
-    return str((ready or {}).get("message") or reason)
+    """'' when cert-manager's certificate for the app is ready, else why not (certs)."""
+    return await certs.state(k, stack, apps.tls_name(app))
 
 
 def _certificate_path(stack: str, app: str) -> str:

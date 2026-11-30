@@ -257,6 +257,8 @@ export interface AppDetail extends AppSummary {
   web?: { host: string; port: number; https: boolean }[];
   /** its certificate from cert-manager: "" ready, else why not (K4b-2) */
   certificate?: string;
+  /** what to look at for that reason (K4b-4) */
+  certificate_hint?: string;
 }
 
 /** A cluster's Services on MicroCloud addresses, as the controller last found them (K4a). */
@@ -291,6 +293,32 @@ export interface AcmeSettings {
   wildcard: boolean;
 }
 export const bindUrl = (project: string) => `${p(project)}/cluster/bind`;
+
+/** A certificate cert-manager looks after, and what it's waiting on (K4b-4). */
+export interface CertRow {
+  namespace: string;
+  name: string;
+  names: string[];
+  issuer: string;
+  ready: boolean;
+  expires: string;
+  since: string;
+  reason: string;
+  hint: string;
+  /** made again after a retry (by its Ingress, or the app): a retry is offered */
+  retry: boolean;
+}
+export const fetchCertificates = (project: string) => api<CertRow[]>(`${p(project)}/certificates`);
+export const retryCertificate = (project: string, ns: string, name: string) =>
+  send<{ status: string; removed: string[] }>("POST", `${p(project)}/certificates/${encodeURIComponent(ns)}/${encodeURIComponent(name)}/retry`);
+export interface KeyTest {
+  ok: boolean;
+  zone: string;
+  step: string;
+  says: string;
+  hint: string;
+}
+export const testDnsKey = (project: string) => send<KeyTest>("POST", `${p(project)}/cluster/acme/test`);
 /** The MicroCloud's DNS zone for clusters' DNS-01 (cluster admins; K4b-3). */
 export interface DnsDefault {
   server: string;

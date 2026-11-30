@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from mcui.api.deps import AdminDep, ProjectManageDep, ProjectReadDep, ServicesDep
 from mcui.api.instances import ProjectName
-from mcui.experimental.k3s import apps, compose, web
+from mcui.experimental.k3s import apps, certs, compose, web
 from mcui.experimental.k3s.kube import KubeError
 from mcui.experimental.k3s.service import K3s
 from mcui.experimental.k3s.service import Problem as ClusterProblem
@@ -323,13 +323,58 @@ async def get_app(
     project: ProjectName, stack: Stack, app: App, _: ProjectReadDep, k3s: K3sDep
 ) -> dict[str, Any]:
     got = await _do(k3s.stacks.app(project, stack, app))
+    if (got.get("form") or {}).get("tls") == "default" and got.get("web"):
+        # on the cluster's wildcard: its state is the app's (K4b-4)
+        got["certificate"] = await certs.state(
+            k3s.stacks.client(project), web.SYSTEM, _default_cert(k3s, project)
+        )
     acme = k3s.lbs.state(project).acme_state
     if got.get("certificate") and (got.get("form") or {}).get("tls") == "letsencrypt" and acme:
         got["certificate"] = f"the cluster's Let's Encrypt account: {acme}"  # the cause
+    if got.get("certificate"):  # after the account's: the hint for what's shown (review)
+        got["certificate_hint"] = certs.hint(got["certificate"])
     if got.get("public"):  # why it has no address yet, if the controller said (K4a)
         seen = k3s.lbs.state(project).services.get(f"{stack}/{got['public']['service']}")
         got["public"]["error"] = (seen or {}).get("error", "")
     return got
+
+
+def _default_cert(k3s: K3s, project: str) -> str:
+    """The certificate Traefik serves by default: Let's Encrypt's wildcard, else the
+    cluster CA's."""
+    row = k3s.row(project, with_secrets=True) or {}
+    return web.LE_WILDCARD if web.acme_on(row) and web.wildcard_on(row) else web.WILDCARD
+
+
+@router.get("/certificates")
+async def certificates(
+    project: ProjectName, _: ProjectReadDep, k3s: K3sDep
+) -> list[dict[str, Any]]:
+    """The cluster's certificates and what each is waiting on (K4b-4)."""
+    return await _do(k3s.certificates(project))
+
+
+@router.post("/certificates/{namespace}/{name}/retry")
+async def retry_certificate(
+    project: ProjectName,
+    namespace: Stack,
+    name: Annotated[str, Path(pattern=r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")],
+    session: ProjectManageDep,
+    k3s: K3sDep,
+) -> dict[str, Any]:
+    """Start a certificate again now, skipping cert-manager's back-off."""
+    gone = await _do(k3s.retry_certificate(project, namespace, name, session.user.username))
+    return {"status": "retrying", "removed": gone}
+
+
+@router.post("/cluster/acme/test")
+async def test_dns_key(project: ProjectName, _: ProjectManageDep, k3s: K3sDep) -> dict[str, Any]:
+    """The cluster's DNS-01 key tried against its DNS server: a test TXT record added and
+    removed (K4b-4)."""
+    try:
+        return await k3s.test_dns_key(project)
+    except ClusterProblem as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.get("/addresses")

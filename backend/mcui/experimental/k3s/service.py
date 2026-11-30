@@ -27,7 +27,7 @@ import httpx
 
 from mcui import experimental
 from mcui.alerts.store import Alert
-from mcui.experimental.k3s import addresses, lbs, nodes, web
+from mcui.experimental.k3s import addresses, certs, dnscheck, lbs, nodes, web
 from mcui.experimental.k3s.nodes import Size
 from mcui.experimental.k3s.ops import Ops
 from mcui.experimental.k3s.stacks import Stacks
@@ -862,6 +862,7 @@ class K3s:
             "wildcard": acme.wildcard and bool(server),
         }
         self.store.audit(user, "k3s.acme", project, detail=detail)  # never the secret
+        # stuck certificates start afresh once the pass has applied the new issuer (lbs)
         self.lbs.kick()
 
     # --- the MicroCloud's DNS zone for clusters (K4b-3) ---------------------------------
@@ -929,6 +930,43 @@ class K3s:
             f"grant {key}. subdomain {row['dns_zone']}. TXT;\n\n"
             f"# and remove any earlier k3s-{row['name']}-* key and its grant: a key made\n"
             "# before (another zone, a re-made cluster) must not keep its rights.\n"
+        )
+
+    def _web_again(self, project: str) -> None:
+        """The web objects applied again on the next pass (the cluster's wildcard made
+        again after a retry deleted it)."""
+        self.lbs.state(project).web_at = 0.0
+        if project in self.lbs.states:
+            self.lbs.states[project].web_at = 0.0
+
+    async def certificates(self, project: str) -> list[dict[str, Any]]:
+        """The cluster's certificates, each with what it's waiting on (K4b-4)."""
+        return await certs.listed(self.stacks.client(project))
+
+    async def retry_certificate(self, project: str, ns: str, name: str, user: str) -> list[str]:
+        """Start one again now, skipping cert-manager's back-off (K4b-4)."""
+        gone = await certs.retry(self.stacks.client(project), ns, name)
+        self._web_again(project)
+        self.lbs.kick()
+        detail = {"namespace": ns, "certificate": name, "removed": gone}
+        self.store.audit(user, "k3s.certificate.retry", project, detail=detail)
+        return gone
+
+    async def test_dns_key(self, project: str) -> dict[str, Any]:
+        """The cluster's DNS-01 key tried against its DNS server (K4b-4)."""
+        row = self.row(project, with_secrets=True)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        if not web.dns_on(row):
+            raise Problem("the cluster has no DNS-01 set up")
+        detail = {"server": row["dns_server"], "zone": row["dns_zone"], "key": row["dns_key_name"]}
+        self.store.audit(None, "k3s.dns.test", project, detail=detail)
+        return await dnscheck.test_key(
+            row["dns_server"],
+            row["dns_zone"],
+            row["dns_key_name"],
+            row["dns_key_alg"],
+            row["dns_key_secret"],
         )
 
     async def ca_certificate(self, project: str) -> str:

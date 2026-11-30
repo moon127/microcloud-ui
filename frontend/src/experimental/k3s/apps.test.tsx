@@ -740,9 +740,10 @@ describe("k3s apps and stacks (D102, K3a)", () => {
   });
 
   it("shows an app's certificate when it isn't ready", async () => {
-    vi.spyOn(api, "fetchApp").mockResolvedValue({ ...DETAIL, web: [{ host: "db.example.org", port: 5432, https: true }], certificate: "HTTP-01 challenge for db.example.org: pending, connection refused" });
+    vi.spyOn(api, "fetchApp").mockResolvedValue({ ...DETAIL, web: [{ host: "db.example.org", port: 5432, https: true }], certificate: "HTTP-01 challenge for db.example.org: pending, connection refused", certificate_hint: "port 80 hint" });
     renderAt(<AppPage />, { url: "/kubernetes/lab/apps/shop/db", path: "/kubernetes/:project/apps/:stack/:app" });
-    expect(await screen.findByText("Its certificate: HTTP-01 challenge for db.example.org: pending, connection refused.")).toBeInTheDocument();
+    expect(await screen.findByText(/Its certificate: HTTP-01 challenge for db.example.org: pending, connection refused\. Look at: port 80 hint\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Retry it on the cluster's page" })).toHaveAttribute("href", "/kubernetes/lab");
   });
 
   it("shows Let's Encrypt's progress as status, not an alert", async () => {
@@ -815,5 +816,44 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     fireEvent.click(form.getByRole("button", { name: "Add a port" }));
     fireEvent.change(form.getByLabelText("Port 1 host name"), { target: { value: "wiki.lab.example.org" } });
     expect(await form.findByRole("option", { name: "The cluster's wildcard certificate (*.lab.example.org)" })).toBeEnabled();
+  });
+
+  it("lists the cluster's certificates, retries a stuck one, and tests the DNS-01 key (K4b-4)", async () => {
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({
+      cluster: { ...CLUSTER, web: 1, ca_domain: "", web_step: "waiting for the wildcard certificate (its DNS-01 key in bind9?)", web_error: "", web_ready: false, dns_zone: "dev.example.org", dns_server: "192.0.2.53:53", dns_key_name: "acme", acme_state: "" },
+    });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
+    vi.spyOn(api, "fetchCertificates").mockResolvedValue([
+      { namespace: "kube-system", name: "mcui-le-wildcard", names: ["dev.example.org", "*.dev.example.org"], issuer: "mcui-letsencrypt", ready: false, expires: "", since: "", reason: "DNS-01 challenge for dev.example.org: pending, DNS update failed: dns: bad authentication", hint: "the DNS server doesn't accept the key", retry: true },
+      { namespace: "monitoring", name: "byhand", names: ["grafana.example.org"], issuer: "byhand-issuer", ready: false, expires: "", since: "", reason: "being issued", hint: "", retry: false },
+      { namespace: "shop", name: "web-tls", names: ["shop.example.org"], issuer: "mcui-ca", ready: true, expires: "2027-02-28T10:00:00Z", since: "", reason: "", hint: "", retry: true },
+    ]);
+    const retry = vi.spyOn(api, "retryCertificate").mockResolvedValue({ status: "retrying", removed: [] });
+    const tst = vi.spyOn(api, "testDnsKey").mockResolvedValue({ ok: false, zone: "example.org", step: "adding a test TXT record", says: "REFUSED", hint: "update-policy" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    // the wildcard's wait is said even without a CA domain
+    expect(await screen.findByText(/waiting for the wildcard certificate/)).toBeInTheDocument();
+    const t = within(await screen.findByRole("table", { name: "Certificates" }));
+    expect(t.getByText(/dev\.example\.org, \*\.dev\.example\.org/)).toBeInTheDocument();
+    expect(t.getByText("(the cluster's)")).toBeInTheDocument();
+    expect(t.getByText(/bad authentication/)).toBeInTheDocument();
+    expect(t.getByText(/Look at: the DNS server doesn't accept the key/)).toBeInTheDocument();
+    expect(t.getByText(/Ready, valid until 2027-02-28/)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Certificates" })).getByRole("status")).toHaveTextContent("2 certificates aren't ready.");
+    // only one offered: the ready one has none, nor the one made by hand
+    expect(t.getAllByRole("button", { name: /^Retry / })).toHaveLength(1);
+    fireEvent.click(t.getByRole("button", { name: "Retry dev.example.org now" }));
+    await waitFor(() => expect(retry).toHaveBeenCalledWith("lab", "kube-system", "mcui-le-wildcard"));
+    const le = within(screen.getByRole("group", { name: "Let's Encrypt" }));
+    fireEvent.click(le.getByRole("button", { name: "Test the key" }));
+    await waitFor(() => expect(tst).toHaveBeenCalledWith("lab"));
+    const res = within(await le.findByRole("alert", { name: "The key's test" }));
+    expect(res.getByText(/adding a test TXT record/)).toBeInTheDocument();
+    expect(res.getByText(/server answered for zone example\.org/)).toBeInTheDocument();
+    tst.mockResolvedValue({ ok: true, zone: "dev.example.org", step: "done", says: "the key may write TXT records in dev.example.org", hint: "" });
+    fireEvent.click(res.getByRole("button", { name: "Dismiss" }));
+    fireEvent.click(le.getByRole("button", { name: "Test the key" }));
+    expect(await le.findByRole("status", { name: "The key's test" })).toHaveTextContent("The key works");
   });
 });

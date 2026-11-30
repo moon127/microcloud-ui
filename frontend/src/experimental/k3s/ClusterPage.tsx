@@ -11,7 +11,11 @@ import {
   caUrl,
   setAcme,
   bindUrl,
+  fetchCertificates,
   fetchText,
+  retryCertificate,
+  testDnsKey,
+  type KeyTest,
   type AcmeSettings,
   fetchAddresses,
   fetchApps,
@@ -453,6 +457,11 @@ function Web({ c, addrs }: { c: Cluster; addrs: ApiState<AddressList> }) {
           )}
         </p>
       )}
+      {!!c.web && !c.ca_domain && c.web_step && (
+        <p className="muted" role="status">
+          {c.web_step}…
+        </p>
+      )}
       {c.web_error && <p role="alert">The web address&apos;s setup: {c.web_error}</p>}
       {manage && !editing && (
         <p className="actions">
@@ -535,6 +544,7 @@ function LetsEncrypt({ c, manage }: { c: Cluster; manage: boolean }) {
   const [f, setF] = useState<AcmeSettings>(blank);
   const access = useAccess();
   const [bind, setBind] = useState<string | null>(null);
+  const [test, setTest] = useState<KeyTest | null>(null);
   // DNS-01: off, the MicroCloud's zone (a key made here, K4b-3) or one of yours
   const [own, setOwn] = useState(!!c.dns_server && !c.dns_shared);
   const mode = f.shared ? "shared" : own ? "own" : "off";
@@ -578,17 +588,38 @@ function LetsEncrypt({ c, manage }: { c: Cluster; manage: boolean }) {
               setF(blank());
               setOwn(!!c.dns_server && !c.dns_shared);
               setBind(null); // shown lines may be about to go stale
+              setTest(null); // and a test of the key being changed
               setEditing(true);
             }}
           >
             {on ? "Change Let's Encrypt" : "Set up Let's Encrypt"}
           </button>
+          {!!c.dns_zone && (
+            <button type="button" onClick={() => void run("Test the key", () => testDnsKey(c.project).then(setTest))}>
+              Test the key
+            </button>
+          )}
           {access.clusterAdmin && !!c.dns_shared && (
             <button type="button" onClick={() => void run("Show the key for bind9", () => fetchText(bindUrl(c.project)).then(setBind))}>
               Its key for bind9
             </button>
           )}
         </p>
+      )}
+      {test && (
+        <div role={test.ok ? "status" : "alert"} aria-label="The key's test">
+          {test.ok ? (
+            <p>The key works: {test.says} (a test record added and removed).</p>
+          ) : (
+            <p>
+              The key didn&apos;t work, {test.step}: <strong>{test.says}</strong>
+              {test.zone ? ` (the server answered for zone ${test.zone})` : ""}.{test.hint ? ` ${test.hint}.` : ""}
+            </p>
+          )}
+          <button type="button" onClick={() => setTest(null)}>
+            Dismiss
+          </button>
+        </div>
       )}
       {bind !== null && (
         <div role="region" aria-label="Its key for bind9">
@@ -704,6 +735,83 @@ function LetsEncrypt({ c, manage }: { c: Cluster; manage: boolean }) {
   );
 }
 
+/** The cluster's certificates and what each is waiting on, with a retry that skips
+ * cert-manager's back-off (K4b-4). */
+function Certificates({ c }: { c: Cluster }) {
+  const access = useAccess();
+  const { run, version } = useActions();
+  const manage = access.can(c.project, "manage");
+  const got = useApi(`k3s:certs:${c.project}:${version}`, () => fetchCertificates(c.project), 30_000);
+  if (got.error) return <p className="muted">Certificates: {got.error}</p>;
+  if (!got.data?.length) return null;
+  const stuck = got.data.filter((x) => !x.ready).length;
+  return (
+    <section aria-label="Certificates">
+      <h2>Certificates</h2>
+      {stuck > 0 && <p role="status">{stuck === 1 ? "1 certificate isn't ready." : `${stuck} certificates aren't ready.`}</p>}
+      <div className="scroll">
+        <table aria-label="Certificates">
+          <thead>
+            <tr>
+              <th>For</th>
+              <th>From</th>
+              <th>State</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {got.data.map((x) => (
+              <tr key={`${x.namespace}/${x.name}`}>
+                <td>
+                  {x.names.join(", ")}
+                  <span className="muted"> ({x.namespace === "kube-system" ? "the cluster's" : x.namespace})</span>
+                </td>
+                <td>{ISSUER[x.issuer] ?? x.issuer}</td>
+                <td className="wrap">
+                  {x.ready ? (
+                    <>Ready{x.expires ? `, valid until ${x.expires.slice(0, 10)}` : ""}</>
+                  ) : (
+                    <>
+                      <strong>{x.reason || "not ready"}</strong>
+                      {x.hint && (
+                        <>
+                          <br />
+                          <span className="muted">Look at: {x.hint}.</span>
+                        </>
+                      )}
+                    </>
+                  )}
+                </td>
+                <td>
+                  {manage && !x.ready && x.retry && (
+                    <button
+                      type="button"
+                      aria-label={`Retry ${x.names[0] ?? x.name} now`}
+                      onClick={() => void run(`Retry ${x.names[0] ?? x.name}`, () => retryCertificate(c.project, x.namespace, x.name).then(() => undefined))}
+                    >
+                      Retry now
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted">
+        Retry now starts one again at once: cert-manager otherwise waits an hour after a failure (then two, four…). Fix what its
+        reason says first.
+      </p>
+    </section>
+  );
+}
+
+const ISSUER: Record<string, string> = {
+  "mcui-letsencrypt": "Let's Encrypt",
+  "mcui-ca": "the cluster's CA",
+  "mcui-selfsigned": "self-signed (the CA itself)",
+};
+
 /** Addresses and the web address, from one fetch (review). */
 function Exposed({ c }: { c: Cluster }) {
   const { version } = useActions();
@@ -712,6 +820,7 @@ function Exposed({ c }: { c: Cluster }) {
     <>
       <Addresses got={got} />
       <Web c={c} addrs={got} />
+      {!!c.web && <Certificates c={c} />}
     </>
   );
 }
