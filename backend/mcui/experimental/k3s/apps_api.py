@@ -70,7 +70,7 @@ class EnvIn(BaseModel):
 class VolumeIn(BaseModel):
     size_gib: int = Field(ge=1, le=4096)
     mount_path: str = Field(max_length=1024)
-    storage_class: Literal["ceph", "cephfs"] = "ceph"
+    storage_class: Literal["ceph", "cephfs", "local"] = "ceph"
     claim: str = Field(default="", max_length=253)  # an existing claim in the stack
 
 
@@ -105,6 +105,7 @@ class Deploy(BaseModel):
     registry_username: str = Field(default="", max_length=256)  # write-only, with the
     registry_password: str = Field(default="", max_length=4096)  # registry's password
     address: str = Field(default="", max_length=15)  # its public ports' (K4a); "": next free
+    kind: Literal["deployment", "statefulset"] = "deployment"  # K5a
     tls: Literal["", "cluster", "upload", "letsencrypt", "default"] = ""  # its host names' HTTPS
     tls_cert: str = Field(default="", max_length=65536)  # write-only, an uploaded certificate
     tls_key: str = Field(default="", max_length=16384)  # and its key; empty keeps the set
@@ -156,6 +157,7 @@ class Deploy(BaseModel):
             pull=self.pull,
             registry=self.registry.strip().lower(),
             address=self.address.strip(),
+            kind=self.kind,
             tls=self.tls,
         )
 
@@ -198,6 +200,12 @@ async def _address_ok(k3s: K3s, project: str, body: Deploy, new: bool = True) ->
     later (review)."""
     address = body.address.strip()
     row = k3s.row(project)
+    local = body.volume and body.volume.storage_class == "local"
+    if local and row is not None and not row["local_pool"]:  # K5a: only with a local pool
+        raise HTTPException(
+            status_code=400,
+            detail="the cluster has no local storage: name a local LXD pool on its page",
+        )
     hosts = [p.host.strip().lower() for p in body.ports if p.host]
     if hosts and row is not None:  # K4b: through the cluster's web address
         if new and not row["web"]:  # an edit with its web off waits for it (review)

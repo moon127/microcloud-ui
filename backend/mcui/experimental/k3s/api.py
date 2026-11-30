@@ -23,6 +23,7 @@ from mcui.api.deps import (
 )
 from mcui.api.instances import NAME, ProjectName
 from mcui.experimental.k3s import apps_api, nodes
+from mcui.experimental.k3s.kube import KubeError
 from mcui.experimental.k3s.nodes import DEFAULT_VERSION, PRESETS, Size
 from mcui.experimental.k3s.service import Acme, K3s, Problem, Spec
 from mcui.lxd.client import LXDError
@@ -257,6 +258,42 @@ async def bind_lines(
         raise HTTPException(status_code=404, detail=str(e)) from e
     services.store.audit(session.user.username, "k3s.dns.key", project)
     return PlainTextResponse(text, headers={"cache-control": "no-store"})
+
+
+class StorageIn(BaseModel):
+    local_pool: str = Field(default="", max_length=63)  # "": no local class
+
+
+@router.get("/projects/{project}/cluster/storage")
+async def get_storage(project: ProjectName, session: AdminDep, k3s: K3sDep) -> dict[str, Any]:
+    """The local LXD pools to choose from for the local class (cluster admins; K5a)."""
+    row = k3s.row(project)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"project {project} has no cluster")
+    try:
+        choices = await k3s.local_pools()
+    except Problem as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except LXDError as e:
+        raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+    return {"local_pool": row["local_pool"], "choices": choices}
+
+
+@router.put("/projects/{project}/cluster/storage")
+async def set_storage(
+    project: ProjectName, body: StorageIn, session: AdminDep, k3s: K3sDep
+) -> dict[str, str]:
+    """The cluster's local StorageClass on a local LXD pool (cluster admins: a pool's a
+    MicroCloud-wide thing; K5a)."""
+    try:
+        await k3s.set_local_pool(project, body.local_pool, session.user.username)
+    except Problem as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except LXDError as e:
+        raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+    except KubeError as e:
+        raise HTTPException(status_code=502, detail=f"the cluster: {e}") from e
+    return {"status": "set"}
 
 
 @router.get("/projects/{project}/cluster/ca.crt")

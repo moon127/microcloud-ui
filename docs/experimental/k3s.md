@@ -175,8 +175,42 @@ routers the next address there without checking load balancers.
   (see the app's events). The form shows only what it set itself: saving the form,
   Update image and Scale drop what only the YAML set.
 - Edits, image changes and YAML are audited (`k3s.app.edit`, `.image`, `.yaml`).
-- StatefulSets (several replicas, each with its own volume) moved to K5: an app of one
-  replica on a `ceph` volume covers a database.
+- **A volume for each replica (StatefulSets, K5a):** with a new volume, tick **A volume
+  for each replica (a StatefulSet)**. Each replica gets its own claim (`data-<app>-0`,
+  `data-<app>-1`…) and its own name in the stack, `<app>-0.<app>-peers`, ready or not
+  (a headless Service, for replicas to find each other); `<app>` itself reaches any
+  *ready* replica, like an app's usual Service, so a client that needs the primary
+  names it (`<app>-0.<app>-peers`) or the database's own router. Replicas are spread
+  evenly over the nodes. For databases and stores that copy data between replicas
+  themselves (PostgreSQL with replication, MariaDB Galera, MinIO, Elasticsearch,
+  etcd…): the app doesn't do it for them. Replicas start in order, each once the one
+  before is ready (Kubernetes' default, fixed when the app is made), and are updated
+  one by one. Scaling down keeps the
+  dropped replicas' volumes, so scaling up again gets their data back; **Delete** asks
+  whether to keep them all. A StatefulSet's volumes keep their size and class in the
+  form (Kubernetes won't change its volume template); it's a StatefulSet for good (a new
+  app to change that). Apps of one replica on a `ceph` volume remain the simple way to
+  run a single database.
+- **Local storage (K5a):** a cluster admin can give the cluster a **local** class on the
+  cluster's page (**Storage**, **Set up local storage**), on a local LXD pool (ZFS, LVM,
+  btrfs or dir; Ceph pools are refused, being replicated already). Its volumes keep **one
+  copy, on the member running the pod's node**: no network in the write path and no
+  three-fold copies, which suits databases that replicate themselves (on `ceph`, a
+  three-replica database stores everything nine times). What it costs, as the form
+  says: a pod on a local volume stays on its node (the class binds when the pod is
+  placed, and the volume can't be attached from another member). The node's VM can't
+  leave its member either while the volume is attached: when the member is evacuated,
+  that node, and every pod on it, is stopped rather than moved, until the member is
+  back. If the member's disk or the node is lost, so is the replica's copy, and the
+  database must rebuild it from the others. With `local`, a StatefulSet's replicas are
+  spread evenly over the nodes as a rule (with `ceph`, as a preference): with no more
+  replicas than nodes, one per node. Nodes are spread over members, so with fewer
+  members up than nodes, two can share one. Another local pool remakes the class, only
+  while nothing uses it (claims, or StatefulSets that would make them). A Deployment on
+  `local` has one replica, as on `ceph`. The local class is offered in the form only
+  when the cluster has one; it can't be removed while claims use it.
+
+  ![A StatefulSet on local storage](../screenshots/k3s-statefulset.png)
 
 **MicroCloud addresses (K4a):** tick **On a MicroCloud address** for a port, and the app
 is reached from outside the cluster at an address of the cluster's **services** pool
@@ -426,7 +460,8 @@ Deploy again carries on with the rest. Each becomes an ordinary app you can then
 ![Importing a Compose file](../screenshots/k3s-compose.png)
 
 **Volumes:** two StorageClasses, `ceph` (Ceph RBD, ReadWriteOnce, the default) and
-`cephfs` (ReadWriteMany), when the pools exist. A claim becomes an LXD custom volume
+`cephfs` (ReadWriteMany), when the pools exist, and `local` on a local LXD pool when a
+cluster admin sets one (K5a, above). A claim becomes an LXD custom volume
 `csi-<id>` in the project, so it's on the Volumes page and counts against the project's
 limits.
 
@@ -524,6 +559,8 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K17 | Switch to **production** for one name | A trusted certificate |
 | K18 | The MicroCloud's zone for clusters; a cluster on it with a wildcard: its key's lines added to bind9; an app on the cluster's wildcard | `*.<cluster>.<zone>` issued by DNS-01 with the cluster's own key; the app served with it, no certificate of its own |
 | K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
+| K19 | A StatefulSet of three replicas on `ceph`; scale it to 2 and back; update its image; delete it with its volumes | One pod per node, `data-<app>-0..2` bound, each its own data; `<app>-0.<app>` resolves from another replica; scaled down, the third claim kept and its data back on scale-up; rolled one by one; claims and LXD volumes gone |
+| K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
 ## What it's for
@@ -908,7 +945,8 @@ role matching the app's role) could come later.
 | **K3b** | Edit, image updates and pull again, YAML view and edit (cluster admins), config files, existing claims, private registries | medium |
 | **K3c** | Compose import into a stack | medium |
 | **K4** | Exposing: the load-balancer controller (OVN), network pools beside uplink pools, web addresses through Traefik with uploaded certificates | medium |
-| **K5** | Later: StatefulSets, stack templates (PostgreSQL, app + PostgreSQL, Redis), Helm install, image update checks, add nodes, snapshots and restore, CronJobs, Helm listing, cert-manager, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
+| **K5a** | StatefulSets (a volume per replica, stable names, spread over nodes) and a `local` StorageClass on a local LXD pool | medium |
+| **K5** | Later: stack templates (PostgreSQL, app + PostgreSQL, Redis), Helm install, image update checks, add nodes, snapshots and restore, CronJobs, Helm listing, cert-manager, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each
 pushes to edge with the feature switched off.

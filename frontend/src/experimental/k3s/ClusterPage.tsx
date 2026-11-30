@@ -24,6 +24,8 @@ import {
   fetchOptions,
   fetchVersions,
   setWeb,
+  fetchStorage,
+  setStorage,
   AUTO,
   kubeconfigUrl,
   STATE,
@@ -135,6 +137,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
       )}
       {(c.state === "ready" || c.state === "upgrading") && <Apps project={c.project} />}
       {(c.state === "ready" || c.state === "upgrading") && <Exposed c={c} />}
+      {(c.state === "ready" || c.state === "upgrading") && <Storage c={c} />}
       {ups.length > 0 && (
         <section aria-label="Upgrades">
           <p>
@@ -819,6 +822,79 @@ const ISSUER: Record<string, string> = {
   "mcui-ca": "the cluster's CA",
   "mcui-selfsigned": "self-signed (the CA itself)",
 };
+
+/** Its storage classes (K5a): ceph and cephfs always; `local` on a local LXD pool, one
+ * copy on the member running the node, for databases that replicate themselves. */
+function Storage({ c }: { c: Cluster }) {
+  const { run } = useActions();
+  const access = useAccess();
+  const [editing, setEditing] = useState(false);
+  const [pool, setPool] = useState(c.local_pool ?? "");
+  const got = useApi(`k3s:storage:${c.project}:${editing}`, () => (editing ? fetchStorage(c.project) : Promise.resolve(null)));
+  return (
+    <section aria-label="Storage">
+      <h2>Storage</h2>
+      <p>
+        <strong>ceph</strong> (the default) and <strong>cephfs</strong>: replicated by Ceph, volumes follow pods anywhere.{" "}
+        {c.local_pool ? (
+          <>
+            <strong>local</strong>: on LXD pool {c.local_pool}, one copy on the member running the node.
+          </>
+        ) : (
+          <span className="muted">No local storage: a local LXD pool (ZFS, LVM, btrfs or dir) can back a local class.</span>
+        )}
+      </p>
+      {access.clusterAdmin && !editing && (
+        <p className="actions">
+          <button
+            type="button"
+            onClick={() => {
+              setPool(c.local_pool ?? "");
+              setEditing(true);
+            }}
+          >
+            {c.local_pool ? "Change local storage" : "Set up local storage"}
+          </button>
+        </p>
+      )}
+      {editing && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(pool ? `Local storage on ${pool}` : "Remove local storage", () => setStorage(c.project, pool).then(() => setEditing(false)));
+          }}
+        >
+          {got.error && <p role="alert">{got.error}</p>}
+          {got.data && got.data.choices.length === 0 && !c.local_pool && <p className="muted">The MicroCloud has no local LXD pool.</p>}
+          <label className="field">
+            Local LXD pool
+            <select value={pool} onChange={(e) => setPool(e.target.value)}>
+              <option value="">none</option>
+              {[...new Set([...(got.data?.choices ?? []), ...(c.local_pool ? [c.local_pool] : [])])].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted">
+            Its volumes are made on the member where the pod&apos;s node runs and can&apos;t move: while that member is evacuated, the node
+            (and every pod on it) is stopped, not moved, and its data goes with the member or the node. Another pool remakes the class, only
+            while nothing uses it.
+          </p>
+          <p className="actions">
+            <button type="submit" className="primary">
+              Save
+            </button>
+            <button type="button" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </p>
+        </form>
+      )}
+    </section>
+  );
+}
 
 /** Addresses and the web address, from one fetch (review). */
 function Exposed({ c }: { c: Cluster }) {

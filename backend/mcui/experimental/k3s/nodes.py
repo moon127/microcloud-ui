@@ -292,6 +292,22 @@ def csi_manifests(pools: list[tuple[str, str]]) -> str:
     return json.dumps({"apiVersion": "v1", "kind": "List", "items": docs})
 
 
+def local_class(pool: str) -> dict[str, object]:
+    """The ``local`` StorageClass (K5a): volumes on a local LXD pool, made on the member
+    where the pod's node runs (the CSI driver sets the topology), so it binds when a pod
+    is scheduled."""
+    return {
+        "apiVersion": "storage.k8s.io/v1",
+        "kind": "StorageClass",
+        "metadata": {"name": "local", "labels": {"app.kubernetes.io/managed-by": "microcloud-ui"}},
+        "provisioner": "lxd.csi.canonical.com",
+        "parameters": {"storagePool": pool},
+        "volumeBindingMode": "WaitForFirstConsumer",
+        "allowVolumeExpansion": True,
+        "reclaimPolicy": "Delete",
+    }
+
+
 CSI_SCRIPT = f"""set -eu
 trap 'rm -f {CSI_TOKEN_FILE}' EXIT  # the token goes even if a step fails (D102 review)
 k3s kubectl create namespace lxd-csi --dry-run=client -o yaml | k3s kubectl apply -f -

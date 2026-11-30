@@ -596,7 +596,7 @@ async def test_image_and_yaml(k8s, stacks):
         {**y, "metadata": {**y["metadata"], "namespace": "default"}},
         {"kind": "Deployment"},
     ):
-        with pytest.raises(Problem, match="this is for Deployment web in shop"):
+        with pytest.raises(Problem, match="this is for app web in shop"):
             await stacks.set_yaml("lab", "shop", "web", bad, "admin")
     with pytest.raises(Problem, match="not found"):
         await stacks.set_yaml(

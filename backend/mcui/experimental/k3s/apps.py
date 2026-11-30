@@ -33,7 +33,9 @@ IMAGE = re.compile(r"^[a-z0-9][a-z0-9._/:@-]{0,254}$", re.I)
 CPU = re.compile(r"^[0-9]+(\.[0-9]+)?m?$")  # cores, or millicores: 500m
 MEMORY = re.compile(r"^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$")  # 256Mi, 1G
 MAX_APP_NAME = 40  # its pods' names (+ 2 generated suffixes) stay whole, so events match
-CLASSES = ("ceph", "cephfs")
+CLASSES = ("ceph", "cephfs", "local")  # local: one copy, on the node's member (K5a)
+ONE_WRITER = ("ceph", "local")  # ReadWriteOnce: one pod at a time
+KINDS = ("deployment", "statefulset")
 
 
 @dataclass
@@ -98,6 +100,7 @@ class AppSpec:
     pull: str = ""  # "always" | "if-not-present"; "": by the tag (latest or none: always)
     registry: str = ""  # a private registry's host, its credentials held apart (K3b)
     address: str = ""  # its public ports' address, in a services pool; "": the next free
+    kind: str = "deployment"  # or "statefulset": each replica its own volume (K5a)
     tls: str = ""  # its host names' HTTPS (K4b): "" none, "cluster" its CA, "upload",
     # "letsencrypt" (K4b-2)
 
@@ -165,6 +168,15 @@ def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
             ipaddress.IPv4Address(spec.address)  # no leading zeros, as LXD's check (review)
         except ValueError:
             raise ValueError(f"{spec.address!r} isn't an IPv4 address") from None
+    if spec.kind not in KINDS:
+        raise ValueError(f"an app is a {' or a '.join(KINDS)}")
+    if spec.kind == "statefulset":
+        if not spec.volume:
+            raise ValueError("a StatefulSet gives each replica its own volume: give it one")
+        if spec.volume.claim:
+            raise ValueError(
+                "a StatefulSet's replicas each get a new volume, not an existing claim"
+            )
     if v := spec.volume:
         if v.storage_class not in CLASSES:
             raise ValueError(f"storage: {' or '.join(CLASSES)}")
@@ -175,9 +187,13 @@ def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
         if v.claim:
             name(v.claim, "claim name", label=False)
         # an existing claim's class is the claim's own: checked once it's read (stacks)
-        if v.storage_class == "ceph" and spec.replicas > 1 and not v.claim:
-            # one writer at a time (RBD): several replicas would wait for it forever
-            raise ValueError("a ceph volume takes one replica; use cephfs to share one")
+        shared = spec.kind == "deployment"
+        if v.storage_class in ONE_WRITER and spec.replicas > 1 and not v.claim and shared:
+            # one writer at a time (RBD, local): several replicas would wait for it forever
+            raise ValueError(
+                f"a {v.storage_class} volume takes one replica; use cephfs to share one, or a "
+                "StatefulSet for a volume each"
+            )
     if spec.cpu and not CPU.match(spec.cpu):
         raise ValueError(f"{spec.cpu!r} isn't a CPU amount (e.g. 500m or 1)")
     if spec.memory and not MEMORY.match(spec.memory):
@@ -332,6 +348,8 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
     if spec.registry:
         pod["imagePullSecrets"] = [{"name": pull_secret_name(spec)}]
     form = {k: v for k, v in asdict(spec).items() if k != "stack"}
+    if spec.kind == "statefulset":
+        return _statefulset(spec, restarted, pod, form)
     return {
         "apiVersion": "apps/v1",
         "kind": "Deployment",
@@ -346,11 +364,76 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
             "selector": {"matchLabels": {"app.kubernetes.io/name": spec.name}},
             # one writer: the old pod lets go of the volume before the new one starts
             "strategy": {"type": "Recreate"}
-            if spec.volume and spec.volume.storage_class == "ceph"
+            if spec.volume and spec.volume.storage_class in ONE_WRITER
             else {"type": "RollingUpdate"},
             "template": {"metadata": _template_meta(spec, restarted), "spec": pod},
         },
     }
+
+
+def _statefulset(
+    spec: AppSpec, restarted: str, pod: dict[str, Any], form: dict[str, Any]
+) -> dict[str, Any]:
+    """Each replica its own claim (``data-<app>-<n>``) and a stable name
+    (``<app>-<n>.<app>-peers``, through its headless Service), spread evenly over the
+    nodes: with ``local`` volumes required, as each lives on one member (K5a). Pods start
+    in order (OrderedReady, Kubernetes' default: a primary first)."""
+    v = spec.volume
+    assert v is not None  # noqa: S101 - check() asks for one
+    pod = dict(pod)
+    pod["volumes"] = [x for x in pod.get("volumes", []) if x["name"] != "data"]
+    if not pod["volumes"]:
+        del pod["volumes"]
+    pod["topologySpreadConstraints"] = [
+        {
+            "maxSkew": 1,
+            "topologyKey": "kubernetes.io/hostname",
+            "whenUnsatisfiable": "DoNotSchedule"
+            if v.storage_class == "local"
+            else "ScheduleAnyway",
+            "labelSelector": {"matchLabels": {"app.kubernetes.io/name": spec.name}},
+        }
+    ]
+    return {
+        "apiVersion": "apps/v1",
+        "kind": "StatefulSet",
+        "metadata": {
+            "name": spec.name,
+            "namespace": spec.stack,
+            "labels": labels(spec),
+            "annotations": {SPEC_ANNOTATION: json.dumps(form, sort_keys=True)},
+        },
+        "spec": {
+            "replicas": spec.replicas,
+            "serviceName": peers_name(spec.name),
+            "selector": {"matchLabels": {"app.kubernetes.io/name": spec.name}},
+            "updateStrategy": {"type": "RollingUpdate"},
+            "persistentVolumeClaimRetentionPolicy": {
+                "whenDeleted": "Retain",  # deleting the app asks (its volumes go only then)
+                "whenScaled": "Retain",
+            },
+            "volumeClaimTemplates": [
+                {
+                    "metadata": {"name": "data", "labels": labels(spec)},
+                    "spec": {
+                        "accessModes": [_access(v.storage_class)],
+                        "storageClassName": v.storage_class,
+                        "resources": {"requests": {"storage": f"{v.size_gib}Gi"}},
+                    },
+                }
+            ],
+            "template": {"metadata": _template_meta(spec, restarted), "spec": pod},
+        },
+    }
+
+
+def _access(storage_class: str) -> str:
+    return "ReadWriteOnce" if storage_class in ONE_WRITER else "ReadWriteMany"
+
+
+def workload_path(stack: str, app: str, kind: str) -> str:
+    plural = "statefulsets" if kind in ("statefulset", "StatefulSet") else "deployments"
+    return f"/apis/apps/v1/namespaces/{name(stack)}/{plural}/{name(app)}"
 
 
 def _template_meta(spec: AppSpec, restarted: str) -> dict[str, Any]:
@@ -396,6 +479,41 @@ def service(spec: AppSpec) -> dict[str, Any] | None:
     }
 
 
+def peers_name(app: str) -> str:
+    return f"{app}{PEERS}"
+
+
+def peers_service(spec: AppSpec) -> dict[str, Any] | None:
+    """A StatefulSet's governing Service (K5a): headless, each replica's own name
+    (``<app>-<n>.<app>-peers``), ready or not, for replicas to find each other. Clients
+    use ``<app>``, a plain Service to ready replicas only (review)."""
+    if spec.kind != "statefulset":
+        return None
+    return {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+            "name": peers_name(spec.name),
+            "namespace": spec.stack,
+            "labels": labels(spec),
+        },
+        "spec": {
+            "clusterIP": "None",
+            "publishNotReadyAddresses": True,
+            "selector": {"app.kubernetes.io/name": spec.name},
+            "ports": [
+                {
+                    "name": p.name or f"{p.protocol.lower()}-{p.port}",
+                    "port": p.port,
+                    "protocol": p.protocol,
+                }
+                for p in spec.ports
+            ],
+        },
+    }
+
+
+PEERS = "-peers"
 PUBLIC = "-public"
 TLS = ("", "cluster", "upload", "letsencrypt", "default")  # default: Traefik's own
 ISSUERS = {"cluster": "mcui-ca", "letsencrypt": "mcui-letsencrypt"}  # cert-manager's
@@ -560,15 +678,15 @@ def public_service(spec: AppSpec) -> dict[str, Any] | None:
 
 def claim(spec: AppSpec) -> dict[str, Any] | None:
     """Its own claim; None without a volume, or with an existing claim."""
-    if not spec.volume or spec.volume.claim:
-        return None
+    if not spec.volume or spec.volume.claim or spec.kind == "statefulset":
+        return None  # a StatefulSet's are made from its template, one per replica
     v = spec.volume
     return {
         "apiVersion": "v1",
         "kind": "PersistentVolumeClaim",
         "metadata": {"name": claim_name(spec), "namespace": spec.stack, "labels": labels(spec)},
         "spec": {
-            "accessModes": ["ReadWriteOnce" if v.storage_class == "ceph" else "ReadWriteMany"],
+            "accessModes": [_access(v.storage_class)],
             "storageClassName": v.storage_class,
             "resources": {"requests": {"storage": f"{v.size_gib}Gi"}},
         },
@@ -665,5 +783,6 @@ def spec_of(stack: str, form: dict[str, Any]) -> AppSpec:
         pull=str(form.get("pull", "")),
         registry=str(form.get("registry", "")),
         address=str(form.get("address", "")),
+        kind=str(form.get("kind", "deployment")),
         tls=str(form.get("tls", "")),
     )

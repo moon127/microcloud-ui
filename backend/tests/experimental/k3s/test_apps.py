@@ -116,7 +116,7 @@ def test_a_database_with_a_volume():
         ({"ports": [Port(0)]}, {}, "1 to 65535"),
         ({"ports": [Port(80, "SCTP")]}, {}, "TCP or UDP"),
         ({"ports": [Port(80), Port(80)]}, {}, "twice"),
-        ({"volume": Volume(5, "/d", "local")}, {}, "storage"),
+        ({"volume": Volume(5, "/d", "nfs")}, {}, "storage"),
         ({"volume": Volume(0, "/d")}, {}, "1 to 4096"),
         ({"volume": Volume(5, "d")}, {}, "mount path"),
         ({"volume": Volume(5, "/d"), "replicas": 2}, {}, "one replica"),

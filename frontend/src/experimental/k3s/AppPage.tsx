@@ -46,7 +46,10 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
   const q = encodeURIComponent(project);
   const shown = d.pods.find((p) => p.name === pod) ?? d.pods[0];
   const volume = d.form?.volume;
-  const oneWriter = volume?.storage_class === "ceph";
+  const sts = d.kind === "StatefulSet";
+  // one writer per volume (RBD, local), unless each replica has its own (K5a review)
+  const oneWriter = !sts && !!volume && !volume.claim && volume.storage_class !== "cephfs";
+  const claimsOf = sts ? `claims data-${d.name}-0, data-${d.name}-1…, one per replica` : `claim ${volume?.claim || `${d.name}-data`}`;
   return (
     <section aria-label="App">
       <p>
@@ -62,7 +65,7 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           )}
           {volume && (
             <li>
-              Volume: {volume.size_gib} GiB on {volume.storage_class} at {volume.mount_path} (claim {d.name}-data)
+              Volume: {volume.size_gib} GiB on {volume.storage_class} at {volume.mount_path} ({claimsOf})
             </li>
           )}
           {!!d.secret_keys_set.length && <li>Secret values set: {d.secret_keys_set.join(", ")}</li>}
@@ -126,7 +129,9 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
             Image
             <input value={newImage} onChange={(e) => setNewImage(e.target.value)} />
           </label>
-          <p className="muted">A rolling update: pods are replaced one by one{d.form?.volume?.storage_class === "ceph" ? " (all at once: its ceph volume has one writer)" : ""}.</p>
+          <p className="muted">
+            A rolling update: pods are replaced one by one{sts ? ", in order" : oneWriter ? ` (all at once: its ${volume?.storage_class} volume has one writer)` : ""}.
+          </p>
         </Confirm>
       )}
       {scaling !== null && (
@@ -164,8 +169,8 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           <p>Its pods, its Service and its secret values go.</p>
           {volume && (
             <label>
-              <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep its volume (claim {d.name}-data and
-              its LXD volume)
+              <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep {sts ? "its volumes" : "its volume"} ({claimsOf},
+              and {sts ? "their LXD volumes" : "its LXD volume"})
             </label>
           )}
         </Confirm>
@@ -364,7 +369,7 @@ function pullsAlways(form: AppForm): boolean {
   return tag === "" || tag === "latest";
 }
 
-/** The app's Deployment as the cluster has it; cluster admins may change it (K3b). */
+/** The app's Deployment or StatefulSet as the cluster has it; cluster admins may change it (K3b). */
 function Yaml({ project, d }: { project: string; d: AppDetail }) {
   const access = useAccess();
   const { run } = useActions();
@@ -402,7 +407,7 @@ function Yaml({ project, d }: { project: string; d: AppDetail }) {
     <section aria-label="YAML">
       <h2>YAML</h2>
       <p className="muted">
-        Its Deployment, as JSON (which is YAML).
+        Its {d.kind}, as JSON (which is YAML).
         {access.clusterAdmin
           ? " Cluster admins can change it: it's applied as it is (in stacks made here, Pod Security still holds). The form shows only what it set itself: saving the form, Update image or Scale drops what only the YAML set."
           : ""}

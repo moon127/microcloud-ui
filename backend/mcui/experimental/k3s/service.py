@@ -28,8 +28,9 @@ import httpx
 from mcui import experimental
 from mcui.alerts.store import Alert
 from mcui.experimental.k3s import addresses, certs, dnstest, lbs, nodes, web
+from mcui.experimental.k3s.kube import Kube, KubeError
 from mcui.experimental.k3s.nodes import Size
-from mcui.experimental.k3s.ops import Ops
+from mcui.experimental.k3s.ops import LOCAL_DRIVERS, Ops
 from mcui.experimental.k3s.stacks import Stacks
 from mcui.lxd.client import LXDError
 
@@ -109,6 +110,8 @@ TABLES = [
     );
     ALTER TABLE exp_k3s_clusters ADD COLUMN dns_shared INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE exp_k3s_clusters ADD COLUMN acme_wildcard INTEGER NOT NULL DEFAULT 0""",
+    # a local LXD pool for the cluster's `local` StorageClass (K5a): one copy, on the member
+    "ALTER TABLE exp_k3s_clusters ADD COLUMN local_pool TEXT NOT NULL DEFAULT ''",
 ]
 SECRET_COLUMNS = ("token", "kubeconfig", "dns_key_secret")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
@@ -174,6 +177,23 @@ def _dns_server(text: str) -> str:
         raise Problem(f"{text!r}: a port is 1 to 65535")
     host = str(ip) if ip else host
     return f"[{host}]:{port}" if ip and ip.version == 6 else f"{host}:{port}"
+
+
+async def _local_users(k: Kube) -> list[str]:
+    """What uses the ``local`` class: claims, and StatefulSets whose replicas would make
+    claims on it (scaled to 0, say) (K5a review)."""
+    used = [
+        f"claim {m.get('namespace')}/{m.get('name')}"
+        for c in (await k.get("/api/v1/persistentvolumeclaims")).get("items") or []
+        if (c.get("spec") or {}).get("storageClassName") == "local"
+        for m in [c.get("metadata") or {}]
+    ]
+    for x in (await k.get("/apis/apps/v1/statefulsets")).get("items") or []:
+        tmpl = (x.get("spec") or {}).get("volumeClaimTemplates") or []
+        if any((t.get("spec") or {}).get("storageClassName") == "local" for t in tmpl):
+            m = x.get("metadata") or {}
+            used.append(f"StatefulSet {m.get('namespace')}/{m.get('name')}")
+    return sorted(used)
 
 
 class Problem(Exception):
@@ -971,6 +991,55 @@ class K3s:
             row["dns_key_secret"],
         )
 
+    async def local_pools(self) -> list[str]:
+        """The LXD pools the ``local`` class can use: local drivers only (K5a)."""
+        ops = self._ops()
+        return sorted(n for n, d in await ops.pools() if d in LOCAL_DRIVERS)
+
+    async def set_local_pool(self, project: str, pool: str, user: str) -> None:
+        """The cluster's ``local`` StorageClass on a local LXD pool (ZFS, LVM, btrfs, dir):
+        one copy of the data, on the member that runs the node (K5a). '' removes it. A
+        StorageClass's pool can't change in place: another pool remakes it, and either is
+        refused while claims or StatefulSets use it; a ``local`` class made otherwise is
+        never touched (review)."""
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        if row["state"] not in ("ready", "upgrading"):
+            raise Problem(f"the cluster is {row['state']}: storage waits until it's ready")
+        pool = pool.strip()
+        if pool:
+            drivers = dict(await self._ops().pools())
+            if pool not in drivers:
+                raise Problem(f"no LXD storage pool {pool}")
+            if drivers[pool] not in LOCAL_DRIVERS:
+                raise Problem(
+                    f"{pool} is {drivers[pool]}, not local ({', '.join(LOCAL_DRIVERS)}): its "
+                    "data is replicated already"
+                )
+        k = self.stacks.client(project)
+        path = "/apis/storage.k8s.io/v1/storageclasses/local"
+        try:
+            now: dict[str, Any] | None = await k.get(path)
+        except KubeError as e:
+            if e.status != 404:
+                raise
+            now = None
+        if now is not None:
+            labels = (now.get("metadata") or {}).get("labels") or {}
+            if labels.get("app.kubernetes.io/managed-by") != "microcloud-ui":
+                raise Problem("the cluster has a StorageClass local the app didn't make")
+            if (now.get("parameters") or {}).get("storagePool") != pool:
+                used = await _local_users(k)
+                if used:
+                    raise Problem(f"the local class is in use: {', '.join(used)}")
+                await k.delete(path)
+                now = None
+        if pool and now is None:
+            await k.create("/apis/storage.k8s.io/v1/storageclasses", nodes.local_class(pool))
+        self._set(project, local_pool=pool)
+        self.store.audit(user, "k3s.storage", project, detail={"local_pool": pool})
+
     async def ca_certificate(self, project: str) -> str:
         return await web.ca_certificate(self.stacks.client(project))
 
@@ -1311,9 +1380,9 @@ class K3s:
             self.store.audit(None, "k3s.volumes-kept", project, detail={"why": "not listed"})
         elif theirs:
             step("deleting the cluster's volumes")
-            for pool, vol in await ops.csi_volumes(project):
+            for pool, vol, member in await ops.csi_volumes(project):
                 if vol in theirs:
-                    await ops.delete_volume(project, pool, vol)
+                    await ops.delete_volume(project, pool, vol, member)
         if row["lowlevel_set"]:
             step("putting the project's low-level setting back")
             await ops.set_project_key(project, LOWLEVEL, None)

@@ -46,6 +46,30 @@ def _deploy_path(stack: str, app: str) -> str:
     return f"/apis/apps/v1/namespaces/{kube.name(stack)}/deployments/{kube.name(app)}"
 
 
+def _path_of(d: dict[str, Any]) -> str:
+    """An app's own path: a Deployment's or a StatefulSet's (K5a)."""
+    meta = d.get("metadata") or {}
+    return apps.workload_path(str(meta.get("namespace")), str(meta.get("name")), str(d.get("kind")))
+
+
+async def _find(k: Kube, stack: str, name: str) -> dict[str, Any]:
+    """An app: its Deployment, else its StatefulSet (K5a); the Deployment's 404 if neither."""
+    try:
+        got: dict[str, Any] = await k.get(_deploy_path(stack, name))
+        return got
+    except KubeError as e:
+        if e.status != 404:
+            raise
+        try:
+            got = await k.get(apps.workload_path(stack, name, "statefulset"))
+        except KubeError as e2:
+            if e2.status == 404:
+                raise e from None
+            raise
+        got.setdefault("kind", "StatefulSet")
+        return got
+
+
 class Stacks:
     def __init__(
         self,
@@ -173,7 +197,7 @@ class Stacks:
         _not_system(stack)
 
         async def go(k: Kube) -> dict[str, Any]:
-            d = await k.get(_deploy_path(stack, name))
+            d = await _find(k, stack, name)
             pods = (await k.get(f"{_ns(stack)}/pods", labelSelector=_selector(d))).get(
                 "items"
             ) or []
@@ -214,7 +238,7 @@ class Stacks:
             if hosts and (form or {}).get("tls") in apps.ISSUERS:
                 certificate = await _certificate_state(k, stack, name)
             return {
-                **_summary("Deployment", d),
+                **_summary(str(d.get("kind") or "Deployment"), d),
                 "form": form,
                 "public": public,
                 "web": hosts,
@@ -234,7 +258,7 @@ class Stacks:
     async def _app_pod(self, k: Kube, stack: str, app: str, pod: str) -> None:
         """``pod`` is one of ``app``'s: a viewer reads an app's logs, not any pod's."""
         _not_system(stack)
-        d = await k.get(_deploy_path(stack, app))
+        d = await _find(k, stack, app)
         p = await k.get(f"{_ns(stack)}/pods/{kube.name(pod, 'pod', label=False)}")
         want = ((d.get("spec") or {}).get("selector") or {}).get("matchLabels") or {}
         have = (p.get("metadata") or {}).get("labels") or {}
@@ -351,7 +375,7 @@ class Stacks:
         async def go(k: Kube) -> None:
             await self._our_stack(k, spec.stack, create=True)
             try:
-                await k.get(_deploy_path(spec.stack, spec.name))
+                await _find(k, spec.stack, spec.name)  # either kind (K5a)
             except KubeError as e:
                 if e.status != 404:
                     raise
@@ -362,14 +386,15 @@ class Stacks:
             # edits, so an edit can drop what it no longer sets
             idle = replace(spec, replicas=0)
             try:
+                plural = "statefulsets" if spec.kind == "statefulset" else "deployments"
                 await k.create(
-                    f"/apis/apps/v1/namespaces/{spec.stack}/deployments", apps.deployment(idle)
+                    f"/apis/apps/v1/namespaces/{spec.stack}/{plural}", apps.deployment(idle)
                 )
             except KubeError as e:
                 if e.status == 409:
                     raise KubeError(f"{spec.stack} has an app {spec.name} already", 409) from e
                 raise
-            path = _deploy_path(spec.stack, spec.name)
+            path = apps.workload_path(spec.stack, spec.name, spec.kind)
             try:
                 await self._needs(k, spec, secret_values, registry_auth, None, tls_pem)
                 await k.apply(path, apps.deployment(spec))
@@ -404,9 +429,23 @@ class Stacks:
             raise Problem(str(e), 400) from e
 
         async def go(k: Kube) -> list[str]:
-            path = _deploy_path(spec.stack, spec.name)
             d = await self._ours(k, spec.stack, spec.name)
+            path = _path_of(d)
             old = apps.form_of(d) or {}
+            if old and old.get("kind", "deployment") != spec.kind:
+                raise KubeError("an app's kind can't change: deploy a new one", 409)
+            if spec.kind == "statefulset" and old.get("volume") and spec.volume:
+                # its volumes come from a template Kubernetes won't change (K5a)
+                was = old["volume"]
+                if (was.get("size_gib"), was.get("storage_class")) != (
+                    spec.volume.size_gib,
+                    spec.volume.storage_class,
+                ):
+                    raise KubeError(
+                        "a StatefulSet's volumes can't change size or class here: grow its "
+                        "claims one by one (the storage page, coming) or deploy a new one",
+                        409,
+                    )
             stamp = apps.restarted_of(d)
             if old and await k.updated_by_us(path):
                 # an app from before: its fields taken over by an apply of the form it
@@ -538,8 +577,22 @@ class Stacks:
         return notes, after
 
     async def _claim_users(self, k: Kube, stack: str) -> dict[str, set[str]]:
-        """Claim -> the apps (Deployments) mounting it, in the stack."""
+        """Claim -> the apps mounting it, in the stack: Deployments by their volumes, and
+        a StatefulSet's replicas' claims (``data-<app>-<n>``, kept on scale-down too:
+        scaling up mounts them again) (K5a review)."""
         users: dict[str, set[str]] = {}
+        sts = f"/apis/apps/v1/namespaces/{kube.name(stack)}/statefulsets"
+        names = [
+            str((x.get("metadata") or {}).get("name"))
+            for x in (await k.get(sts)).get("items") or []
+        ]
+        if names:
+            claims = (await k.get(f"{_ns(stack)}/persistentvolumeclaims")).get("items") or []
+            for c in claims:
+                cname = str((c.get("metadata") or {}).get("name", ""))
+                for n in names:
+                    if re.fullmatch(rf"data-{re.escape(n)}-\d+", cname):
+                        users.setdefault(cname, set()).add(n)
         path = f"/apis/apps/v1/namespaces/{kube.name(stack)}/deployments"
         for d in (await k.get(path)).get("items") or []:
             vols = (((d.get("spec") or {}).get("template") or {}).get("spec") or {}).get(
@@ -553,6 +606,8 @@ class Stacks:
 
     async def _service(self, k: Kube, spec: AppSpec) -> None:
         await _put(k, f"{_ns(spec.stack)}/services/{spec.name}", apps.service(spec))
+        if peers := apps.peers_service(spec):  # a StatefulSet's names (K5a)
+            await k.apply(f"{_ns(spec.stack)}/services/{apps.peers_name(spec.name)}", peers)
         public = f"{_ns(spec.stack)}/services/{apps.public_name(spec.name)}"
         if svc := apps.public_service(spec):
             await k.apply(public, svc)
@@ -584,7 +639,7 @@ class Stacks:
                 apps.check(spec, {})
             except ValueError as e:
                 raise KubeError(str(e), 400) from e
-            await k.apply(_deploy_path(stack, name), apps.deployment(spec, apps.restarted_of(d)))
+            await k.apply(_path_of(d), apps.deployment(spec, apps.restarted_of(d)))
 
         await self._call(project, go)
         self.audit(
@@ -596,7 +651,7 @@ class Stacks:
         _not_system(stack)
 
         async def go(k: Kube) -> dict[str, Any]:
-            return _clean(await k.get(_deploy_path(stack, name)))
+            return _clean(await _find(k, stack, name))
 
         result: dict[str, Any] = await self._call(project, go)
         return result
@@ -604,27 +659,32 @@ class Stacks:
     async def set_yaml(
         self, project: str, stack: str, name: str, obj: dict[str, Any], user: str
     ) -> None:
-        """A Deployment as edited (cluster admins): applied as given, by the app's field
-        manager, so what's taken out goes. Pod Security still applies in its stacks."""
+        """An app's Deployment or StatefulSet as edited (cluster admins): applied as given,
+        by the app's field manager, so what's taken out goes. Pod Security still applies
+        in its stacks."""
         _not_system(stack)
         meta = obj.get("metadata") if isinstance(obj, dict) else None
         if (
             not isinstance(meta, dict)
-            or obj.get("kind") != "Deployment"
+            or obj.get("kind") not in ("Deployment", "StatefulSet")
             or obj.get("apiVersion") != "apps/v1"
             or meta.get("name") != name
             or meta.get("namespace", stack) != stack
         ):
-            raise Problem(f"this is for Deployment {name} in {stack} (apps/v1)", 400)
+            raise Problem(f"this is for app {name} in {stack} (apps/v1)", 400)
         body = _clean(obj)
         body["metadata"]["namespace"] = stack
         seen = body["metadata"].pop("generation", None)
 
         async def go(k: Kube) -> None:
-            now = await k.get(_deploy_path(stack, name))  # there: YAML doesn't make apps
+            now = await _find(k, stack, name)  # there: YAML doesn't make apps
             if seen is not None and (now.get("metadata") or {}).get("generation") != seen:
                 raise KubeError(f"{name} changed since its YAML was shown: show it again", 409)
-            await k.apply(_deploy_path(stack, name), body)
+            if body.get("kind") != now.get("kind", "Deployment"):
+                raise KubeError(
+                    f"the YAML is a {body.get('kind')}, {name} a {now.get('kind')}", 400
+                )
+            await k.apply(_path_of(now), body)
 
         await self._call(project, go)
         self.audit(user, "k3s.app.yaml", project, detail={"stack": stack, "app": name})
@@ -660,7 +720,7 @@ class Stacks:
         )
 
     async def _ours(self, k: Kube, stack: str, name: str) -> dict[str, Any]:
-        d: dict[str, Any] = await k.get(_deploy_path(stack, name))
+        d: dict[str, Any] = await _find(k, stack, name)
         labels = (d.get("metadata") or {}).get("labels") or {}
         if labels.get("app.kubernetes.io/managed-by") != "microcloud-ui":
             raise KubeError(f"{name} wasn't deployed by microcloud-ui: change it with kubectl", 409)
@@ -677,7 +737,7 @@ class Stacks:
                     }
                 }
             }
-            await k.patch(_deploy_path(stack, name), patch)
+            await k.patch(_path_of(await _find(k, stack, name)), patch)
 
         await self._call(project, go)
         self.audit(user, "k3s.app.restart", project, detail={"stack": stack, "app": name})
@@ -698,7 +758,7 @@ class Stacks:
             except ValueError as e:
                 raise KubeError(str(e), 409) from e
             # through the form, so an edit or a new image keeps the count (review)
-            await k.apply(_deploy_path(stack, name), apps.deployment(spec, apps.restarted_of(d)))
+            await k.apply(_path_of(d), apps.deployment(spec, apps.restarted_of(d)))
 
         await self._call(project, go)
         self.audit(
@@ -712,10 +772,24 @@ class Stacks:
         self, project: str, stack: str, name: str, keep_volume: bool, user: str
     ) -> None:
         async def go(k: Kube) -> None:
-            await self._ours(k, stack, name)
+            d = await self._ours(k, stack, name)
             ns = _ns(stack)
-            await k.delete(_deploy_path(stack, name))
+            await k.delete(_path_of(d))
+            if not keep_volume and d.get("kind") == "StatefulSet":
+                # its replicas' claims (data-<app>-<n>), labelled as its own (K5a)
+                sel = f"app.kubernetes.io/name={name},app.kubernetes.io/managed-by=microcloud-ui"
+                for c in (await k.get(f"{ns}/persistentvolumeclaims", labelSelector=sel)).get(
+                    "items"
+                ) or []:
+                    cname = str((c.get("metadata") or {}).get("name", ""))
+                    if cname.startswith(f"data-{name}-"):
+                        await k.delete(
+                            f"{ns}/persistentvolumeclaims/{kube.name(cname, label=False)}"
+                        )
             await k.delete(f"{ns}/services/{kube.name(name)}")
+            if d.get("kind") == "StatefulSet":
+                peers = f"{ns}/services/{kube.name(apps.peers_name(name), label=False)}"
+                await k.delete(peers)
             public = f"{ns}/services/{kube.name(apps.public_name(name), label=False)}"
             if await _public_ours(k, public, name):
                 await k.delete(public)
@@ -915,10 +989,13 @@ def _pod(p: dict[str, Any]) -> dict[str, Any]:
 
 def _about(e: dict[str, Any], app: str) -> bool:
     """An event of the app's Deployment, a ReplicaSet (``app-<hash>``) or a pod
-    (``app-<hash>-<id>``); not of another app whose name starts the same (``app-db``)."""
+    (``app-<hash>-<id>``); a StatefulSet's pods (``app-<n>``) and claims (``data-app-<n>``,
+    where a local volume's troubles show; K5a review); not of another app whose name
+    starts the same (``app-db``)."""
     obj = str((e.get("involvedObject") or {}).get("name", ""))
+    a = re.escape(app)
     return obj == app or bool(
-        re.fullmatch(rf"{re.escape(app)}-{SUFFIX}{{6,10}}(-{SUFFIX}{{5}})?", obj)
+        re.fullmatch(rf"{a}-{SUFFIX}{{6,10}}(-{SUFFIX}{{5}})?|{a}-\d+|data-{a}-\d+", obj)
     )
 
 

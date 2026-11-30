@@ -29,6 +29,7 @@ const LAB: Cluster = {
   dns_key_name: "k3s-apps",
   dns_shared: 1,
   acme_wildcard: 1,
+  local_pool: "local",
   dns_shared_zone: "apps.k3s.example.com",
   default_zone: "apps.k3s.example.com",
   dns_key_alg: "hmac-sha256",
@@ -92,7 +93,7 @@ const app = (stack: string, name: string, image: string, replicas: number, ready
   managed: true,
 });
 const APPS: AppSummary[] = [
-  app("shop", "db", "postgres:17", 1),
+  { ...app("shop", "db", "postgres:17", 3), kind: "StatefulSet" },
   app("shop", "web", "ghcr.io/example/shop:2.3", 2),
   app("wiki", "wiki", "ghcr.io/example/wiki:1.9", 1),
   { ...app("default", "whoami", "traefik/whoami:v1.10", 1), managed: false },

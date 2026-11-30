@@ -194,12 +194,20 @@ async def test_csi_identity_volumes_and_lb(ops):
     respx.get(f"{EP1}/1.0/storage-pools/remote/volumes/custom").mock(
         return_value=lxd_ok([{"name": "csi-1"}, {"name": "data"}])
     )
-    assert await ops.csi_volumes("web") == [("remote", "csi-1")]
+    respx.get(f"{EP1}/1.0/storage-pools/local/volumes/custom").mock(
+        return_value=lxd_ok([{"name": "csi-2", "location": "m2"}])
+    )
+    assert await ops.csi_volumes("web") == [("remote", "csi-1", ""), ("local", "csi-2", "m2")]
     gone = respx.delete(f"{EP1}/1.0/storage-pools/remote/volumes/custom/csi-1").mock(
         return_value=lxd_ok(None)
     )
     await ops.delete_volume("web", "remote", "csi-1")
-    assert gone.called
+    assert gone.called and "target" not in str(gone.calls.last.request.url)
+    gone = respx.delete(f"{EP1}/1.0/storage-pools/local/volumes/custom/csi-2").mock(
+        return_value=lxd_ok(None)
+    )
+    await ops.delete_volume("web", "local", "csi-2", "m2")
+    assert "target=m2" in str(gone.calls.last.request.url)
     lb = respx.post(f"{EP1}/1.0/networks/ovn1/load-balancers").mock(return_value=lxd_ok(None))
     await ops.create_lb("web", "ovn1", "192.0.2.200", {"dev-1": "192.0.2.10"}, 6443)
     b = json.loads(lb.calls.last.request.content)

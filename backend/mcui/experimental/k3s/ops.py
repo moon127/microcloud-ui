@@ -24,6 +24,9 @@ def csi_identity(project: str) -> str:
     return f"mcui-k3s-{project}"
 
 
+LOCAL_DRIVERS = ("zfs", "lvm", "btrfs", "dir")  # one member's disks (K5a)
+
+
 class Ops:
     def __init__(self, lxd: LXDClient) -> None:
         self.lxd = lxd
@@ -302,24 +305,27 @@ class Ops:
                 if e.status != 404:
                     raise
 
-    async def csi_volumes(self, project: str) -> list[tuple[str, str]]:
-        """The CSI driver's volumes in ``project``: (pool, name)."""
+    async def csi_volumes(self, project: str) -> list[tuple[str, str, str]]:
+        """The CSI driver's volumes in ``project``: (pool, name, member). Local pools'
+        (K5a) are each on one member, named by ``location``; remote ones have none."""
         out = []
         for pool, driver in await self.pools():
-            if driver not in ("ceph", "cephfs"):
+            if driver not in ("ceph", "cephfs", *LOCAL_DRIVERS):
                 continue
             vols = await self.lxd.get(
                 f"/1.0/storage-pools/{pool}/volumes/custom", recursion=1, project=project
             )
-            out += [(pool, v["name"]) for v in vols or [] if str(v["name"]).startswith("csi-")]
+            out += [
+                (pool, v["name"], str(v.get("location") or "") if driver in LOCAL_DRIVERS else "")
+                for v in vols or []
+                if str(v["name"]).startswith("csi-")
+            ]
         return out
 
-    async def delete_volume(self, project: str, pool: str, name: str) -> None:
+    async def delete_volume(self, project: str, pool: str, name: str, member: str = "") -> None:
+        params = {"project": project, **({"target": member} if member else {})}
         await operations.run(
-            self.lxd,
-            "DELETE",
-            f"/1.0/storage-pools/{pool}/volumes/custom/{name}",
-            params={"project": project},
+            self.lxd, "DELETE", f"/1.0/storage-pools/{pool}/volumes/custom/{name}", params=params
         )
 
     # --- the API's load balancer ------------------------------------------------------

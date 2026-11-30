@@ -161,6 +161,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
         secret_env: { TOKEN: "t0k" },
         ports: [{ port: 8080, protocol: "TCP", name: "", public: false, host: "" }],
         address: "",
+        kind: "deployment",
         tls: "",
         tls_cert: "",
         tls_key: "",
@@ -816,6 +817,115 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     fireEvent.click(form.getByRole("button", { name: "Add a port" }));
     fireEvent.change(form.getByLabelText("Port 1 host name"), { target: { value: "wiki.lab.example.org" } });
     expect(await form.findByRole("option", { name: "The cluster's wildcard certificate (*.lab.example.org)" })).toBeEnabled();
+  });
+
+  it("deploys a StatefulSet, a volume each, on local storage only where the cluster has it (K5a)", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
+    const fc = vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, local_pool: "" } });
+    const deploy = vi.spyOn(api, "deployApp").mockResolvedValue({ status: "deployed" });
+    const view = renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    let form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.click(form.getByLabelText(/Keep data on a volume/));
+    await waitFor(() => expect(fc).toHaveBeenCalled());
+    expect(form.queryByRole("option", { name: /^local/ })).toBeNull(); // no local pool
+    view.unmount();
+    fc.mockResolvedValue({ cluster: { ...CLUSTER, local_pool: "local-zfs" } });
+    renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: "pg" } });
+    fireEvent.change(form.getByLabelText("Image"), { target: { value: "postgres:17" } });
+    fireEvent.click(form.getByLabelText(/Keep data on a volume/));
+    fireEvent.change(await form.findByRole("combobox", { name: "On" }), { target: { value: "local" } });
+    expect(form.getByText(/Local volumes keep one copy/)).toBeInTheDocument();
+    expect(form.getByLabelText("Replicas")).toHaveAttribute("max", "1"); // a Deployment: one writer
+    fireEvent.click(form.getByLabelText(/A volume for each replica/));
+    expect(form.getByLabelText("Replicas")).toHaveAttribute("max", "20");
+    expect(form.getByText(/data-pg-0/)).toBeInTheDocument();
+    fireEvent.change(form.getByLabelText("Replicas"), { target: { value: "3" } });
+    // unticked: a Deployment again, its one writer
+    fireEvent.click(form.getByLabelText(/A volume for each replica/));
+    expect(form.getByLabelText("Replicas")).toHaveValue(1);
+    // no volume: no StatefulSet
+    fireEvent.click(form.getByLabelText(/A volume for each replica/));
+    fireEvent.click(form.getByLabelText(/Keep data on a volume/));
+    expect(form.queryByLabelText(/A volume for each replica/)).toBeNull();
+    fireEvent.click(form.getByLabelText(/Keep data on a volume/));
+    fireEvent.change(form.getByRole("combobox", { name: "On" }), { target: { value: "local" } });
+    fireEvent.click(form.getByLabelText(/A volume for each replica/));
+    fireEvent.change(form.getByLabelText("Replicas"), { target: { value: "3" } });
+    fireEvent.click(form.getByRole("button", { name: "Deploy" }));
+    await waitFor(() => expect(deploy).toHaveBeenCalled());
+    expect(deploy.mock.calls[0][1]).toMatchObject({ kind: "statefulset", replicas: 3, volume: { storage_class: "local" } });
+  });
+
+  it("edits a StatefulSet: its volumes' size and class kept", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, local_pool: "" } });
+    const sts: api.AppDetail = {
+      ...DETAIL,
+      kind: "StatefulSet",
+      replicas: 3,
+      form: { ...DETAIL.form!, replicas: 3, kind: "statefulset", volume: { ...DETAIL.form!.volume!, storage_class: "local" } },
+    };
+    vi.spyOn(api, "fetchApp").mockResolvedValue(sts);
+    renderAt(<EditPage />, { url: "/kubernetes/lab/apps/shop/db/edit", path: "/kubernetes/:project/apps/:stack/:name/edit" });
+    expect(await screen.findByText(/keep their size and class here/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "On" })).toBeDisabled();
+    expect(screen.getByRole("option", { name: /^local/ })).toBeInTheDocument(); // its own, though the pool's gone
+    expect(screen.queryByLabelText(/A volume for each replica/)).toBeNull();
+    expect(screen.getByLabelText(/Keep data on a volume/)).toBeDisabled();
+    expect(screen.getByLabelText(/Size/)).toBeDisabled();
+  });
+
+  it("shows a StatefulSet's claims, scales it past one, and asks about all its volumes", async () => {
+    const sts: api.AppDetail = {
+      ...DETAIL,
+      kind: "StatefulSet",
+      replicas: 3,
+      form: { ...DETAIL.form!, replicas: 3, kind: "statefulset" },
+    };
+    vi.spyOn(api, "fetchApp").mockResolvedValue(sts);
+    renderAt(<AppPage />, { url: "/kubernetes/lab/apps/shop/db", path: "/kubernetes/:project/apps/:stack/:app" });
+    expect(await screen.findByText(/claims data-db-0, data-db-1…, one per replica/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Scale" }));
+    expect(screen.getByRole("spinbutton")).toHaveAttribute("max", "20");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByLabelText(/Keep its volumes/)).toBeInTheDocument();
+  });
+
+  it("sets the cluster's local storage (cluster admins; K5a)", async () => {
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: CLUSTER });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
+    vi.spyOn(api, "fetchStorage").mockResolvedValue({ local_pool: "", choices: ["local-zfs"] });
+    const set = vi.spyOn(api, "setStorage").mockResolvedValue({ status: "set" });
+    const view = renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    const st = within(await screen.findByRole("region", { name: "Storage" }));
+    expect(st.getByText(/No local storage/)).toBeInTheDocument();
+    fireEvent.click(st.getByRole("button", { name: "Set up local storage" }));
+    await st.findByRole("option", { name: "local-zfs" });
+    fireEvent.change(st.getByLabelText("Local LXD pool"), { target: { value: "local-zfs" } });
+    fireEvent.click(st.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith("lab", "local-zfs"));
+    await waitFor(() => expect(st.queryByRole("button", { name: "Save" })).toBeNull());
+    view.unmount();
+    vi.spyOn(api, "fetchStorage").mockResolvedValue({ local_pool: "", choices: [] });
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, local_pool: "gone" } });
+    const v2 = renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    const st2 = within(await screen.findByRole("region", { name: "Storage" }));
+    expect(st2.getByText(/on LXD pool gone/)).toBeInTheDocument();
+    fireEvent.click(st2.getByRole("button", { name: "Change local storage" }));
+    expect(await st2.findByRole("option", { name: "gone" })).toBeInTheDocument();
+    fireEvent.click(st2.getByRole("button", { name: "Cancel" }));
+    v2.unmount();
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project", s: session({ user: { username: "bob", role: "viewer" } }) });
+    const st3 = within(await screen.findByRole("region", { name: "Storage" }));
+    expect(st3.queryByRole("button")).toBeNull();
   });
 
   it("lists the cluster's certificates, retries a stuck one, and tests the DNS-01 key (K4b-4)", async () => {

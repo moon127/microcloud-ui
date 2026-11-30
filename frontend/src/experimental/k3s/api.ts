@@ -56,6 +56,8 @@ export interface Cluster {
   /** DNS-01 in the MicroCloud's zone with a key made here; a Let's Encrypt wildcard (K4b-3) */
   dns_shared?: number;
   acme_wildcard?: number;
+  /** the local LXD pool behind the `local` class (K5a); "": none */
+  local_pool?: string;
   /** the subdomain it'd have in the MicroCloud's zone ("" without one) */
   dns_shared_zone?: string;
   /** what Traefik's default certificate covers (*.zone; "" none) */
@@ -227,7 +229,7 @@ export interface AppForm {
   /** host: a web address's host name through the cluster's Traefik (K4b) */
   ports: { port: number; protocol: "TCP" | "UDP"; name: string; public?: boolean; host?: string }[];
   /** claim: an existing claim in the stack, instead of a new volume (K3b) */
-  volume: { size_gib: number; mount_path: string; storage_class: "ceph" | "cephfs"; claim: string } | null;
+  volume: { size_gib: number; mount_path: string; storage_class: "ceph" | "cephfs" | "local"; claim: string } | null;
   cpu: string;
   memory: string;
   command: string[];
@@ -241,6 +243,8 @@ export interface AppForm {
   registry?: string;
   /** its public ports' address, in a services pool; "": the next free one (K4a) */
   address?: string;
+  /** a StatefulSet: each replica its own volume and name (K5a) */
+  kind?: "deployment" | "statefulset";
   /** its host names' HTTPS (K4b): "" none, the cluster's CA, an uploaded certificate, Let's Encrypt (K4b-2), the cluster's wildcard (K4b-3) */
   tls?: "" | "cluster" | "upload" | "letsencrypt" | "default";
 }
@@ -276,6 +280,9 @@ export interface Addresses {
 export const fetchAddresses = (project: string) => api<Addresses>(`${p(project)}/addresses`);
 export const setWeb = (project: string, body: { enabled: boolean; address: string; ca_domain: string }) =>
   send<{ status: string }>("PUT", `${p(project)}/cluster/web`, body);
+/** The local LXD pools for the cluster's `local` class (cluster admins; K5a). */
+export const fetchStorage = (project: string) => api<{ local_pool: string; choices: string[] }>(`${p(project)}/cluster/storage`);
+export const setStorage = (project: string, local_pool: string) => send<{ status: string }>("PUT", `${p(project)}/cluster/storage`, { local_pool });
 export const caUrl = (project: string) => `${p(project)}/cluster/ca.crt`;
 export interface AcmeSettings {
   email: string;

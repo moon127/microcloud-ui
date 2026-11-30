@@ -118,6 +118,9 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
   const clusterInfo = useApi(`k3s:cluster-zone:${project}`, () => fetchCluster(project));
   const defaultZone = clusterInfo.data?.cluster?.default_zone ?? "";
   const [vol, setVol] = useState<Vol | null>(f?.volume ? { ...f.volume, claim: f.volume.claim ?? "" } : null);
+  const [kind, setKind] = useState<NonNullable<AppForm["kind"]>>(f?.kind ?? "deployment");
+  const sts = kind === "statefulset";
+  const localPool = clusterInfo.data?.cluster?.local_pool ?? "";
   const [files, setFiles] = useState(f?.files ?? []);
   const [cpu, setCpu] = useState(f?.cpu ?? "");
   const [memory, setMemory] = useState(f?.memory ?? "");
@@ -140,7 +143,8 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
   const claims = [...new Set([...(here?.free_claims ?? here?.claims ?? []), ...(f?.volume?.claim ? [f.volume.claim] : [])])];
   const newRegistry = registry.trim() !== (f?.registry ?? "");
   const stackOk = new RegExp(`^${NAME}$`).test(stack);
-  const oneWriter = !!vol && !vol.claim && vol.storage_class === "ceph";
+  // one writer per volume (RBD, local): a Deployment's replicas would share it
+  const oneWriter = !sts && !!vol && !vol.claim && vol.storage_class !== "cephfs";
   const hadVolume = !!f?.volume && !f.volume.claim;
 
   const setSecret = () => {
@@ -177,6 +181,8 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
       // a host name only where it's shown: TCP, not on a MicroCloud address
       ports: ports.map((p) => ({ ...p, host: p.protocol === "TCP" && !p.public ? p.host : "", name: "" })),
       address: anyPublic ? address.trim() : "",
+      // kept as it was when editing: an app's kind doesn't change (review)
+      kind: editing ? kind : vol ? kind : "deployment",
       tls: anyHost ? tls : "",
       tls_cert: anyHost && tls === "upload" ? cert.cert : "",
       tls_key: anyHost && tls === "upload" ? cert.key : "",
@@ -451,20 +457,35 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
           <input
             type="checkbox"
             checked={!!vol}
+            disabled={editing && sts} // its volumes come from its template (review)
             onChange={(e) =>
               // ticked again while editing: the volume it had (D102 review)
               {
                 const v = e.target.checked ? (f?.volume ? { ...f.volume, claim: f.volume.claim ?? "" } : { size_gib: 5, mount_path: "/data", storage_class: "ceph" as const, claim: "" }) : null;
                 setVol(v);
-                if (v && !v.claim && v.storage_class === "ceph") setReplicas((r) => Math.min(r, 1)); // one writer
+                if (!v && !editing) setKind("deployment"); // a volume each needs a volume
+                if (v && !v.claim && v.storage_class !== "cephfs" && !sts) setReplicas((r) => Math.min(r, 1)); // one writer
               }
             }
           />{" "}
           Keep data on a volume
         </label>
+        {vol && !vol.claim && !editing && (
+          <label>
+            <input
+              type="checkbox"
+              checked={sts}
+              onChange={(e) => {
+                setKind(e.target.checked ? "statefulset" : "deployment");
+                if (!e.target.checked && vol.storage_class !== "cephfs") setReplicas((r) => Math.min(r, 1));
+              }}
+            />{" "}
+            A volume for each replica (a StatefulSet)
+          </label>
+        )}
         {vol && (
           <p className="actions">
-            {claims.length > 0 && !hadVolume && (
+            {claims.length > 0 && !hadVolume && !sts && (
               <select aria-label="Volume source" value={vol.claim} onChange={(e) => setVol({ ...vol, claim: e.target.value })}>
                 <option value="">a new volume</option>
                 {claims.map((c) => (
@@ -481,6 +502,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
                   <input
                     type="number"
                     min={hadVolume ? f!.volume!.size_gib : 1}
+                    disabled={editing && sts}
                     max={4096}
                     className="narrow"
                     value={vol.size_gib}
@@ -489,9 +511,18 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
                 </label>
                 <label>
                   On{" "}
-                  <select value={vol.storage_class} disabled={hadVolume} onChange={(e) => setVol({ ...vol, storage_class: e.target.value as "ceph" | "cephfs" })}>
-                    <option value="ceph">ceph (one writer: a database)</option>
-                    <option value="cephfs">cephfs (shared by replicas)</option>
+                  <select
+                    value={vol.storage_class}
+                    disabled={hadVolume}
+                    onChange={(e) => {
+                      const c = e.target.value as Vol["storage_class"];
+                      setVol({ ...vol, storage_class: c });
+                      if (c !== "cephfs" && !sts) setReplicas((r) => Math.min(r, 1)); // one writer
+                    }}
+                  >
+                    <option value="ceph">ceph (replicated, one writer: a database)</option>
+                    <option value="cephfs">cephfs (replicated, shared by replicas)</option>
+                    {(localPool || vol.storage_class === "local") && <option value="local">local (one copy, on the node&apos;s member)</option>}
                   </select>
                 </label>
               </>
@@ -502,6 +533,22 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
           </p>
         )}
         {oneWriter && <p className="muted">One replica at a time, replaced rather than rolled (the volume has one writer).</p>}
+        {sts && vol && (
+          <p className="muted">
+            Each replica gets its own volume ({`data-${name || "app"}-0`}, {`data-${name || "app"}-1`}…) and its own name in the stack (
+            {`${name || "app"}-0.${name || "app"}-peers`}); replicas start in order and are spread evenly over the nodes; {name || "app"} reaches
+            any ready one. The app itself must copy data between replicas, as databases with replication do. Volumes are kept when replicas are
+            scaled down.
+          </p>
+        )}
+        {vol?.storage_class === "local" && (
+          <p className="muted">
+            Local volumes keep one copy, on the member running the node: fast, but a replica stays on its node; while that member is evacuated,
+            the node (and every pod on it) is stopped, not moved; its data is lost with the member or the node. Use them for databases that
+            replicate themselves.
+          </p>
+        )}
+        {editing && sts && <p className="muted">A StatefulSet&apos;s volumes keep their size and class here; grow each claim on its own.</p>}
         {editing && <p className="muted">A volume can grow, not shrink. Taken out, it&apos;s kept until the app is deleted.</p>}
       </fieldset>
 

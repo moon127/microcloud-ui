@@ -63,7 +63,8 @@ class FakeOps:
         self.lbs: list[tuple] = []
         # two of the cluster's own, and one kept from an earlier cluster
         self.volumes = [("remote", "csi-abc"), ("remote-fs", "csi-def"), ("remote", "csi-old")]
-        self.pvs = ["pvc-a-bc", "pvc-d-ef"]
+        self.volumes.append(("local", "csi-loc"))  # a local pool's (K5a)
+        self.pvs = ["pvc-a-bc", "pvc-d-ef", "pvc-l-oc"]
         self.identity = False
         self.uplink_config = {
             "ipv4.gateway": "198.51.100.1/24",
@@ -214,9 +215,10 @@ class FakeOps:
         self.calls.append(("delete-identity",))
 
     async def csi_volumes(self, project):
-        return list(self.volumes)
+        return [(p, n, "m1" if p == "local" else "") for p, n in self.volumes]
 
-    async def delete_volume(self, project, pool, name):
+    async def delete_volume(self, project, pool, name, member=""):
+        assert member == ("m1" if pool == "local" else "")  # a local pool's, on its member
         self.volumes.remove((pool, name))
 
     async def create_lb(self, project, network, listen, backends, port):
@@ -678,7 +680,7 @@ async def test_volumes_kept_when_the_cluster_cant_list_them():
     ops.exec = no_pv
     await k.delete("web", keep_volumes=False, user="admin")
     await finish(k)
-    assert len(ops.volumes) == 3
+    assert len(ops.volumes) == 4
     assert "k3s.volumes-kept" in [e["action"] for e in store.audit_entries()]
 
 
@@ -741,7 +743,7 @@ async def test_deleting_one_whose_vms_cant_answer():
     await k.delete("web", False, "admin")
     await finish(k)
     assert k.row("web") is None and ops.vms == {}
-    assert len(ops.volumes) == 3  # kept: it couldn't say which were its
+    assert len(ops.volumes) == 4  # kept: it couldn't say which were its
     assert "k3s.volumes-kept" in [e["action"] for e in store.audit_entries()]
 
 
