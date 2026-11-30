@@ -595,7 +595,15 @@ function LetsEncrypt({ c, manage }: { c: Cluster; manage: boolean }) {
             {on ? "Change Let's Encrypt" : "Set up Let's Encrypt"}
           </button>
           {!!c.dns_zone && (
-            <button type="button" onClick={() => void run("Test the key", () => testDnsKey(c.project).then(setTest))}>
+            <button
+              type="button"
+              onClick={() =>
+                void run("Test the key", (progress) => {
+                  progress("from inside the cluster, where cert-manager runs: up to a minute and a half");
+                  return testDnsKey(c.project).then(setTest);
+                })
+              }
+            >
               Test the key
             </button>
           )}

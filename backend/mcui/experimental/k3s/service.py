@@ -27,7 +27,7 @@ import httpx
 
 from mcui import experimental
 from mcui.alerts.store import Alert
-from mcui.experimental.k3s import addresses, certs, dnscheck, lbs, nodes, web
+from mcui.experimental.k3s import addresses, certs, dnstest, lbs, nodes, web
 from mcui.experimental.k3s.nodes import Size
 from mcui.experimental.k3s.ops import Ops
 from mcui.experimental.k3s.stacks import Stacks
@@ -961,7 +961,9 @@ class K3s:
             raise Problem("the cluster has no DNS-01 set up")
         detail = {"server": row["dns_server"], "zone": row["dns_zone"], "key": row["dns_key_name"]}
         self.store.audit(None, "k3s.dns.test", project, detail=detail)
-        return await dnscheck.test_key(
+        # from inside the cluster, where cert-manager runs: the same way to the server
+        return await dnstest.test_key(
+            self.stacks.client(project),
             row["dns_server"],
             row["dns_zone"],
             row["dns_key_name"],

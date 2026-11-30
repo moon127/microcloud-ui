@@ -21,7 +21,6 @@ dependencies = [
   # PyCA cryptography for the signatures
   "webauthn>=3.0.1",
   "pyyaml>=6",  # Compose files (K3c; also uvicorn[standard]'s) # experimental: k3s
-  "dnspython>=2.6.1",  # TSIG-signed test updates to a cluster's DNS server (K4b-4) # experimental: k3s
 ]
 
 [project.optional-dependencies]

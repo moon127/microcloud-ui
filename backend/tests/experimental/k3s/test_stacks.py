@@ -134,9 +134,12 @@ class FakeK8s:
                 continue
             sel = request.url.params.get("labelSelector")
             if sel:
-                want = dict(x.split("=") for x in sel.split(","))
                 have = (obj.get("metadata") or {}).get("labels") or {}
-                if any(have.get(a) != b for a, b in want.items()):
+                terms = [x.split("=", 1) for x in sel.split(",")]
+                # key=value, or a bare key: it's set (as the API server takes them)
+                if any(
+                    (t[0] not in have) if len(t) == 1 else have.get(t[0]) != t[1] for t in terms
+                ):
                     continue
             out.append(obj)
         return out

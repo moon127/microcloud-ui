@@ -372,7 +372,7 @@ async def test_dns_key(project: ProjectName, _: ProjectManageDep, k3s: K3sDep) -
     """The cluster's DNS-01 key tried against its DNS server: a test TXT record added and
     removed (K4b-4)."""
     try:
-        return await k3s.test_dns_key(project)
+        return await _do(k3s.test_dns_key(project))  # the cluster's errors a 4xx (review)
     except ClusterProblem as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 

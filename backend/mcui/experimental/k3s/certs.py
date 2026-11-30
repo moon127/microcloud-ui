@@ -44,7 +44,8 @@ HINTS: list[tuple[str, int, str]] = [
         "between answered for it: give the cluster the DNS server's own address)",
     ),
     (
-        r"i/o timeout|connection refused|no route|network is unreachable|Timeout",
+        r"i/o timeout|connection refused|no route|network is unreachable|Timeout|timed out"
+        r"|couldn't get address|communication with",
         re.I,
         "the DNS server can't be reached from the cluster: its address, port 53 (UDP and "
         "TCP), and anything filtering in between",

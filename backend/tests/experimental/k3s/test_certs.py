@@ -3,13 +3,9 @@ and a DNS-01 key tested against its server (D102, K4b-4)."""
 
 import base64
 
-import dns.message
-import dns.rcode
-import dns.rrset
-import dns.tsig
 import pytest
 
-from mcui.experimental.k3s import certs, dnscheck
+from mcui.experimental.k3s import certs, dnstest
 from tests.experimental.k3s.test_k3s import svc  # noqa: F401
 from tests.experimental.k3s.test_lbs import cluster  # noqa: F401
 from tests.experimental.k3s.test_stacks import k8s  # noqa: F401
@@ -147,66 +143,127 @@ async def test_dns_changes_restart_stuck_certificates(cluster, k8s):  # noqa: F8
     assert f"{ACME}/kube-system/challenges/mcui-le-wildcard-1-2-3" in k8s.objects
 
 
-class _Answers:
-    """Stands in for dnspython's network calls."""
-
-    def __init__(self, zone="dev.example.org", rcode=dns.rcode.NOERROR, raise_on=None):
-        self.zone, self.rcode, self.raise_on, self.updates = zone, rcode, raise_on, []
-
-    async def udp(self, q, where, timeout, port):
-        r = dns.message.make_response(q)
-        if self.zone:
-            r.authority.append(
-                dns.rrset.from_text(self.zone + ".", 300, "IN", "SOA", "ns1. h. 1 2 3 4 5")
-            )
-        return r
-
-    async def tcp(self, u, where, timeout, port):
-        if self.raise_on:
-            raise self.raise_on
-        self.updates.append((u.zone[0].name.to_text(), where, port))
-        r = dns.message.make_response(u)
-        r.set_rcode(self.rcode)
-        return r
+def test_the_key_tests_pod():
+    sec, pod, probe = dnstest.objects(
+        "abc123", "[2001:db8::53]:5353", "dev.example.org", "acme.", "hmac-sha256", SECRET
+    )
+    assert (
+        sec["stringData"]["key"]
+        == f'key "acme." {{ algorithm hmac-sha256; secret "{SECRET}"; }};\n'
+    )
+    env = {e["name"]: e["value"] for e in pod["spec"]["containers"][0]["env"]}
+    assert env == {"PROBE": probe, "HOST": "2001:db8::53", "PORT": "5353"}
+    assert probe == "_acme-challenge.mcui-test-abc123.dev.example.org"
+    assert pod["metadata"]["namespace"] == "kube-system" and pod["spec"]["restartPolicy"] == "Never"
+    assert not pod["spec"]["automountServiceAccountToken"]
+    assert dnstest._host_port("192.0.2.53:53") == ("192.0.2.53", "53")
 
 
 @pytest.mark.parametrize(
-    "answers, ok, says",
+    "log, ok, says, hint",
     [
-        (_Answers(), True, "the key may write TXT records in dev.example.org"),
-        (_Answers(rcode=dns.rcode.REFUSED), False, "REFUSED"),
-        (_Answers(zone=""), False, "no zone"),
-        (_Answers(raise_on=dns.tsig.BadSignature()), False, "BadSignature"),
-        (_Answers(raise_on=TimeoutError()), False, "TimeoutError"),
-        (_Answers(raise_on=dns.exception.FormError("odd")), False, "FormError"),
-        (_Answers(raise_on=ConnectionRefusedError("refused")), False, "ConnectionRefusedError"),
         (
-            _Answers(
-                raise_on=dns.exception.FormError("response requires a TSIG but does not have one")
-            ),
+            "ZONE dev.example.org\nSTEP adding\nSTEP removing\nRESULT ok\n",
+            True,
+            "may write TXT records in dev.example.org",
+            "",
+        ),
+        (
+            "2026-11-30T10:00:00Z ZONE dev.example.org\n2026-11-30T10:00:01Z STEP adding\n"
+            "2026-11-30T10:00:02Z FAIL ; TSIG error with server: tsig verify failure "
+            "update failed: NOTAUTH(BADSIG)\n",
             False,
             "didn't accept the key",
+            "doesn't accept the key",
         ),
+        (
+            "ZONE example.org\nSTEP adding\nFAIL update failed: REFUSED\n",
+            False,
+            "REFUSED",
+            "update-policy",
+        ),
+        (
+            "STEP installing\nSTEP zone\nZONE \nFAIL the server named no zone for it\n",
+            False,
+            "no zone",
+            "is the zone on this server",
+        ),
+        (
+            "STEP installing\nFAIL it couldn't install dig and nsupdate from Ubuntu's archive\n",
+            False,
+            "couldn't install",
+            "archive.ubuntu.com",
+        ),
+        (
+            "ZONE dev.example.org\nSTEP adding\nSTEP removing\nFAIL update failed: SERVFAIL\n",
+            False,
+            "SERVFAIL",
+            "may be left in the zone",
+        ),
+        (
+            "STEP zone\nZONE \nFAIL the server named no zone for it ;; communication error to "
+            "192.0.2.53#53: timed out ;; no servers could be reached\n",
+            False,
+            "timed out",
+            "can't be reached",
+        ),
+        ("", False, "gave no answer", ""),
     ],
 )
-async def test_the_key_test(monkeypatch, answers, ok, says):
-    import dns.asyncquery
+def test_the_key_tests_report(log, ok, says, hint):
+    got = dnstest.parse(log, "_acme-challenge.mcui-test-x.dev.example.org")
+    assert got["ok"] is ok and says in got["says"] and hint in got["hint"]
 
-    monkeypatch.setattr(dns.asyncquery, "udp", answers.udp)
-    monkeypatch.setattr(dns.asyncquery, "tcp", answers.tcp)
-    got = await dnscheck.test_key(
-        "[2001:db8::53]:5353", "dev.example.org", "acme", "hmac-sha256", SECRET
+
+async def test_the_key_tested_in_the_cluster(cluster, k8s):  # noqa: F811
+    k, _ = cluster
+    kube = k.stacks.client("web")
+    real_get = kube.get
+    pods = "/api/v1/namespaces/kube-system/pods/"
+
+    def run(phase=None, waiting=None, log=""):
+        async def get(path, **kw):
+            got = await real_get(path, **kw)
+            if path.startswith(pods):
+                got = {**got, "status": {"phase": phase or "Running"}}
+                if waiting:
+                    got["status"]["containerStatuses"] = [
+                        {"state": {"waiting": {"reason": waiting}}}
+                    ]
+            return got
+
+        async def logs(ns, pod, container="", tail=500):
+            assert (ns, container) == ("kube-system", "test")
+            return log
+
+        kube.get, kube.logs = get, logs
+
+    run("Succeeded", log="ZONE dev.example.org\nSTEP adding\nSTEP removing\nRESULT ok\n")
+    got = await dnstest.test_key(
+        kube, "192.0.2.53:53", "dev.example.org", "acme", "hmac-sha256", SECRET, poll=0
     )
-    assert got["ok"] is ok and says in got["says"]
-    if ok:
-        assert [u[0] for u in answers.updates] == [
-            "dev.example.org.",
-            "dev.example.org.",
-        ]  # add, remove
-        assert answers.updates[0][1:] == ("2001:db8::53", 5353)
-    elif "REFUSED" in says:
-        assert "update-policy" in got["hint"] and got["zone"] == "dev.example.org"
-    assert dnscheck._host_port("192.0.2.53:53") == ("192.0.2.53", 53)
+    assert got["ok"] and got["zone"] == "dev.example.org"
+    assert not [p for p in k8s.objects if "mcui-dns-test" in p]  # its pod and Secret went
+    run(waiting="ImagePullBackOff")
+    got = await dnstest.test_key(
+        kube, "192.0.2.53:53", "dev.example.org", "acme", "hmac-sha256", SECRET, poll=0
+    )
+    assert "can't be pulled" in got["says"]
+    run()  # never finishes
+    ticks = iter([0, 0, 1000])
+    got = await dnstest.test_key(
+        kube,
+        "192.0.2.53:53",
+        "dev.example.org",
+        "acme",
+        "hmac-sha256",
+        SECRET,
+        poll=0,
+        clock=lambda: next(ticks),
+    )
+    assert "didn't finish in 80 s (Running)" in got["says"]
+    assert "may not be answering" in got["hint"]
+    assert not [p for p in k8s.objects if "mcui-dns-test" in p]
 
 
 async def test_routes(svc, k8s, monkeypatch):  # noqa: F811
@@ -228,7 +285,7 @@ async def test_routes(svc, k8s, monkeypatch):  # noqa: F811
         await finish(k)
         k._set("web", kubeconfig=KUBECONFIG)
         r = await c.post(f"{base}/cluster/acme/test", headers=h)
-        assert r.status_code == 400 and "no DNS-01" in r.text
+        assert r.status_code == 409 and "no DNS-01" in r.text
         await c.put(
             f"{base}/cluster/acme",
             json={
@@ -243,7 +300,7 @@ async def test_routes(svc, k8s, monkeypatch):  # noqa: F811
         async def fake(*a):
             return {"ok": True, "zone": "dev.example.org", "step": "done", "says": "ok", "hint": ""}
 
-        monkeypatch.setattr(dnscheck, "test_key", fake)
+        monkeypatch.setattr(dnstest, "test_key", fake)
         assert (await c.post(f"{base}/cluster/acme/test", headers=h)).json()["ok"]
         _stuck(k8s)
         rows = (await c.get(f"{base}/certificates")).json()
@@ -274,40 +331,6 @@ async def test_routes(svc, k8s, monkeypatch):  # noqa: F811
         ).status_code == 403
 
 
-async def test_the_key_test_by_name_and_a_record_left(monkeypatch):
-    import dns.asyncquery
-
-    answers = _Answers()
-    monkeypatch.setattr(dns.asyncquery, "udp", answers.udp)
-    calls = []
-
-    async def tcp(u, where, timeout, port):
-        calls.append(where)
-        r = dns.message.make_response(u)
-        r.set_rcode(dns.rcode.NOERROR if len(calls) == 1 else dns.rcode.SERVFAIL)
-        return r
-
-    monkeypatch.setattr(dns.asyncquery, "tcp", tcp)
-
-    async def lookup(host, port, type):
-        if host == "nope.example.org":
-            raise OSError("not known")
-        return [(0, 0, 0, "", ("192.0.2.53", port))]
-
-    import asyncio
-
-    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", lookup)
-    got = await dnscheck.test_key(
-        "ns1.example.org:53", "dev.example.org", "acme", "hmac-sha256", SECRET
-    )
-    assert calls == ["192.0.2.53", "192.0.2.53"]  # resolved first
-    assert got["says"] == "SERVFAIL" and "may be left in the zone" in got["hint"]
-    got = await dnscheck.test_key(
-        "nope.example.org:53", "dev.example.org", "acme", "hmac-sha256", SECRET
-    )
-    assert "can't be resolved here" in got["says"]
-
-
 def test_hints_by_challenge():
     assert "few minutes" in certs.hint(
         "DNS-01 challenge: invalid, urn:ietf:params:acme:error:unauthorized: Incorrect TXT record"
@@ -329,3 +352,90 @@ async def test_retry_when_a_challenge_went_meanwhile(cluster, k8s):  # noqa: F81
     k.stacks.client("web").patch = gone
     await k.retry_certificate("web", "kube-system", "mcui-le-wildcard", "admin")
     assert f"{CM}/kube-system/certificates/mcui-le-wildcard" not in k8s.objects
+
+
+def test_the_key_tests_steps_read_well():
+    probe = "_acme-challenge.mcui-test-x.dev.example.org"
+    got = dnstest.parse(
+        "STEP installing\nFAIL it couldn't install dig and nsupdate from Ubuntu's archive\n", probe
+    )
+    assert got["step"] == "installing dig and nsupdate in the test pod"
+    got = dnstest.parse(
+        "STEP installing\nSTEP zone\nZONE \nFAIL the server named no zone for it\n", probe
+    )
+    assert got["step"] == f"asking the server which zone {probe} is in"
+    assert dnstest.parse("", probe)["step"] == "running the test pod"
+
+
+async def test_the_key_tests_rough_edges(cluster, k8s):  # noqa: F811
+    from mcui.experimental.k3s.kube import KubeError
+
+    k, _ = cluster
+    kube = k.stacks.client("web")
+    # an earlier test's leftovers: swept first
+    k8s.objects["/api/v1/namespaces/kube-system/secrets/mcui-dns-test-old"] = {
+        "metadata": {"name": "mcui-dns-test-old", "labels": {"mcui/dns-test": "old"}}
+    }
+    real_get, real_create = kube.get, kube.create
+
+    async def create(path, obj):
+        if path.endswith("/pods"):
+            raise KubeError("pods is forbidden", 403)
+        return await real_create(path, obj)
+
+    kube.create = create
+    with pytest.raises(KubeError):
+        await dnstest.test_key(
+            kube, "192.0.2.53:53", "dev.example.org", "acme", "hmac-sha256", SECRET, poll=0
+        )
+    assert not [p for p in k8s.objects if "mcui-dns-test" in p]  # its key's Secret went too
+    kube.create = real_create
+
+    def pod_state(status):
+        async def get(path, **kw):
+            got = await real_get(path, **kw)
+            if "/pods/mcui-dns-test-" in path:
+                got = {**got, "status": status}
+            return got
+
+        kube.get = get
+
+    async def no_log(*a, **kw):
+        raise KubeError("container is waiting to start", 400)
+
+    kube.logs = no_log
+    pod_state({"phase": "Failed", "reason": "DeadlineExceeded"})
+    got = await dnstest.test_key(
+        kube, "192.0.2.53:53", "dev.example.org", "acme", "hmac-sha256", SECRET, poll=0
+    )
+    assert got["says"] == "it didn't finish in 80 s"
+    pod_state(
+        {
+            "phase": "Pending",
+            "containerStatuses": [
+                {
+                    "state": {
+                        "waiting": {
+                            "reason": "CreateContainerConfigError",
+                            "message": "secret not found",
+                        }
+                    }
+                }
+            ],
+        }
+    )
+    got = await dnstest.test_key(
+        kube, "192.0.2.53:53", "dev.example.org", "acme", "hmac-sha256", SECRET, poll=0
+    )
+    assert "couldn't start (CreateContainerConfigError: secret not found)" in got["says"]
+    pod_state({"phase": "Failed"})
+    got = await dnstest.test_key(
+        kube, "192.0.2.53:53", "dev.example.org", "acme", "hmac-sha256", SECRET, poll=0
+    )
+    assert "log couldn't be read" in got["says"]
+    _, pod, _ = dnstest.objects(
+        "x", "192.0.2.53:53", "dev.example.org", "acme", "hmac-sha256", SECRET
+    )
+    sc = pod["spec"]["containers"][0]["securityContext"]
+    assert sc == {"allowPrivilegeEscalation": False, "seccompProfile": {"type": "RuntimeDefault"}}
+    assert pod["spec"]["activeDeadlineSeconds"] == 90

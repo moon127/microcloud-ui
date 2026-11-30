@@ -354,11 +354,16 @@ with a hint for the reasons met in practice:
   the zone: harmless, and safe to delete. Changing the cluster's DNS-01 server, zone or
   key restarts every stuck Let's Encrypt certificate once the new settings are in
   place.
-- **Test the key** (Let's Encrypt, with DNS-01 on) sends the DNS server one signed update
-  from the app, adding and removing a TXT `_acme-challenge.mcui-test-….<zone>`, and says
-  whether the key is accepted, the zone the server answered for, and if not, why. It
-  catches a typo in the key's name, a wrong secret or a missing grant in seconds. It
-  doesn't see what's between the cluster and the server, and a key granted only
+- **Test the key** (Let's Encrypt, with DNS-01 on) runs a short-lived pod in the
+  cluster, where cert-manager runs, so it reaches the DNS server the way cert-manager
+  does (not through the app's host or a resolver on its way): it asks
+  which zone the server answers for, sends one signed update adding and removing a TXT
+  `_acme-challenge.mcui-test-….<zone>`, and says whether the key is accepted, and if
+  not, the server's own answer (e.g. `NOTAUTH(BADKEY)`: it doesn't know the key). The
+  pod is `ubuntu:24.04` with `dig` and `nsupdate` installed when it starts (the cluster
+  needs to reach Docker Hub and Ubuntu's archive), in `kube-system`, and goes afterwards
+  with its key's Secret. A test takes up to a minute and a half (it's stopped at 80 s):
+  behind a reverse proxy, its read timeout must be longer (90 s, as in DEPLOY, is). A key granted only
   `name _acme-challenge.<zone>.` (the zone's own name) fails it though the wildcard
   would work. If removing the test record fails, it says so and names it. Each test is
   audited (`k3s.dns.test`).
