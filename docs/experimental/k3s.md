@@ -212,6 +212,42 @@ routers the next address there without checking load balancers.
 
   ![A StatefulSet on local storage](../screenshots/k3s-statefulset.png)
 
+**Volumes and snapshots (K5b):** the cluster page's **Storage** section links to the
+cluster's **Volumes** page. It lists every claim outside Kubernetes' own namespaces:
+its stack, size (and "growing" while a larger size is on its way), class, the apps
+whose pods use it, and its LXD custom volume (`csi-…`, also on the MicroCloud's Volumes
+page). Those who may manage the project can, in stacks the app made (others' are shown
+only):
+- **Grow** a bound claim: its LXD volume grows, then its filesystem, while it's in use.
+  It counts against the project's disk limit; a grow that fails (a full pool, the
+  limit) is said on its row, and can be tried again at any size above what it has. A
+  claim can't shrink. Growing an app's own claim updates the app's form too, so editing
+  it shows the new size. A StatefulSet's replicas are grown one claim at a time; new
+  replicas still get the size it was made with.
+- **Snapshot** a claim (named after it and the time, or as you like): an LXD snapshot of
+  its volume, as it is on disk at that moment, through the CSI driver. A database is
+  best stopped, or flushed, first; otherwise it restores as it would after a power cut.
+  The first snapshot in a cluster makes its snapshot class (`lxd`). In LXD it's the
+  volume's snapshot `snapshot-<uuid>`, not the name given here; on a `dir` pool it's a
+  full copy. Only claims on the LXD CSI driver's classes have snapshots.
+- **Restore to a new claim:** a new claim in the same stack with the snapshot's data and
+  its source's size, class and access, as they were when it was taken; the old claim is
+  left alone. Like every claim here it's made when an app first uses it, so a problem
+  shows on that app's pod. To use it, edit a (Deployment) app and choose it as an
+  **existing claim**, or deploy one on it. A StatefulSet's replicas can't take another
+  claim: restore one with kubectl. A snapshot of a `local` claim is only known to
+  restore on the same member (not yet tested live).
+- **Delete** a snapshot (refused while a claim restored from it hasn't been used yet: its
+  data is copied then), or a claim no app uses (none of its pods, nor an app scaled to
+  none) and has no snapshots, with its LXD volume. LXD deletes a volume's snapshots with
+  it, so deleting an app without keeping its volume deletes its claims' snapshots first;
+  a stack deleted with its volumes takes its snapshots too. A snapshot deleted in LXD
+  directly stays listed here and can't be restored.
+
+Grows, snapshots, restores and deletes are audited (`k3s.storage.*`).
+
+![Volumes and snapshots](../screenshots/k3s-storage.png)
+
 **MicroCloud addresses (K4a):** tick **On a MicroCloud address** for a port, and the app
 is reached from outside the cluster at an address of the cluster's **services** pool
 (cluster admins add one on the Kubernetes page, beside the API pools), on that same
@@ -560,6 +596,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K18 | The MicroCloud's zone for clusters; a cluster on it with a wildcard: its key's lines added to bind9; an app on the cluster's wildcard | `*.<cluster>.<zone>` issued by DNS-01 with the cluster's own key; the app served with it, no certificate of its own |
 | K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
 | K19 | A StatefulSet of three replicas on `ceph`; scale it to 2 and back; update its image; delete it with its volumes | One pod per node, `data-<app>-0..2` bound, each its own data; `<app>-0.<app>` resolves from another replica; scaled down, the third claim kept and its data back on scale-up; rolled one by one; claims and LXD volumes gone |
+| K21 | Volumes page: grow an app's claim, then edit the app; snapshot it, change its data, restore the snapshot to a new claim and deploy an app on it; delete the snapshot, then the unused claims | Grown online (df in the pod), the edit keeps the size; the snapshot ready and an LXD snapshot of the volume; the restored claim has the old data; LXD volumes and snapshots gone |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
@@ -869,11 +906,7 @@ it ranges that leave room. Checked live (2026-11-29) on a temporary routed netwo
 `mcui-test-routed` (a /24, DHCP .100–.199): the API on .10 and an app on .20,
 both reached from the LAN; a pool overlapping DHCP refused; the network deleted after.
 
-### Storage
-
-Claims list: size, class, which apps use each, and its LXD volume.
-- **Expand:** filesystem volumes online, block volumes while detached.
-- **Snapshot** and **restore to a new claim** (CSI snapshots).
+### Storage (K5b, built: "Volumes and snapshots" above)
 
 ### Also
 
@@ -946,6 +979,7 @@ role matching the app's role) could come later.
 | **K3c** | Compose import into a stack | medium |
 | **K4** | Exposing: the load-balancer controller (OVN), network pools beside uplink pools, web addresses through Traefik with uploaded certificates | medium |
 | **K5a** | StatefulSets (a volume per replica, stable names, spread over nodes) and a `local` StorageClass on a local LXD pool | medium |
+| **K5b** | The Volumes page: claims, growing, snapshots and restoring to a new claim | medium |
 | **K5** | Later: stack templates (PostgreSQL, app + PostgreSQL, Redis), Helm install, image update checks, add nodes, snapshots and restore, CronJobs, Helm listing, cert-manager, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each

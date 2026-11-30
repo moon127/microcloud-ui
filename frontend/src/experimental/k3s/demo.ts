@@ -250,6 +250,20 @@ export const K3S_DEMO: Record<string, unknown> = {
   },
   "/api/experimental/k3s/projects/lab/apps/shop/web/pods/web-5c9f8d7b6d-q4xzt/logs": LOG,
   "/api/experimental/k3s/projects/lab/cluster": { cluster: LAB },
+  "/api/experimental/k3s/projects/lab/storage": {
+    claims: [
+      { namespace: "shop", name: "data-db-0", managed: true, class: "local", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 20, capacity_gib: 20, growing: false, error: "", used_by: ["db"], volume: "csi-4f1c2a9e0b7d4e6a8c3f5b1d2e9a7c40" },
+      { namespace: "shop", name: "data-db-1", managed: true, class: "local", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 20, capacity_gib: 20, growing: false, error: "", used_by: ["db"], volume: "csi-7a2e9c41d3b84f0e9d6a1c5b8e2f3a71" },
+      { namespace: "shop", name: "data-db-2", managed: true, class: "local", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 20, capacity_gib: 20, growing: false, error: "", used_by: ["db"], volume: "csi-9c5b1e7a2d4f4c8b8a3e6d0f1b2c7e95" },
+      { namespace: "wiki", name: "wiki-data", managed: true, class: "ceph", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 10, capacity_gib: 5, growing: true, error: "", used_by: ["wiki"], volume: "csi-2b8d4f6a1c3e4a5b9d7f0e2c4a6b8d13" },
+      { namespace: "wiki", name: "wiki-data-restored", managed: true, class: "ceph", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 5, capacity_gib: 5, growing: false, error: "", used_by: [], volume: "csi-5e7a9c1b3d5f4e6a8c0b2d4f6a8c0e27" },
+    ],
+    snapshots: [
+      { namespace: "wiki", name: "wiki-data-before-upgrade", managed: true, deleting: false, claim: "wiki-data", ready: true, size_gib: 5, created: "2026-11-30T09:12:00Z", error: "" },
+      { namespace: "shop", name: "data-db-0-20261130-1015", managed: true, deleting: false, claim: "data-db-0", ready: false, size_gib: 0, created: "", error: "" },
+    ],
+    snapshots_supported: true,
+  },
   "/api/experimental/k3s/projects/lab/certificates": [
     {
       namespace: "wiki",

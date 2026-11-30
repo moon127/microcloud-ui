@@ -283,6 +283,52 @@ export const setWeb = (project: string, body: { enabled: boolean; address: strin
 /** The local LXD pools for the cluster's `local` class (cluster admins; K5a). */
 export const fetchStorage = (project: string) => api<{ local_pool: string; choices: string[] }>(`${p(project)}/cluster/storage`);
 export const setStorage = (project: string, local_pool: string) => send<{ status: string }>("PUT", `${p(project)}/cluster/storage`, { local_pool });
+/** A claim (K5b): its size, what uses it, its LXD volume. */
+export interface ClaimRow {
+  namespace: string;
+  name: string;
+  /** in a stack the app made: changes allowed */
+  managed: boolean;
+  class: string;
+  access: string[];
+  phase: string;
+  size_gib: number;
+  capacity_gib: number;
+  growing: boolean;
+  /** why growing it failed (a full pool, the project's disk limit) */
+  error: string;
+  used_by: string[];
+  volume: string;
+}
+export interface SnapshotRow {
+  namespace: string;
+  name: string;
+  /** in a stack the app made: changes allowed */
+  managed: boolean;
+  claim: string;
+  ready: boolean;
+  deleting: boolean;
+  size_gib: number;
+  created: string;
+  error: string;
+}
+export interface Volumes {
+  claims: ClaimRow[];
+  snapshots: SnapshotRow[];
+  snapshots_supported: boolean;
+}
+const sp = (project: string, stack: string) => `${p(project)}/stacks/${encodeURIComponent(stack)}`;
+export const fetchVolumes = (project: string) => api<Volumes>(`${p(project)}/storage`);
+export const growClaim = (project: string, stack: string, claim: string, size_gib: number) =>
+  send<{ status: string }>("POST", `${sp(project, stack)}/claims/${encodeURIComponent(claim)}/grow`, { size_gib });
+export const snapshotClaim = (project: string, stack: string, claim: string, name: string) =>
+  send<{ status: string }>("POST", `${sp(project, stack)}/claims/${encodeURIComponent(claim)}/snapshots`, { name });
+export const deleteClaim = (project: string, stack: string, claim: string) =>
+  send<{ status: string }>("DELETE", `${sp(project, stack)}/claims/${encodeURIComponent(claim)}`);
+export const restoreSnapshot = (project: string, stack: string, snapshot: string, claim: string) =>
+  send<{ status: string }>("POST", `${sp(project, stack)}/snapshots/${encodeURIComponent(snapshot)}/restore`, { claim });
+export const deleteSnapshot = (project: string, stack: string, snapshot: string) =>
+  send<{ status: string }>("DELETE", `${sp(project, stack)}/snapshots/${encodeURIComponent(snapshot)}`);
 export const caUrl = (project: string) => `${p(project)}/cluster/ca.crt`;
 export interface AcmeSettings {
   email: string;

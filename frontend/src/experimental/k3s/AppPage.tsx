@@ -170,7 +170,7 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           {volume && (
             <label>
               <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep {sts ? "its volumes" : "its volume"} ({claimsOf},
-              and {sts ? "their LXD volumes" : "its LXD volume"})
+              and {sts ? "their LXD volumes" : "its LXD volume"}; unticked, their snapshots go too)
             </label>
           )}
         </Confirm>

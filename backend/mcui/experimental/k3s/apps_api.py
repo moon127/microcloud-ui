@@ -354,6 +354,84 @@ def _default_cert(k3s: K3s, project: str) -> str:
     return web.LE_WILDCARD if web.acme_on(row) and web.wildcard_on(row) else web.WILDCARD
 
 
+Claim = Annotated[str, Path(pattern=POD_NAME, max_length=253)]
+
+
+class GrowIn(BaseModel):
+    size_gib: int = Field(ge=1, le=4096)
+
+
+class SnapshotIn(BaseModel):
+    name: str = Field(pattern=POD_NAME, max_length=253)
+
+
+class RestoreIn(BaseModel):
+    claim: str = Field(pattern=POD_NAME, max_length=253)
+
+
+@router.get("/storage")
+async def get_storage(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> dict[str, Any]:
+    """Claims and snapshots (K5b)."""
+    return await _do(k3s.stacks.storage(project))
+
+
+@router.post("/stacks/{stack}/claims/{claim}/grow")
+async def grow_claim(
+    project: ProjectName,
+    stack: Stack,
+    claim: Claim,
+    body: GrowIn,
+    session: ProjectManageDep,
+    k3s: K3sDep,
+) -> dict[str, str]:
+    await _do(k3s.stacks.grow_claim(project, stack, claim, body.size_gib, session.user.username))
+    return {"status": "growing"}
+
+
+@router.post("/stacks/{stack}/claims/{claim}/snapshots")
+async def snapshot_claim(
+    project: ProjectName,
+    stack: Stack,
+    claim: Claim,
+    body: SnapshotIn,
+    session: ProjectManageDep,
+    k3s: K3sDep,
+) -> dict[str, str]:
+    user = session.user.username
+    await _do(k3s.stacks.snapshot_claim(project, stack, claim, body.name, user))
+    return {"status": "taken"}
+
+
+@router.delete("/stacks/{stack}/claims/{claim}")
+async def delete_claim(
+    project: ProjectName, stack: Stack, claim: Claim, session: ProjectManageDep, k3s: K3sDep
+) -> dict[str, str]:
+    await _do(k3s.stacks.delete_claim(project, stack, claim, session.user.username))
+    return {"status": "deleted"}
+
+
+@router.post("/stacks/{stack}/snapshots/{snapshot}/restore")
+async def restore_snapshot(
+    project: ProjectName,
+    stack: Stack,
+    snapshot: Claim,
+    body: RestoreIn,
+    session: ProjectManageDep,
+    k3s: K3sDep,
+) -> dict[str, str]:
+    user = session.user.username
+    await _do(k3s.stacks.restore_snapshot(project, stack, snapshot, body.claim, user))
+    return {"status": "restoring"}
+
+
+@router.delete("/stacks/{stack}/snapshots/{snapshot}")
+async def delete_snapshot(
+    project: ProjectName, stack: Stack, snapshot: Claim, session: ProjectManageDep, k3s: K3sDep
+) -> dict[str, str]:
+    await _do(k3s.stacks.delete_snapshot(project, stack, snapshot, session.user.username))
+    return {"status": "deleted"}
+
+
 @router.get("/certificates")
 async def certificates(
     project: ProjectName, _: ProjectReadDep, k3s: K3sDep

@@ -844,6 +844,10 @@ function Storage({ c }: { c: Cluster }) {
           <span className="muted">No local storage: a local LXD pool (ZFS, LVM, btrfs or dir) can back a local class.</span>
         )}
       </p>
+      <p>
+        <Link to={`/kubernetes/${encodeURIComponent(c.project)}/storage`}>Volumes and snapshots</Link>: claims, what uses each, growing one,
+        snapshots and restoring one.
+      </p>
       {access.clusterAdmin && !editing && (
         <p className="actions">
           <button
@@ -1005,11 +1009,8 @@ function Apps({ project }: { project: string }) {
                 <tr key={`${a.stack}/${a.name}`}>
                   <td>{a.stack}</td>
                   <td>
-                    {a.kind === "Deployment" ? (
-                      <Link to={`/kubernetes/${q}/apps/${encodeURIComponent(a.stack)}/${encodeURIComponent(a.name)}`}>{a.name}</Link>
-                    ) : (
-                      a.name
-                    )}
+                    {/* either kind has a page (K5a review: StatefulSets weren't linked) */}
+                    <Link to={`/kubernetes/${q}/apps/${encodeURIComponent(a.stack)}/${encodeURIComponent(a.name)}`}>{a.name}</Link>
                     {!a.managed && <span className="muted"> (not ours: shown only)</span>}
                   </td>
                   <td>{a.images.join(", ")}</td>

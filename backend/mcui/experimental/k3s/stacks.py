@@ -11,14 +11,16 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import json
 import logging
+import math
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import replace
 from typing import Any
 
-from mcui.experimental.k3s import apps, certs, kube
+from mcui.experimental.k3s import apps, certs, kube, storage
 from mcui.experimental.k3s.apps import AppSpec
 from mcui.experimental.k3s.kube import Kube, KubeError
 
@@ -443,7 +445,7 @@ class Stacks:
                 ):
                     raise KubeError(
                         "a StatefulSet's volumes can't change size or class here: grow its "
-                        "claims one by one (the storage page, coming) or deploy a new one",
+                        "claims one by one (the Volumes page) or deploy a new one",
                         409,
                     )
             stamp = apps.restarted_of(d)
@@ -548,7 +550,17 @@ class Stacks:
             raise KubeError(f"{spec.registry} needs a username and password", 409)  # new host
         # --- writes
         if v and not v.claim and (pvc_new := apps.claim(spec)):
-            await k.apply(f"{ns}/persistentvolumeclaims/{apps.claim_name(spec)}", pvc_new)
+            path = f"{ns}/persistentvolumeclaims/{apps.claim_name(spec)}"
+            try:  # grown on the storage page since: kept (a claim can't shrink; K5b)
+                had = ((await k.get(path)).get("spec") or {}).get("resources") or {}
+                has = storage.gib(str((had.get("requests") or {}).get("storage", "")))
+            except KubeError as e:
+                if e.status != 404:
+                    raise
+                has = 0
+            if has > v.size_gib:
+                pvc_new["spec"]["resources"]["requests"]["storage"] = f"{math.ceil(has)}Gi"
+            await k.apply(path, pvc_new)
         if before and not before.get("claim") and (not v or v.claim):
             notes.append(f"its volume {spec.name}-data is kept: delete it with the app")
         if spec.secret_env:
@@ -783,6 +795,7 @@ class Stacks:
                 ) or []:
                     cname = str((c.get("metadata") or {}).get("name", ""))
                     if cname.startswith(f"data-{name}-"):
+                        await storage.delete_snapshots_of(k, stack, cname)
                         await k.delete(
                             f"{ns}/persistentvolumeclaims/{kube.name(cname, label=False)}"
                         )
@@ -814,6 +827,8 @@ class Stacks:
                         "app.kubernetes.io/name"
                     )
                     if owner == name:
+                        # its snapshots go with its LXD volume: not left listed (K5b review)
+                        await storage.delete_snapshots_of(k, stack, f"{name}-data")
                         await k.delete(path)
 
         await self._call(project, go)
@@ -825,6 +840,112 @@ class Stacks:
             project,
             detail={"stack": stack, "app": name, "keep_volume": keep_volume},
         )
+
+    # --- storage (K5b) ----------------------------------------------------------------
+
+    async def storage(self, project: str) -> dict[str, Any]:
+        """Claims and snapshots, from every namespace but Kubernetes' own."""
+
+        async def go(k: Kube) -> dict[str, Any]:
+            snaps = await storage.snapshots(k)
+            # the apps' own claims, used or not right now (an app scaled to none) (review)
+            apps_of: dict[tuple[str, str], set[str]] = {}
+            for ns in await storage.ours(k):
+                for c, who in (await self._claim_users(k, ns)).items():
+                    apps_of[(ns, c)] = who
+            return {
+                "claims": await storage.claims(k, apps_of),
+                "snapshots": snaps or [],
+                "snapshots_supported": snaps is not None,
+            }
+
+        result: dict[str, Any] = await self._call(project, go)
+        return result
+
+    async def _storage_change(
+        self, project: str, stack: str, user: str, action: str, detail: dict[str, Any], fn: Any
+    ) -> None:
+        """A change in one of the app's stacks, audited."""
+        _not_system(stack)
+
+        async def go(k: Kube) -> None:
+            await self._our_stack(k, stack, create=False)
+            await fn(k)
+
+        await self._call(project, go)
+        self.audit(user, f"k3s.storage.{action}", project, detail={"stack": stack, **detail})
+
+    async def grow_claim(
+        self, project: str, stack: str, claim: str, size_gib: int, user: str
+    ) -> None:
+        async def go(k: Kube) -> None:
+            await storage.grow(k, stack, claim, size_gib)
+            # an app's own claim: its form says the new size too, so editing it shows and
+            # keeps it (review)
+            for app in (await self._claim_users(k, stack)).get(claim, set()):
+                if claim != f"{app}-data":
+                    continue
+                try:
+                    d = await k.get(_deploy_path(stack, app))
+                except KubeError:
+                    continue
+                form = apps.form_of(d) or {}
+                vol = form.get("volume") or {}
+                if vol and not vol.get("claim"):
+                    vol["size_gib"] = size_gib
+                    ann = {apps.SPEC_ANNOTATION: json.dumps(form, sort_keys=True)}
+                    await k.patch(_deploy_path(stack, app), {"metadata": {"annotations": ann}})
+
+        await self._storage_change(
+            project, stack, user, "grow", {"claim": claim, "size_gib": size_gib}, go
+        )
+
+    async def snapshot_claim(
+        self, project: str, stack: str, claim: str, snap: str, user: str
+    ) -> None:
+        kube.name(snap, "snapshot name", label=False)
+        await self._storage_change(
+            project,
+            stack,
+            user,
+            "snapshot",
+            {"claim": claim, "snapshot": snap},
+            lambda k: storage.snapshot(k, stack, claim, snap),
+        )
+
+    async def restore_snapshot(
+        self, project: str, stack: str, snap: str, claim: str, user: str
+    ) -> None:
+        kube.name(claim, "claim name", label=False)
+        await self._storage_change(
+            project,
+            stack,
+            user,
+            "restore",
+            {"snapshot": snap, "claim": claim},
+            lambda k: storage.restore(k, stack, snap, claim),
+        )
+
+    async def delete_snapshot(self, project: str, stack: str, snap: str, user: str) -> None:
+        await self._storage_change(
+            project,
+            stack,
+            user,
+            "delete-snapshot",
+            {"snapshot": snap},
+            lambda k: storage.delete_snapshot(k, stack, snap),
+        )
+
+    async def delete_claim(self, project: str, stack: str, claim: str, user: str) -> None:
+        """A claim no app uses (no pod, nor an app scaled to none), with its LXD volume."""
+
+        async def go(k: Kube) -> None:
+            users = (await self._claim_users(k, stack)).get(claim)
+            if users:
+                raise KubeError(f"{', '.join(sorted(users))} uses {claim}: delete it first", 409)
+            await storage.delete_claim(k, stack, claim)
+
+        await self._storage_change(project, stack, user, "delete-claim", {"claim": claim}, go)
 
     async def delete_stack(
         self, project: str, stack: str, with_apps: bool, with_volumes: bool, user: str

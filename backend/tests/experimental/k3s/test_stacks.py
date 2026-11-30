@@ -34,6 +34,7 @@ COLLECTIONS = {
     "challenges",
     "orders",
     "certificaterequests",
+    "volumesnapshots",
 }
 
 
@@ -49,6 +50,7 @@ class FakeK8s:
         self.down = False
         self.fail_apply = False
         self.json_patches: list[str] = []
+        self.missing: set[str] = set()
         self.stale = 0
         self.status_patches: list[
             str
@@ -59,6 +61,8 @@ class FakeK8s:
             raise httpx.ConnectError("No route to host")
         path, method = request.url.path, request.method
         self.calls.append((method, path))
+        if any(m in path for m in self.missing):  # an API the cluster doesn't have (no CRDs)
+            return httpx.Response(404, json={"message": "the server could not find it"})
         body = json.loads(request.content) if request.content else None
         last = path.rsplit("/", 1)[-1]
         if method == "GET" and last == "log":
