@@ -162,13 +162,16 @@ class Ops:
     async def delete_vm(self, project: str, name: str) -> None:
         p = {"project": project}
         with contextlib.suppress(LXDError):  # already stopped
-            await operations.run(
+            st = await operations.start(
                 self.lxd,
                 "PUT",
                 f"/1.0/instances/{name}/state",
                 params=p,
                 json={"action": "stop", "force": True},
             )
+            # to its end: a busy VM can take longer than one wait, and its delete is
+            # then refused as running (seen live)
+            await operations.finished(self.lxd, st, limit=600)
         await operations.run(self.lxd, "DELETE", f"/1.0/instances/{name}", params=p)
 
     async def address(self, project: str, name: str) -> str | None:

@@ -1,0 +1,19 @@
+id: valkey
+name: Valkey
+version: 1
+summary: Valkey 9 (Redis-compatible), with a password and its data kept on a volume.
+notes: |
+  Other apps in the stack reach it as valkey:6379, with the stack secret valkey-password
+  (generated). Most apps that take Redis take Valkey.
+questions:
+  - {id: size, kind: size, label: Volume (GiB), default: 2}
+secrets: [valkey-password]
+apps:
+  - name: valkey
+    image: valkey/valkey:9
+    env:
+      - {name: VALKEY_PASSWORD, secret: valkey-password}
+    args: [valkey-server, --requirepass, $(VALKEY_PASSWORD), --appendonly, "yes"]
+    ports: [6379]
+    volume: {path: /data, size: "{{size}}"}
+    check: {tcp: 6379}

@@ -1,0 +1,35 @@
+id: wordpress
+name: WordPress
+version: 1
+summary: WordPress 7 with its own MariaDB, by host name and/or on a MicroCloud address.
+notes: |
+  Its first page sets up the site and its admin account. The database's passwords are
+  generated stack secrets (wordpress-db-password, wordpress-db-root-password).
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. blog.example.com, through the cluster's web address"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 80)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Its files (GiB), default: 10}
+secrets: [wordpress-db-password, wordpress-db-root-password]
+apps:
+  - name: wordpress-db
+    image: mariadb:11.8
+    env:
+      - {name: MARIADB_DATABASE, value: wordpress}
+      - {name: MARIADB_USER, value: wordpress}
+      - {name: MARIADB_PASSWORD, secret: wordpress-db-password}
+      - {name: MARIADB_ROOT_PASSWORD, secret: wordpress-db-root-password}
+    ports: [3306]
+    volume: {path: /var/lib/mysql, size: 5}
+    check: {tcp: 3306}
+  - name: wordpress
+    image: wordpress:7
+    env:
+      - {name: WORDPRESS_DB_HOST, value: "wordpress-db:3306"}
+      - {name: WORDPRESS_DB_USER, value: wordpress}
+      - {name: WORDPRESS_DB_PASSWORD, secret: wordpress-db-password}
+      - {name: WORDPRESS_DB_NAME, value: wordpress}
+    ports: [{port: 80, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /var/www/html, size: "{{size}}"}
+    check: {tcp: 80}

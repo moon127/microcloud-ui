@@ -1,0 +1,58 @@
+id: immich
+name: Immich
+version: 1
+summary: Immich 3, photos and videos, with machine learning, its own PostgreSQL and Valkey.
+notes: |
+  Heavy: machine learning wants 2 to 4 GiB of memory. Uploads go on a new volume, or on a
+  read-write network share. Existing photos on a share can be added as an external
+  library (read-only, at /mnt/photos: add that path in Immich's admin settings). Its first
+  page creates the admin account. Passwords are generated stack secrets.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. photos.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 2283)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: library, kind: share, label: "Uploads on a network share (read-write; empty: a new volume)"}
+  - {id: size, kind: size, label: "A new volume for uploads, if not on a share (GiB)", default: 50}
+  - {id: photos, kind: share, label: "Existing photos, read-only (optional)"}
+secrets: [immich-db-password, immich-valkey-password]
+apps:
+  - name: immich-db
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0
+    env:
+      - {name: POSTGRES_USER, value: postgres}
+      - {name: POSTGRES_PASSWORD, secret: immich-db-password}
+      - {name: POSTGRES_DB, value: immich}
+      - {name: POSTGRES_INITDB_ARGS, value: --data-checksums}
+      - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+    ports: [5432]
+    volume: {path: /var/lib/postgresql/data, size: 10}
+    check: {tcp: 5432}
+  - name: immich-valkey
+    image: valkey/valkey:9
+    env:
+      - {name: VALKEY_PASSWORD, secret: immich-valkey-password}
+    args: [valkey-server, --requirepass, $(VALKEY_PASSWORD)]
+    ports: [6379]
+    check: {tcp: 6379}
+  - name: immich-ml
+    image: ghcr.io/immich-app/immich-machine-learning:v3
+    env:
+      - {name: MACHINE_LEARNING_MODEL_REVISION, value: v2}  # as Immich's own Compose file
+    ports: [3003]
+    volume: {path: /cache, size: 10}
+    check: {port: 3003, path: /ping}
+  - name: immich
+    image: ghcr.io/immich-app/immich-server:v3
+    env:
+      - {name: DB_HOSTNAME, value: immich-db}
+      - {name: DB_USERNAME, value: postgres}
+      - {name: DB_PASSWORD, secret: immich-db-password}
+      - {name: DB_DATABASE_NAME, value: immich}
+      - {name: REDIS_HOSTNAME, value: immich-valkey}
+      - {name: REDIS_PASSWORD, secret: immich-valkey-password}
+      - {name: IMMICH_MACHINE_LEARNING_URL, value: "http://immich-ml:3003"}
+    ports: [{port: 2283, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /data, size: "{{size}}", claim: "{{library}}"}
+    mounts: [{claim: "{{photos}}", path: /mnt/photos, read_only: true}]
+    check: {port: 2283, path: /api/server/ping}

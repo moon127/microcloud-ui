@@ -1,0 +1,384 @@
+"""App templates (D102, K5c): a ready-made stack of apps, with a few questions, written as a
+YAML file in ``templates/`` beside this module (adding one is writing a file; the guide
+says how). A template renders into ordinary deploy requests, which go through the same
+checks as the deploy form; afterwards its apps are ordinary apps.
+
+A file::
+
+    id: wordpress               # its name in URLs: lower-case, digits, -
+    name: WordPress
+    version: 1                  # bumped when it changes; kept on the apps it made
+    summary: One line, on its card.
+    notes: |                    # optional: shown before deploying
+      ...
+    questions:                  # what to ask; answers fill "{{id}}" in the apps
+      - {id: host, kind: host, label: Host name}
+    secrets: [db-password]      # stack secrets generated when missing, never shown
+    apps:                       # deployed in this order: what's needed first
+      - name: wordpress-db
+        image: mariadb:11.8
+        env:
+          - {name: MARIADB_USER, value: wordpress}
+          - {name: MARIADB_PASSWORD, secret: db-password}    # a stack secret above
+          - {name: ADMIN_PASSWORD, answer: admin_password}   # a password answer
+        ...
+
+Question kinds:
+
+- ``text``: a line of text (``default``, ``required``);
+- ``password``: kept as the app's secret value, never shown again;
+- ``host``: a host name for its web ports (optional; HTTPS is chosen in the form);
+- ``size``: GiB for a new volume (``default``);
+- ``share``: a network share (or other claim) of the stack, optional unless
+  ``required``; a volume ``claim: "{{id}}"`` uses it instead of a new volume;
+- ``bool``: a tick; apps, env entries and mounts can be ``when: id`` or ``unless: id``;
+- ``address``: a MicroCloud address for public ports ("" for the next free).
+
+The form adds ``_class`` (new volumes' storage class) and ``_tls`` (HTTPS for host names).
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+DIR = Path(__file__).with_name("templates")
+KINDS = ("text", "password", "host", "size", "share", "bool", "address")
+ID = re.compile(r"^[a-z][a-z0-9-]{0,30}[a-z0-9]$")
+SLOT = re.compile(r"\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}")
+SECRET_LENGTH = 32  # generated stack secrets: letters and digits (never a leading -; review)
+ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+CLASSES = ("ceph", "local")  # a template's new volumes: one writer each
+TLS = ("", "cluster", "letsencrypt", "default")  # "upload" needs a PEM: the deploy form's
+# what each part of a file may have, and where {{slots}} are filled (review: a slot
+# anywhere else, or an unknown key, is a mistake in the file, said when it's loaded)
+APP_KEYS = {"name", "image", "when", "unless", "env", "ports", "address", "volume", "mounts",
+            "check", "command", "args", "cpu", "memory", "replicas"}  # fmt: skip
+ENV_KEYS = {"name", "value", "secret", "answer", "when", "unless"}
+PORT_KEYS = {"port", "protocol", "name", "public", "host", "when", "unless"}
+VOLUME_KEYS = {"path", "size", "claim", "class"}
+MOUNT_KEYS = {"claim", "path", "read_only", "when", "unless"}
+CHECK_KEYS = {"tcp", "port", "path"}
+VOLUME_CLASSES = ("ceph", "cephfs", "local")
+
+
+class TemplateError(ValueError):
+    """A template file that isn't right (a bug in the file, said plainly)."""
+
+
+@dataclass
+class Question:
+    id: str
+    kind: str
+    label: str
+    default: Any = None
+    required: bool = False
+    help: str = ""
+    when: str = ""  # asked only when this bool question is ticked
+
+
+@dataclass
+class Template:
+    id: str
+    name: str
+    version: int
+    summary: str
+    notes: str
+    questions: list[Question]
+    secrets: list[str]
+    apps: list[dict[str, Any]]
+    https: bool = False  # a host name needs HTTPS (Vaultwarden's web vault)
+    images: list[str] = field(default_factory=list)
+
+    def card(self) -> dict[str, Any]:
+        """What the page shows before one is chosen."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "version": self.version,
+            "summary": self.summary,
+            "notes": self.notes,
+            "https": self.https,
+            "apps": [
+                {"name": a["name"], "image": a["image"], "when": a.get("when", "")}
+                for a in self.apps
+            ],
+            "questions": [q.__dict__ for q in self.questions],
+        }
+
+
+def _load(path: Path) -> Template:
+    try:
+        doc = yaml.safe_load(path.read_text())
+    except yaml.YAMLError as e:
+        raise TemplateError(f"{path.name}: {e}") from e
+    if not isinstance(doc, dict):
+        raise TemplateError(f"{path.name}: not a mapping")
+    try:
+        qs = [Question(**q) for q in doc.get("questions") or []]
+        t = Template(
+            id=str(doc["id"]),
+            name=str(doc["name"]),
+            version=int(doc["version"]),
+            summary=str(doc["summary"]),
+            notes=str(doc.get("notes") or ""),
+            questions=qs,
+            secrets=[str(s) for s in doc.get("secrets") or []],
+            apps=list(doc["apps"]),
+            https=bool(doc.get("https", False)),
+        )
+    except (KeyError, TypeError, ValueError) as e:
+        raise TemplateError(f"{path.name}: {e}") from e
+    if not ID.match(t.id) or path.stem != t.id:
+        raise TemplateError(f"{path.name}: its id must be its file's name")
+    ids = {q.id for q in qs}
+    for q in qs:
+        if q.kind not in KINDS or q.id.startswith("_"):
+            raise TemplateError(f"{path.name}: question {q.id}: kind {q.kind}?")
+    if len(ids) != len(qs):
+        raise TemplateError(f"{path.name}: a question twice")
+    names = [a.get("name") for a in t.apps]
+    if not names or len(set(names)) != len(names):
+        raise TemplateError(f"{path.name}: its apps need names, each once")
+    _check_apps(path.name, t, {q.id: q for q in qs})
+    t.images = sorted({str(a["image"]) for a in t.apps})
+    return t
+
+
+def _check_apps(file: str, t: Template, qs: dict[str, Question]) -> None:
+    """Every key known, slots only where they're filled (never a password's: its value
+    would be in plain sight), conditions and public naming questions, secrets listed."""
+    pw = {q for q, x in qs.items() if x.kind == "password"}
+    ticks = {q for q, x in qs.items() if x.kind == "bool"}
+
+    def slots(where: str, value: Any, allowed: bool) -> None:
+        for slot in SLOT.findall(
+            str(value) if not isinstance(value, (dict, list)) else yaml.safe_dump(value)
+        ):
+            if not allowed:
+                raise TemplateError(f"{file}: {where}: no {{{{slots}}}} here")
+            if slot in pw:
+                raise TemplateError(
+                    f"{file}: {where}: a password goes in as answer:, not {{{{{slot}}}}}"
+                )
+            if slot not in qs and slot not in ("_class", "_tls"):
+                raise TemplateError(f"{file}: {where}: {{{{{slot}}}}} isn't a question")
+
+    def keys(where: str, item: Any, allowed: set[str]) -> dict[str, Any]:
+        if not isinstance(item, dict) or set(item) - allowed:
+            extra = sorted(set(item) - allowed) if isinstance(item, dict) else item
+            raise TemplateError(f"{file}: {where}: unknown {extra}")
+        for key in ("when", "unless"):
+            if key in item and item[key] not in set(qs) | {"_tls"}:
+                raise TemplateError(f"{file}: {where}: {key} {item[key]} isn't a question")
+        return item
+
+    for a in t.apps:
+        app = keys(f"app {a.get('name')}", a, APP_KEYS)
+        where = f"app {app.get('name')}"
+        for k in ("name", "image", "cpu", "memory", "replicas", "check"):
+            slots(f"{where} {k}", app.get(k, ""), False)
+        for k in ("address", "command", "args"):
+            slots(f"{where} {k}", app.get(k, ""), True)
+        if "check" in app:
+            keys(f"{where} check", app["check"], CHECK_KEYS)
+        for env in app.get("env") or []:
+            keys(f"{where} env", env, ENV_KEYS)
+            slots(f"{where} env {env.get('name')}", env.get("value", ""), True)
+            if "secret" in env and env["secret"] not in t.secrets:
+                raise TemplateError(f"{file}: secret {env['secret']} isn't in its secrets")
+            if "answer" in env and env["answer"] not in pw:
+                raise TemplateError(f"{file}: answer {env['answer']} isn't a password question")
+        for p in app.get("ports") or []:
+            if isinstance(p, dict):
+                keys(f"{where} port", p, PORT_KEYS)
+                slots(f"{where} port host", p.get("host", ""), True)
+                pub = p.get("public", False)
+                if isinstance(pub, str) and pub not in ticks:
+                    raise TemplateError(f"{file}: {where}: public {pub} isn't a tick question")
+        if v := app.get("volume"):
+            keys(f"{where} volume", v, VOLUME_KEYS)
+            slots(f"{where} volume path", v.get("path", ""), False)
+            slots(f"{where} volume", {"s": v.get("size", ""), "c": v.get("claim", "")}, True)
+            if v.get("class", "ceph") not in VOLUME_CLASSES:
+                raise TemplateError(f"{file}: {where}: class {v.get('class')}?")
+        for m in app.get("mounts") or []:
+            keys(f"{where} mount", m, MOUNT_KEYS)
+            slots(f"{where} mount path", m.get("path", ""), False)
+            slots(f"{where} mount claim", m.get("claim", ""), True)
+    for q in qs.values():
+        if q.when and q.when not in ticks:
+            raise TemplateError(f"{file}: question {q.id}: when {q.when} isn't a tick question")
+
+
+@cache
+def catalogue() -> dict[str, Template]:
+    """Every template shipped, by id (a bad file is an error: CI loads them all)."""
+    return {t.id: t for t in (_load(p) for p in sorted(DIR.glob("*.yaml")))}
+
+
+def _on(item: dict[str, Any], answers: dict[str, Any]) -> bool:
+    if "when" in item and not answers.get(item["when"]):
+        return False
+    return not ("unless" in item and answers.get(item["unless"]))
+
+
+def _fill(value: Any, answers: dict[str, Any]) -> str:
+    return SLOT.sub(lambda m: str(answers.get(m.group(1)) or ""), str(value))
+
+
+def answers_of(t: Template, given: dict[str, Any]) -> dict[str, Any]:
+    """The answers checked, defaults filled in; ValueError for one that's missing or wrong."""
+    out: dict[str, Any] = {}
+    for q in t.questions:
+        v = given.get(q.id, q.default)
+        if q.when and not given.get(q.when):  # not asked: its default
+            v = q.default
+        if q.kind == "bool":
+            if v is not None and not isinstance(v, bool):  # never "false" as ticked (review)
+                raise ValueError(f"{q.label}: true or false")
+            out[q.id] = bool(v)
+            continue
+        if q.kind == "size":
+            try:
+                n = int(v if v not in (None, "") else 0)
+            except (TypeError, ValueError):
+                raise ValueError(f"{q.label}: a number of GiB") from None
+            if not 1 <= n <= 4096:
+                raise ValueError(f"{q.label}: 1 to 4096 GiB")
+            out[q.id] = n
+            continue
+        s = "" if v is None else str(v).strip()
+        if q.required and not s:
+            raise ValueError(f"{q.label}: needed")
+        if q.kind != "password" and ("{{" in s or "\n" in s or len(s) > 253):
+            raise ValueError(f"{q.label}: not that")
+        out[q.id] = s if q.kind != "host" else s.lower()
+    cls = str(given.get("_class") or "ceph")
+    if cls not in CLASSES:
+        raise ValueError(f"new volumes: {' or '.join(CLASSES)}")
+    out["_class"] = cls
+    hosted = any(out.get(q.id) for q in t.questions if q.kind == "host")
+    tls = str(given.get("_tls") or "") if hosted else ""  # no host name: no HTTPS (review)
+    if tls not in TLS:
+        raise ValueError("HTTPS: the cluster's CA, Let's Encrypt or its wildcard")
+    if t.https and hosted and not tls:
+        raise ValueError(f"{t.name} needs HTTPS for its host name")
+    out["_tls"] = tls
+    return out
+
+
+def render(t: Template, stack: str, answers: dict[str, Any]) -> list[dict[str, Any]]:
+    """Deploy requests (the deploy form's JSON), in order, for the apps answered for."""
+    out = []
+    for a in t.apps:
+        if not _on(a, answers):
+            continue
+        env, secret_env = [], {}
+        for e in a.get("env") or []:
+            if not _on(e, answers):
+                continue
+            if "secret" in e:
+                env.append({"name": e["name"], "value": "", "from_secret": e["secret"]})
+            elif "answer" in e:
+                if answers.get(e["answer"]):
+                    secret_env[e["name"]] = str(answers[e["answer"]])
+            else:
+                env.append(
+                    {
+                        "name": e["name"],
+                        "value": _fill(e.get("value", ""), answers),
+                        "from_secret": "",
+                    }
+                )
+        host = ""
+        ports = []
+        for p in a.get("ports") or []:
+            p = p if isinstance(p, dict) else {"port": p}
+            if not _on(p, answers):
+                continue
+            h = _fill(p.get("host", ""), answers)
+            host = host or h
+            ports.append(
+                {
+                    "port": int(p["port"]),
+                    "protocol": p.get("protocol", "TCP"),
+                    "name": p.get("name", ""),
+                    # true, or a bool question's id (on a MicroCloud address if ticked)
+                    # true, or a bool question's id; never with a host name (a web
+                    # address reaches it through the cluster's web address instead)
+                    "public": not h
+                    and (
+                        bool(answers.get(pub))
+                        if isinstance(pub := p.get("public"), str)
+                        else bool(pub)
+                    ),
+                    "host": h,
+                }
+            )
+        volume = None
+        if v := a.get("volume"):
+            claim = _fill(v.get("claim", ""), answers)
+            volume = {
+                "size_gib": int(_fill(v.get("size", 1), answers) or 1),
+                "mount_path": v["path"],
+                "storage_class": v.get("class", answers["_class"]),
+                "claim": claim,
+            }
+        mounts = [
+            {
+                "claim": _fill(m["claim"], answers),
+                "mount_path": m["path"],
+                "read_only": bool(m.get("read_only")),
+            }
+            for m in a.get("mounts") or []
+            if _on(m, answers) and _fill(m["claim"], answers)
+        ]
+        chk = a.get("check")
+        check = None
+        if chk:
+            check = (
+                {"kind": "tcp", "port": int(chk["tcp"]), "path": "/"}
+                if "tcp" in chk
+                else {"kind": "http", "port": int(chk["port"]), "path": chk.get("path", "/")}
+            )
+        out.append(
+            {
+                "stack": stack,
+                "name": a["name"],
+                "image": a["image"],
+                "replicas": int(a.get("replicas", 1)),
+                "env": env,
+                "secret_env": secret_env,
+                "ports": ports,
+                "address": _fill(a.get("address", ""), answers)
+                if any(p["public"] for p in ports)
+                else "",
+                "tls": answers["_tls"] if host else "",
+                "volume": volume,
+                "mounts": mounts,
+                "command": [_fill(c, answers) for c in a.get("command") or []],
+                "args": [_fill(c, answers) for c in a.get("args") or []],
+                "cpu": str(a.get("cpu", "")),
+                "memory": str(a.get("memory", "")),
+                "check": check,
+                "template": f"{t.id}@{t.version}",
+            }
+        )
+    return out
+
+
+def generated(keys: list[str], have: list[str]) -> dict[str, str]:
+    """New values for the stack secrets it needs that the stack hasn't got (an existing
+    one is never replaced: an app may already use it)."""
+    return {
+        k: "".join(secrets.choice(ALPHABET) for _ in range(SECRET_LENGTH))
+        for k in keys
+        if k not in have
+    }

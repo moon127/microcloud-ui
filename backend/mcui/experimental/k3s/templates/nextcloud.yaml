@@ -1,0 +1,58 @@
+id: nextcloud
+name: Nextcloud
+version: 1
+summary: Nextcloud 35 with MariaDB and Valkey (files, calendars, contacts).
+notes: |
+  Its first start installs it, which takes a few minutes: the admin account is the one
+  asked for here. Nextcloud upgrades one major version at a time (35, then 36): use
+  Update image one step at a time. Database and Valkey passwords are generated stack
+  secrets.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. cloud.example.com, through the cluster's web address"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 80)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: admin_user, kind: text, label: Admin user, default: admin, required: true}
+  - {id: admin_password, kind: password, label: Admin password, required: true}
+  - {id: size, kind: size, label: Its files (GiB), default: 50}
+secrets: [nextcloud-db-password, nextcloud-db-root-password, nextcloud-valkey-password]
+apps:
+  - name: nextcloud-db
+    image: mariadb:11.8
+    env:
+      - {name: MARIADB_DATABASE, value: nextcloud}
+      - {name: MARIADB_USER, value: nextcloud}
+      - {name: MARIADB_PASSWORD, secret: nextcloud-db-password}
+      - {name: MARIADB_ROOT_PASSWORD, secret: nextcloud-db-root-password}
+    args: [mariadbd, --transaction-isolation=READ-COMMITTED, --log-bin=binlog, --binlog-format=ROW]
+    ports: [3306]
+    volume: {path: /var/lib/mysql, size: 10}
+    check: {tcp: 3306}
+  - name: nextcloud-valkey
+    image: valkey/valkey:9
+    env:
+      - {name: VALKEY_PASSWORD, secret: nextcloud-valkey-password}
+    args: [valkey-server, --requirepass, $(VALKEY_PASSWORD)]
+    ports: [6379]
+    check: {tcp: 6379}
+  - name: nextcloud
+    image: nextcloud:35-apache
+    env:
+      - {name: MYSQL_HOST, value: nextcloud-db}
+      - {name: MYSQL_DATABASE, value: nextcloud}
+      - {name: MYSQL_USER, value: nextcloud}
+      - {name: MYSQL_PASSWORD, secret: nextcloud-db-password}
+      - {name: REDIS_HOST, value: nextcloud-valkey}
+      - {name: REDIS_HOST_PASSWORD, secret: nextcloud-valkey-password}
+      - {name: NEXTCLOUD_ADMIN_USER, value: "{{admin_user}}"}
+      - {name: NEXTCLOUD_ADMIN_PASSWORD, answer: admin_password}
+      - {name: NEXTCLOUD_TRUSTED_DOMAINS, value: "{{host}} {{address}}"}
+      # requests reach it through Traefik in the cluster (the pods' network)
+      - {name: TRUSTED_PROXIES, value: 10.42.0.0/16}
+      - {name: OVERWRITEPROTOCOL, value: https, when: _tls}
+      # the client's address from Traefik's headers, checked against TRUSTED_PROXIES
+      - {name: APACHE_DISABLE_REWRITE_IP, value: "1"}
+    ports: [{port: 80, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /var/www/html, size: "{{size}}"}
+    # no health check: its first start copies itself and installs (minutes) before it
+    # listens, and a check would restart it part-way (review)

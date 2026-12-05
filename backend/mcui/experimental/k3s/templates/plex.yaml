@@ -1,0 +1,30 @@
+id: plex
+name: Plex
+version: 1
+summary: Plex Media Server, reading your media from a network share, on a MicroCloud address.
+notes: |
+  Add the media share on the Volumes page first (read-only is fine). Get a claim token at
+  https://plex.tv/claim just before deploying: it expires after 4 minutes, and links the
+  server to your Plex account. Clients find it through plex.tv, at the address it's given
+  here (the form fills in the next free one). No hardware transcoding (no GPU yet).
+questions:
+  - {id: media, kind: share, label: Media (a network share in the stack), required: true}
+  - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
+  - {id: claim, kind: password, label: "Claim token from plex.tv/claim (optional)"}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its library data (GiB), default: 20}
+apps:
+  - name: plex
+    image: plexinc/pms-docker:public
+    env:
+      - {name: PLEX_CLAIM, answer: claim}
+      - {name: ADVERTISE_IP, value: "http://{{address}}:32400/", when: address}
+      - {name: TZ, value: "{{tz}}"}
+      # the user an SMB share's files appear as (1000 by default)
+      - {name: PLEX_UID, value: "1000"}
+      - {name: PLEX_GID, value: "1000"}
+    ports: [{port: 32400, public: true}]
+    address: "{{address}}"
+    volume: {path: /config, size: "{{size}}"}
+    mounts: [{claim: "{{media}}", path: /data, read_only: true}]
+    check: {tcp: 32400}

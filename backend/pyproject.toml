@@ -47,7 +47,7 @@ include = ["mcui*"]
 
 [tool.setuptools.package-data]
 # the built SPA, copied in by `make dist` (absent in a checkout)
-mcui = ["static/**/*"]
+mcui = ["static/**/*", "experimental/k3s/templates/*.yaml"]  # app templates (K5c)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

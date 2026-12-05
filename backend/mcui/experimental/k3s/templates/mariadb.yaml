@@ -1,0 +1,23 @@
+id: mariadb
+name: MariaDB
+version: 1
+summary: A MariaDB 11.8 (LTS) database on its own volume, for other apps in the stack.
+notes: |
+  Other apps in the stack reach it as mariadb:3306. Its passwords are the generated stack
+  secrets mariadb-password (the user's) and mariadb-root-password.
+questions:
+  - {id: database, kind: text, label: Database name, default: app, required: true}
+  - {id: user, kind: text, label: User, default: app, required: true}
+  - {id: size, kind: size, label: Volume (GiB), default: 10}
+secrets: [mariadb-password, mariadb-root-password]
+apps:
+  - name: mariadb
+    image: mariadb:11.8
+    env:
+      - {name: MARIADB_DATABASE, value: "{{database}}"}
+      - {name: MARIADB_USER, value: "{{user}}"}
+      - {name: MARIADB_PASSWORD, secret: mariadb-password}
+      - {name: MARIADB_ROOT_PASSWORD, secret: mariadb-root-password}
+    ports: [3306]
+    volume: {path: /var/lib/mysql, size: "{{size}}"}
+    check: {tcp: 3306}

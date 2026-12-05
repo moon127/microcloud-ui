@@ -82,6 +82,19 @@ async def test_vms(ops):
     gone = respx.delete(INST).mock(return_value=async_resp())
     await ops.delete_vm("web", "dev-1")
     assert gone.called
+    # a stop still going after one wait is waited for to its end before the delete
+    respx.put(f"{INST}/state").mock(return_value=async_resp())
+    waits = respx.get(f"{EP1}/1.0/operations/op1/wait").mock(
+        side_effect=[
+            lxd_ok(op(None, "Running", "")),
+            lxd_ok(op(None, "Success", "")),
+            lxd_ok(op(None, "Success", "")),
+        ]
+    )
+    before = waits.call_count
+    await ops.delete_vm("web", "dev-1")
+    assert waits.call_count - before == 3  # the stop twice, then the delete
+    wait_with()
     respx.get(f"{INST}/state").mock(
         return_value=lxd_ok(
             {

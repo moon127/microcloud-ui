@@ -1,0 +1,78 @@
+id: paperless
+name: Paperless-ngx
+version: 1
+summary: Paperless-ngx 3.5, scanned documents made searchable, with PostgreSQL and Valkey.
+notes: |
+  Documents are kept on its volume, or on a read-write network share. A share as its
+  consume folder takes in files dropped there (a scanner's folder, say). Office documents
+  and email need Gotenberg and Tika (ticked below). Passwords other than the admin's are
+  generated stack secrets.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. docs.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8000)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: admin_user, kind: text, label: Admin user, default: admin, required: true}
+  - {id: admin_password, kind: password, label: Admin password, required: true}
+  - {id: size, kind: size, label: Its data (GiB), default: 20}
+  - {id: documents, kind: share, label: "Documents on a network share (read-write; empty: its volume)"}
+  - {id: consume, kind: share, label: "A consume folder on a network share (read-write, optional)"}
+  - {id: office, kind: bool, label: "Office documents and email (Gotenberg and Tika)"}
+secrets: [paperless-db-password, paperless-valkey-password, paperless-secret-key]
+apps:
+  - name: paperless-db
+    image: postgres:17
+    env:
+      - {name: POSTGRES_DB, value: paperless}
+      - {name: POSTGRES_USER, value: paperless}
+      - {name: POSTGRES_PASSWORD, secret: paperless-db-password}
+      - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+    ports: [5432]
+    volume: {path: /var/lib/postgresql/data, size: 5}
+    check: {tcp: 5432}
+  - name: paperless-valkey
+    image: valkey/valkey:9
+    env:
+      - {name: VALKEY_PASSWORD, secret: paperless-valkey-password}
+    args: [valkey-server, --requirepass, $(VALKEY_PASSWORD)]
+    ports: [6379]
+    check: {tcp: 6379}
+  - name: paperless-gotenberg
+    when: office
+    image: gotenberg/gotenberg:8
+    command: [gotenberg, --chromium-disable-javascript=true, "--chromium-allow-list=^file:///tmp/.*"]
+    ports: [3000]
+    check: {tcp: 3000}
+  - name: paperless-tika
+    when: office
+    image: apache/tika:3.3.1.0  # as Paperless pins it: it doesn't support Tika 4 (review)
+    ports: [9998]
+    check: {tcp: 9998}
+  - name: paperless
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.5
+    env:
+      # first: the Valkey URL below uses it
+      - {name: VALKEY_PASSWORD, secret: paperless-valkey-password}
+      - {name: PAPERLESS_REDIS, value: "redis://:$(VALKEY_PASSWORD)@paperless-valkey:6379"}
+      - {name: PAPERLESS_DBENGINE, value: postgresql}  # else it uses SQLite (review)
+      - {name: PAPERLESS_DBHOST, value: paperless-db}
+      - {name: PAPERLESS_DBNAME, value: paperless}
+      - {name: PAPERLESS_DBUSER, value: paperless}
+      - {name: PAPERLESS_DBPASS, secret: paperless-db-password}
+      - {name: PAPERLESS_SECRET_KEY, secret: paperless-secret-key}
+      - {name: PAPERLESS_URL, value: "https://{{host}}", when: _tls}
+      - {name: PAPERLESS_ADMIN_USER, value: "{{admin_user}}"}
+      - {name: PAPERLESS_ADMIN_PASSWORD, answer: admin_password}
+      - {name: PAPERLESS_MEDIA_ROOT, value: /usr/src/paperless/data/media, unless: documents}
+      # a network folder sends no file events: looked at every minute (review)
+      - {name: PAPERLESS_CONSUMER_POLLING, value: "60", when: consume}
+      - {name: PAPERLESS_TIKA_ENABLED, value: "1", when: office}
+      - {name: PAPERLESS_TIKA_GOTENBERG_ENDPOINT, value: "http://paperless-gotenberg:3000", when: office}
+      - {name: PAPERLESS_TIKA_ENDPOINT, value: "http://paperless-tika:9998", when: office}
+    ports: [{port: 8000, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /usr/src/paperless/data, size: "{{size}}"}
+    mounts:
+      - {claim: "{{documents}}", path: /usr/src/paperless/media}
+      - {claim: "{{consume}}", path: /usr/src/paperless/consume}
+    # no health check: its first start runs migrations before it listens, and a check
+    # would restart it part-way (review)

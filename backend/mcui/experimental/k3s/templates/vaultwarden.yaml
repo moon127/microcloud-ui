@@ -1,0 +1,21 @@
+id: vaultwarden
+name: Vaultwarden
+version: 1
+summary: Vaultwarden, a Bitwarden-compatible password manager; needs a host name with HTTPS.
+https: true
+notes: |
+  Bitwarden apps and the web vault need HTTPS with a certificate the devices trust: Let's
+  Encrypt, or the cluster's CA installed on them. Accounts can be made by anyone until
+  you set SIGNUPS_ALLOWED to false (Edit the app) once yours exist.
+questions:
+  - {id: host, kind: host, label: Host name, required: true, help: "e.g. vault.example.com"}
+  - {id: size, kind: size, label: Its data (GiB), default: 2}
+apps:
+  - name: vaultwarden
+    image: vaultwarden/server:1.37.5
+    env:
+      - {name: DOMAIN, value: "https://{{host}}"}
+      - {name: SIGNUPS_ALLOWED, value: "true"}
+    ports: [{port: 80, host: "{{host}}"}]
+    volume: {path: /data, size: "{{size}}"}
+    check: {port: 80, path: /alive}

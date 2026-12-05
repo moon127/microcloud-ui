@@ -13,11 +13,11 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from mcui.api.deps import AdminDep, ProjectManageDep, ProjectReadDep, ServicesDep
 from mcui.api.instances import ProjectName
-from mcui.experimental.k3s import apps, certs, compose, shares, web
+from mcui.experimental.k3s import apps, certs, compose, shares, templates, web
 from mcui.experimental.k3s.kube import KubeError
 from mcui.experimental.k3s.service import K3s
 from mcui.experimental.k3s.service import Problem as ClusterProblem
@@ -74,6 +74,12 @@ class VolumeIn(BaseModel):
     claim: str = Field(default="", max_length=253)  # an existing claim in the stack
 
 
+class MountIn(BaseModel):
+    claim: str = Field(max_length=253)
+    mount_path: str = Field(max_length=1024)
+    read_only: bool = False
+
+
 class FileIn(BaseModel):
     path: str = Field(max_length=1024)
     content: str = Field(max_length=apps.MAX_FILES_BYTES)
@@ -100,6 +106,8 @@ class Deploy(BaseModel):
     args: list[str] = Field(default_factory=list, max_length=100)
     check: CheckIn | None = None
     files: list[FileIn] = Field(default_factory=list, max_length=apps.MAX_FILES)
+    mounts: list[MountIn] = Field(default_factory=list, max_length=apps.MAX_MOUNTS)  # K5c
+    template: str = Field(default="", max_length=48)  # set by a template's deploy (K5c)
     pull: Literal["", "always", "if-not-present"] = ""
     registry: str = Field(default="", max_length=260)
     registry_username: str = Field(default="", max_length=256)  # write-only, with the
@@ -146,6 +154,8 @@ class Deploy(BaseModel):
             )
             if self.volume
             else None,
+            mounts=[apps.Mount(m.claim.strip(), m.mount_path, m.read_only) for m in self.mounts],
+            template=self.template,
             cpu=self.cpu.strip(),
             memory=self.memory.strip(),
             command=self.command,
@@ -663,6 +673,126 @@ async def delete_stack(
 
 class ComposeFile(BaseModel):
     text: str = Field(min_length=1, max_length=compose.MAX_BYTES)
+
+
+# --- app templates (K5c) --------------------------------------------------------------
+
+TemplateId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9-]{0,30}[a-z0-9]$")]
+
+
+class TemplateIn(BaseModel):
+    stack: str = Field(pattern=K8S_NAME, max_length=63)
+    answers: dict[str, str | int | bool | None] = Field(default_factory=dict, max_length=40)
+
+
+@router.get("/templates")
+async def list_templates(project: ProjectName, _: ProjectReadDep) -> list[dict[str, Any]]:
+    return [t.card() for t in templates.catalogue().values()]
+
+
+async def _template_apps(
+    k3s: K3s, project: str, template: str, body: TemplateIn
+) -> tuple[templates.Template, list[Deploy]]:
+    """Its apps as deploy requests, each checked as the deploy form's are; nothing is
+    deployed unless every one passes."""
+    t = templates.catalogue().get(template)
+    if t is None:
+        raise HTTPException(status_code=404, detail=f"no template {template}")
+    try:
+        answers = templates.answers_of(t, dict(body.answers))
+        bodies = [Deploy(**b) for b in templates.render(t, body.stack, answers)]
+        for b in bodies:
+            apps.check(b.spec(), b.secret_env)
+    except ValidationError as e:
+        raise HTTPException(status_code=400, detail=_first(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    for b in bodies:
+        await _address_ok(k3s, project, b)
+    # the claims it uses: there and free, before anything is deployed (review)
+    claims = [m.claim for b in bodies for m in b.mounts]
+    claims += [b.volume.claim for b in bodies if b.volume and b.volume.claim]
+    await _do(k3s.stacks.claims_ok(project, body.stack, claims))
+    taken = {a["name"] for a in await _do(k3s.stacks.apps(project)) if a["stack"] == body.stack}
+    if clash := sorted(taken & {b.name for b in bodies}):
+        raise HTTPException(
+            status_code=409, detail=f"{body.stack} has {', '.join(clash)} already: another stack?"
+        )
+    return t, bodies
+
+
+def _first(e: ValidationError) -> str:
+    err = e.errors()[0]
+    return f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}"
+
+
+@router.post("/templates/{template}/preview")
+async def preview_template(
+    project: ProjectName, template: TemplateId, body: TemplateIn, _: ProjectManageDep, k3s: K3sDep
+) -> dict[str, Any]:
+    """What it would deploy, every check passed (nothing changed); secret values left out."""
+    t, bodies = await _template_apps(k3s, project, template, body)
+    return {
+        "apps": [
+            {
+                "name": b.name,
+                "image": b.image,
+                "ports": [p.model_dump() for p in b.ports],
+                "volume": b.volume.model_dump() if b.volume else None,
+                "mounts": [m.model_dump() for m in b.mounts],
+                "secret_values": sorted(b.secret_env),  # names only
+            }
+            for b in bodies
+        ],
+        "secrets": t.secrets,
+    }
+
+
+@router.post("/templates/{template}/deploy")
+async def deploy_template(
+    project: ProjectName,
+    template: TemplateId,
+    body: TemplateIn,
+    session: ProjectManageDep,
+    k3s: K3sDep,
+) -> dict[str, Any]:
+    """Its stack secrets (generated, where the stack hasn't them), then its apps in order;
+    the first refusal stops it, saying which were deployed."""
+    t, bodies = await _template_apps(k3s, project, template, body)
+    user = session.user.username
+    if t.secrets:
+        try:
+            have = await k3s.stacks.stack_secret_keys(project, body.stack)
+        except Problem as e:
+            if e.status != 404:
+                raise HTTPException(status_code=e.status, detail=str(e)) from e
+            have = []
+        if new := templates.generated(t.secrets, have):
+            await _do(k3s.stacks.set_stack_secrets(project, body.stack, new, user))
+    done: list[str] = []
+    for b in bodies:
+        try:
+            await k3s.stacks.deploy(
+                project, b.spec(), b.secret_env, user, b.auth(), tls_pem=b.pem()
+            )
+        except (Problem, ClusterProblem, KubeError, LXDError, ValueError) as e:
+            failed = {"app": b.name, "error": str(e)}
+            break
+        done.append(b.name)
+    else:
+        failed = None
+    k3s.store.audit(  # deployed in part too (review)
+        user,
+        "k3s.template",
+        project,
+        detail={
+            "template": f"{t.id}@{t.version}",
+            "stack": body.stack,
+            "apps": done,
+            "failed": failed["app"] if failed else "",
+        },
+    )
+    return {"deployed": done, "failed": failed}
 
 
 @router.post("/compose")

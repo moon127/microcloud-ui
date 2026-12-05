@@ -1,0 +1,47 @@
+id: forgejo
+name: Forgejo
+version: 1
+summary: Forgejo 15 (LTS), Git hosting, with its own PostgreSQL; Git over HTTPS and SSH.
+notes: |
+  Its first page finishes the setup (the database is filled in already) and creates the
+  admin account. Git over SSH needs a MicroCloud address (port 22). The database password
+  is a generated stack secret.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. git.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 3000)", help: "and SSH on port 22"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Repositories (GiB), default: 20}
+secrets: [forgejo-db-password]
+apps:
+  - name: forgejo-db
+    image: postgres:17
+    env:
+      - {name: POSTGRES_DB, value: forgejo}
+      - {name: POSTGRES_USER, value: forgejo}
+      - {name: POSTGRES_PASSWORD, secret: forgejo-db-password}
+      # a folder in the volume: its root has lost+found, which initdb won't share
+      - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+    ports: [5432]
+    volume: {path: /var/lib/postgresql/data, size: 5}
+    check: {tcp: 5432}
+  - name: forgejo
+    image: codeberg.org/forgejo/forgejo:15
+    env:
+      - {name: USER_UID, value: "1000"}
+      - {name: USER_GID, value: "1000"}
+      - {name: FORGEJO__database__DB_TYPE, value: postgres}
+      - {name: FORGEJO__database__HOST, value: "forgejo-db:5432"}
+      - {name: FORGEJO__database__NAME, value: forgejo}
+      - {name: FORGEJO__database__USER, value: forgejo}
+      - {name: FORGEJO__database__PASSWD, secret: forgejo-db-password}
+      - {name: FORGEJO__server__DOMAIN, value: "{{host}}", when: host}
+      - {name: FORGEJO__server__ROOT_URL, value: "https://{{host}}/", when: _tls}
+      - {name: FORGEJO__server__ROOT_URL, value: "http://{{host}}/", when: host, unless: _tls}
+      - {name: FORGEJO__server__ROOT_URL, value: "http://{{address}}:3000/", when: address, unless: host}
+      - {name: FORGEJO__server__SSH_DOMAIN, value: "{{address}}", when: address}
+    ports:
+      - {port: 3000, host: "{{host}}", public: public}
+      - {port: 22, name: ssh, public: public, when: public}
+    address: "{{address}}"
+    volume: {path: /data, size: "{{size}}"}
+    check: {tcp: 3000}

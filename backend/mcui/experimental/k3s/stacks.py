@@ -533,6 +533,27 @@ class Stacks:
         secret = f"{ns}/secrets/{kube.name(apps.secret_name(spec), label=False)}"
         given = {n: val for n, val in secret_values.items() if val}  # empty: keep the set
         # --- checks
+        users: dict[str, set[str]] | None = None
+        for m in spec.mounts:  # other claims (K5c): there, and not another's to share
+            try:
+                mpvc = await k.get(f"{ns}/persistentvolumeclaims/{kube.name(m.claim, label=False)}")
+            except KubeError as e:
+                if e.status == 404:
+                    raise KubeError(f"no claim {m.claim} in stack {spec.stack}", 409) from e
+                raise
+            if await shares.verified(k, mpvc):
+                continue  # a share: any number of apps and replicas
+            if users is None:
+                users = await self._claim_users(k, spec.stack)
+            others = users.get(m.claim, set()) - {spec.name}
+            if others:
+                raise KubeError(
+                    f"{', '.join(sorted(others))} uses claim {m.claim}: one app per claim", 409
+                )
+            modes = (mpvc.get("spec") or {}).get("accessModes") or []
+            m.one_writer = "ReadWriteOnce" in modes
+            if m.one_writer and spec.replicas > 1:
+                raise KubeError(f"claim {m.claim} takes one writer: one replica", 409)
         if v and v.claim:
             try:
                 pvc = await k.get(f"{ns}/persistentvolumeclaims/{kube.name(v.claim, label=False)}")
@@ -612,16 +633,47 @@ class Stacks:
             after.append(("delete", tls, {}))
         return notes, after
 
+    async def claims_ok(self, project: str, stack: str, claims: list[str]) -> None:
+        """Can new apps use these claims of ``stack``: there, and each a share or used by
+        no app; the stack ours or not made yet. Read only: a template's preview (review)."""
+        _not_system(stack)
+
+        async def go(k: Kube) -> None:
+            try:
+                await self._our_stack(k, stack, create=False)
+            except KubeError as e:
+                if e.status != 404:
+                    raise
+                if claims:
+                    raise KubeError(
+                        f"no claim {claims[0]} in stack {stack} (a new stack)", 409
+                    ) from e
+                return
+            users = await self._claim_users(k, stack)
+            for c in claims:
+                try:
+                    pvc = await k.get(
+                        f"{_ns(stack)}/persistentvolumeclaims/{kube.name(c, label=False)}"
+                    )
+                except KubeError as e:
+                    if e.status == 404:
+                        raise KubeError(f"no claim {c} in stack {stack}", 409) from e
+                    raise
+                if users.get(c) and not await shares.verified(k, pvc):
+                    raise KubeError(
+                        f"{', '.join(sorted(users[c]))} uses claim {c}: one app per claim", 409
+                    )
+
+        await self._call(project, go)
+
     async def _claim_users(self, k: Kube, stack: str) -> dict[str, set[str]]:
         """Claim -> the apps mounting it, in the stack: Deployments by their volumes, and
         a StatefulSet's replicas' claims (``data-<app>-<n>``, kept on scale-down too:
         scaling up mounts them again) (K5a review)."""
         users: dict[str, set[str]] = {}
         sts = f"/apis/apps/v1/namespaces/{kube.name(stack)}/statefulsets"
-        names = [
-            str((x.get("metadata") or {}).get("name"))
-            for x in (await k.get(sts)).get("items") or []
-        ]
+        sets = (await k.get(sts)).get("items") or []
+        names = [str((x.get("metadata") or {}).get("name")) for x in sets]
         if names:
             claims = (await k.get(f"{_ns(stack)}/persistentvolumeclaims")).get("items") or []
             for c in claims:
@@ -630,7 +682,8 @@ class Stacks:
                     if re.fullmatch(rf"data-{re.escape(n)}-\d+", cname):
                         users.setdefault(cname, set()).add(n)
         path = f"/apis/apps/v1/namespaces/{kube.name(stack)}/deployments"
-        for d in (await k.get(path)).get("items") or []:
+        # either kind's pod volumes: a StatefulSet's other claims too (K5c review)
+        for d in [*((await k.get(path)).get("items") or []), *sets]:
             vols = (((d.get("spec") or {}).get("template") or {}).get("spec") or {}).get(
                 "volumes"
             ) or []

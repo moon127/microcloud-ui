@@ -1,0 +1,25 @@
+id: jellyfin
+name: Jellyfin
+version: 1
+summary: Jellyfin 12, a free media server, reading your media from a network share.
+notes: |
+  Add the media share on the Volumes page first (read-only is fine): it's at /media in
+  Jellyfin. Its first page creates the admin account. No hardware transcoding (no GPU in
+  the cluster yet); DLNA and network discovery don't cross load balancers: connect by
+  host name or address.
+questions:
+  - {id: media, kind: share, label: Media (a network share in the stack), required: true}
+  - {id: host, kind: host, label: Host name, help: "e.g. media.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8096)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Its configuration and metadata (GiB), default: 10}
+apps:
+  - name: jellyfin
+    image: jellyfin/jellyfin:12
+    env:
+      - {name: JELLYFIN_PublishedServerUrl, value: "https://{{host}}", when: _tls}
+    ports: [{port: 8096, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /config, size: "{{size}}"}
+    mounts: [{claim: "{{media}}", path: /media, read_only: true}]
+    check: {port: 8096, path: /health}

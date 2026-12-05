@@ -65,6 +65,17 @@ class Volume:
 
 
 @dataclass
+class Mount:
+    """Another claim in the stack, mounted too (K5c): a network share (its media, say),
+    or a claim kept from an app deleted earlier."""
+
+    claim: str
+    mount_path: str
+    read_only: bool = False
+    one_writer: bool = False  # ReadWriteOnce: found when deployed; pods replaced, not rolled
+
+
+@dataclass
 class File:
     """A config file, from the app's ConfigMap, mounted at ``path`` (K3b)."""
 
@@ -101,6 +112,8 @@ class AppSpec:
     registry: str = ""  # a private registry's host, its credentials held apart (K3b)
     address: str = ""  # its public ports' address, in a services pool; "": the next free
     kind: str = "deployment"  # or "statefulset": each replica its own volume (K5a)
+    mounts: list[Mount] = field(default_factory=list)  # other claims, mounted too (K5c)
+    template: str = ""  # "<id>@<version>" of the template that made it, for information
     tls: str = ""  # its host names' HTTPS (K4b): "" none, "cluster" its CA, "upload",
     # "letsencrypt" (K4b-2)
 
@@ -109,6 +122,7 @@ PULLS = ("", "always", "if-not-present")
 ADDRESS_ANNOTATION = "microcloud-ui/address"  # the address a LoadBalancer Service asks for
 REGISTRY = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$")
 MAX_FILES = 20
+MAX_MOUNTS = 8
 # the form (files included) is kept in an annotation: all of an object's are at most
 # 256 KiB, and JSON escaping grows text (D102 review)
 MAX_FILES_BYTES = 96 * 1024
@@ -203,6 +217,21 @@ def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
     if sum(len(f.content.encode()) for f in spec.files) > MAX_FILES_BYTES:
         raise ValueError(f"config files are at most {MAX_FILES_BYTES // 1024} KiB together")
     paths = {spec.volume.mount_path} if spec.volume else set()
+    if spec.template and not re.fullmatch(r"[a-z0-9-]{1,40}@[0-9]{1,6}", spec.template):
+        raise ValueError("template: <id>@<version>")
+    if len(spec.mounts) > MAX_MOUNTS:
+        raise ValueError(f"at most {MAX_MOUNTS} other claims")
+    for m in spec.mounts:
+        name(m.claim, "claim name", label=False)
+        if not m.mount_path.startswith("/") or ".." in m.mount_path or "\n" in m.mount_path:
+            raise ValueError(f"{m.mount_path!r} isn't a mount path")
+        if m.mount_path in paths:
+            raise ValueError(f"{m.mount_path} twice")
+        if spec.volume and m.claim in (spec.volume.claim or claim_name(spec),):
+            raise ValueError(f"claim {m.claim} twice")
+        paths.add(m.mount_path)
+    if len({m.claim for m in spec.mounts}) != len(spec.mounts):
+        raise ValueError("a claim twice")
     for f in spec.files:
         if not f.path.startswith("/") or f.path.endswith("/") or ".." in f.path or "\n" in f.path:
             raise ValueError(f"{f.path!r} isn't a file path")
@@ -336,6 +365,18 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
     if spec.volume:
         mounts.append({"name": "data", "mountPath": spec.volume.mount_path})
         volumes.append({"name": "data", "persistentVolumeClaim": {"claimName": claim_name(spec)}})
+    for i, m in enumerate(spec.mounts):  # other claims (K5c)
+        claim_ref: dict[str, Any] = {"claimName": m.claim}
+        if m.read_only:
+            claim_ref["readOnly"] = True
+        volumes.append({"name": f"mount-{i}", "persistentVolumeClaim": claim_ref})
+        mounts.append(
+            {
+                "name": f"mount-{i}",
+                "mountPath": m.mount_path,
+                **({"readOnly": True} if m.read_only else {}),
+            }
+        )
     if spec.files:
         volumes.append({"name": "files", "configMap": {"name": files_name(spec)}})
         mounts += [
@@ -363,8 +404,10 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
             "replicas": spec.replicas,
             "selector": {"matchLabels": {"app.kubernetes.io/name": spec.name}},
             # one writer: the old pod lets go of the volume before the new one starts
+            # a mounted one-writer claim too (K5c review)
             "strategy": {"type": "Recreate"}
-            if spec.volume and spec.volume.storage_class in ONE_WRITER
+            if (spec.volume and spec.volume.storage_class in ONE_WRITER)
+            or any(m.one_writer for m in spec.mounts)
             else {"type": "RollingUpdate"},
             "template": {"metadata": _template_meta(spec, restarted), "spec": pod},
         },
@@ -784,5 +827,7 @@ def spec_of(stack: str, form: dict[str, Any]) -> AppSpec:
         registry=str(form.get("registry", "")),
         address=str(form.get("address", "")),
         kind=str(form.get("kind", "deployment")),
+        mounts=[Mount(**m) for m in form.get("mounts") or []],
+        template=str(form.get("template", "")),
         tls=str(form.get("tls", "")),
     )

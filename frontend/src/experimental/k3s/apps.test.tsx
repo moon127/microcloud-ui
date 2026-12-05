@@ -167,6 +167,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
         tls_key: "",
         volume: { size_gib: 5, mount_path: "/data", storage_class: "ceph", claim: "" },
         files: [],
+        mounts: [],
         cpu: "",
         memory: "",
         command: [],
@@ -879,6 +880,25 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     expect(screen.queryByLabelText(/A volume for each replica/)).toBeNull();
     expect(screen.getByLabelText(/Keep data on a volume/)).toBeDisabled();
     expect(screen.getByLabelText(/Size/)).toBeDisabled();
+  });
+
+  it("mounts other claims of the stack too, read-only by default (K5c)", async () => {
+    vi.spyOn(api, "fetchApps").mockResolvedValue([]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: [] });
+    const deploy = vi.spyOn(api, "deployApp").mockResolvedValue({ status: "deployed" });
+    renderAt(<DeployPage />, { url: "/kubernetes/lab/deploy", path: "/kubernetes/:project/deploy" });
+    const form = within(await screen.findByRole("form", { name: "Deploy an app" }));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: "jf" } });
+    fireEvent.change(form.getByLabelText("Image"), { target: { value: "jellyfin/jellyfin:12" } });
+    fireEvent.click(form.getByRole("button", { name: "Also mount another claim" }));
+    fireEvent.click(form.getByRole("button", { name: "Also mount another claim" }));
+    fireEvent.change(form.getByLabelText("Other claim 1"), { target: { value: "web-data" } });
+    fireEvent.change(form.getByLabelText("Other claim 1 path"), { target: { value: "/media" } });
+    fireEvent.click(form.getByRole("button", { name: "Remove other claim 2" }));
+    expect(form.getByText(/a network share \(any number of apps\)/)).toBeInTheDocument();
+    fireEvent.click(form.getByRole("button", { name: "Deploy" }));
+    await waitFor(() => expect(deploy).toHaveBeenCalled());
+    expect(deploy.mock.calls[0][1].mounts).toEqual([{ claim: "web-data", mount_path: "/media", read_only: true }]);
   });
 
   it("says an app's volume is a network share (K5c)", async () => {

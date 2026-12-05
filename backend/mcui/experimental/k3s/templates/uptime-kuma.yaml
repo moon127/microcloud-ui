@@ -1,0 +1,18 @@
+id: uptime-kuma
+name: Uptime Kuma
+version: 1
+summary: Uptime Kuma 2, a status page and monitor, on its own volume.
+notes: |
+  Its first page creates the admin account.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. status.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 3001)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Its data (GiB), default: 2}
+apps:
+  - name: uptime-kuma
+    image: louislam/uptime-kuma:2
+    ports: [{port: 3001, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /app/data, size: "{{size}}"}
+    check: {tcp: 3001}

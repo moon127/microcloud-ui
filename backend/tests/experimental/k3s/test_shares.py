@@ -291,3 +291,91 @@ async def test_more_review_fixes(cluster, k8s):  # noqa: F811
         await S.delete_stack("web", "media", True, True, "pam", admin=False)
     with pytest.raises(Problem, match="files stay on their servers"):
         await S.delete_stack("web", "media", True, False, "admin")
+
+
+def test_mounts_checked():
+    from mcui.experimental.k3s import apps
+
+    base = AppSpec(stack="media", name="jf", image="x", volume=Volume(5, "/config"))
+    ok = AppSpec(**{**base.__dict__, "mounts": [apps.Mount("films", "/media", True)]})
+    apps.check(ok, {})
+    d = apps.deployment(ok)
+    pod = d["spec"]["template"]["spec"]
+    assert {
+        "name": "mount-0",
+        "persistentVolumeClaim": {"claimName": "films", "readOnly": True},
+    } in pod["volumes"]
+    assert {"name": "mount-0", "mountPath": "/media", "readOnly": True} in pod["containers"][0][
+        "volumeMounts"
+    ]
+    assert apps.spec_of("media", apps.form_of(d)).mounts == ok.mounts
+    for mounts, says in (
+        ([apps.Mount("films", "/config")], "/config twice"),
+        ([apps.Mount("films", "media")], "isn't a mount path"),
+        ([apps.Mount("films", "/a"), apps.Mount("films", "/b")], "a claim twice"),
+        ([apps.Mount("Bad", "/a")], "isn't a valid claim name"),
+        ([apps.Mount(f"c{i}", f"/m{i}") for i in range(9)], "at most 8"),
+    ):
+        with pytest.raises(ValueError, match=says):
+            apps.check(AppSpec(**{**base.__dict__, "mounts": mounts}), {})
+    with pytest.raises(ValueError, match="claim old twice"):
+        apps.check(
+            AppSpec(
+                **{
+                    **base.__dict__,
+                    "volume": Volume(1, "/c", "ceph", "old"),
+                    "mounts": [apps.Mount("old", "/m")],
+                }
+            ),
+            {},
+        )
+
+
+async def test_mounts_deployed(cluster, k8s):  # noqa: F811
+    from mcui.experimental.k3s import apps
+
+    k, _ = cluster
+    o = k8s.objects
+    o[f"{NS}/media"] = {"metadata": {"name": "media", "labels": OURS}}
+    S = k.stacks
+    await S.add_share("web", "media", Share(**NFS.__dict__), None, "admin")
+    jf = AppSpec(
+        stack="media",
+        name="jf",
+        image="x",
+        replicas=2,
+        volume=Volume(5, "/config", "cephfs"),
+        mounts=[apps.Mount("films", "/media", True)],
+    )
+    await S.deploy("web", jf, {}, "admin")
+    await S.deploy(
+        "web", AppSpec(**{**jf.__dict__, "name": "plex"}), {}, "admin"
+    )  # a share: shared
+    with pytest.raises(Problem, match="no claim nope"):
+        await S.deploy(
+            "web",
+            AppSpec(**{**jf.__dict__, "name": "x", "mounts": [apps.Mount("nope", "/m")]}),
+            {},
+            "admin",
+        )
+    # an ordinary claim another app uses: refused; one writer: one replica
+    o[f"{PVC}/kept"] = {
+        "metadata": {"name": "kept", "namespace": "media"},
+        "spec": {"accessModes": ["ReadWriteOnce"]},
+    }
+    with pytest.raises(Problem, match="takes one writer"):
+        await S.deploy(
+            "web",
+            AppSpec(**{**jf.__dict__, "name": "y", "mounts": [apps.Mount("kept", "/k")]}),
+            {},
+            "admin",
+        )
+    one = AppSpec(
+        **{**jf.__dict__, "name": "y", "replicas": 1, "mounts": [apps.Mount("kept", "/k")]}
+    )
+    await S.deploy("web", one, {}, "admin")
+    with pytest.raises(Problem, match="y uses claim kept"):
+        await S.deploy("web", AppSpec(**{**one.__dict__, "name": "z"}), {}, "admin")
+    # the share can't be deleted while mounted
+    with pytest.raises(Problem, match="uses films"):
+        await S.delete_claim("web", "media", "films", "admin", admin=True)

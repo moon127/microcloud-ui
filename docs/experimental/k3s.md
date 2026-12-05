@@ -303,6 +303,98 @@ MicroCloud members and the app can run on any node.
 
 ![Adding a network share](../screenshots/k3s-shares.png)
 
+**Also mount (K5c):** in the deploy form, **Also mount another claim** adds another claim
+of the stack at a path, read-only by default: a network share (any number of apps can
+mount one), or a claim kept from an app deleted earlier (one app at a time, one replica
+if it has one writer). Up to eight. A claim mounted so can't be deleted while the app
+has it.
+
+**Templates (K5c):** the cluster's **Apps** section has **From a template**: ready-made
+stacks of apps with a few questions.
+
+| Template | Apps (images) | Notes |
+|---|---|---|
+| PostgreSQL | `postgres:18` | reached as `postgresql:5432`; password the stack secret `postgresql-password` |
+| MariaDB | `mariadb:11.8` (LTS) | `mariadb:3306`; `mariadb-password`, `mariadb-root-password` |
+| Valkey | `valkey/valkey:9` | Redis-compatible, with a password (`valkey-password`) |
+| WordPress | `wordpress:7`, `mariadb:11.8` | its first page sets up the site |
+| Nextcloud | `nextcloud:35-apache`, `mariadb:11.8`, `valkey/valkey:9` | the admin account asked for; installs on first start (minutes); upgrade one major at a time |
+| Uptime Kuma | `louislam/uptime-kuma:2` | |
+| Forgejo | `codeberg.org/forgejo/forgejo:15` (LTS), `postgres:17` | Git over SSH on a MicroCloud address (port 22) |
+| Vaultwarden | `vaultwarden/server:1.37.5` | needs a host name with HTTPS the devices trust; turn sign-ups off once your accounts exist |
+| Plex | `plexinc/pms-docker:public` | media from a network share; on a MicroCloud address; a claim token from plex.tv/claim (4 minutes) |
+| Jellyfin | `jellyfin/jellyfin:12` | media from a network share, at `/media` |
+| Immich | `ghcr.io/immich-app/immich-server:v3`, `…/immich-machine-learning:v3`, Immich's PostgreSQL, `valkey/valkey:9` | heavy (machine learning wants 2 to 4 GiB); uploads on a volume or a read-write share; existing photos read-only at `/mnt/photos` |
+| Paperless-ngx | `ghcr.io/paperless-ngx/paperless-ngx:3.5`, `postgres:17`, `valkey/valkey:9`, optionally `gotenberg/gotenberg:8` and `apache/tika:4.2.0` | the admin account asked for; documents and a consume folder can be shares |
+
+- **Choose one** (**Use it**), then answer its questions: the stack (a new one, or one of
+  the cluster's: a share must be in the same stack as its apps), host name (with the
+  HTTPS choice the deploy form has) or a MicroCloud address, sizes, shares, and where new
+  volumes go (`ceph`, or `local` where the cluster has it). Ticking "on a MicroCloud
+  address" fills in the next free one (which Plex, Nextcloud and Forgejo also need to know
+  to trust or advertise it). **Check it** runs the deploy form's checks for every app
+  (names, ports, host names, addresses, and that each share or claim it uses is in the
+  stack and free) and lists what it'll make; nothing is deployed until **Deploy**, and a
+  changed answer needs checking again. Shares offered are the stack's; another stack
+  clears them.
+- **Passwords:** those you'll use (Nextcloud's or Paperless's admin) are asked and kept
+  as the app's write-only secret values; the apps' own (databases, Valkey, Paperless's
+  secret key) are generated as stack secrets, 32 random characters, never shown, and an
+  existing one is never replaced.
+- **Deploy** makes the stack secrets, then the apps in order (what's needed first); the
+  first refusal stops it and says which were deployed (audited either way). To try again,
+  delete the apps it made (keeping their volumes, if you like) and deploy it again into
+  the same stack: its stack secrets are kept, so a kept database volume still matches
+  (delete a stack secret only with the volume that uses it). Its apps are then ordinary apps
+  (edit, Update image, scale, snapshot their volumes); each keeps which template made it
+  (`<id>@<version>`), for information only.
+- **Images** are the projects' own official ones, pinned to a major version (an exact one
+  where none is published), never `latest`: **Update image** moves them on. Canonical's
+  `ubuntu/*` images exist for PostgreSQL, MySQL and Valkey (with Ubuntu's security
+  maintenance, at Ubuntu's versions): edit the app to use one, after checking its
+  documentation (paths and variables can differ).
+- An app's name is the template's (`wordpress`, `wordpress-db`…): deploying one into a
+  stack that has those apps is refused (choose another stack).
+- **One at a time on a small cluster:** each template pulls its images (Nextcloud,
+  Paperless and Immich are hundreds of MB each) and starts its databases. Seen live: five
+  templates at once (eleven apps) on one 4-CPU node with its disk on Ceph slowed the
+  cluster's own database enough that k3s restarted itself; it recovered within two
+  minutes. Deploy big ones one after another (wait for **Ready**), or give the cluster
+  three nodes.
+- **Health checks:** Nextcloud and Paperless have none: their first start installs or
+  migrates for minutes before they listen, and a check would restart them part-way.
+  Nextcloud runs its background jobs as pages are used ("AJAX"); set up cron later if
+  wanted.
+- **Shares and owners:** Jellyfin and Immich run as root, so on an NFS export with
+  `root_squash` they can read but not write; SMB shares appear as user 1000 (Plex and
+  Paperless run as 1000 here). Paperless's consume folder on a share is looked at every
+  minute (a network folder sends no file events).
+
+![Templates](../screenshots/k3s-templates.png)
+
+![Deploying a template](../screenshots/k3s-template.png)
+
+**Writing a template:** a template is a YAML file in
+`backend/mcui/experimental/k3s/templates/`, named after its `id`; the module
+`templates.py` describes the format, and the twelve files are examples. In short:
+`questions` (kinds `text`, `password`, `host`, `size`, `share`, `bool`, `address`;
+`default`, `required`, `help`, `when` naming a tick question), `secrets` (stack secrets
+generated when missing), `https: true` if a host name needs HTTPS, and `apps` in order,
+each as the deploy form has it: `name`, `image`, `env` (`value`, `secret` for a stack
+secret, or `answer` for a password question), `ports` (`port`, `protocol`, `name`,
+`host`, `public`: true or a tick question), `address`, `volume` (`path`, `size`,
+`claim`, `class`), `mounts` (`claim`, `path`, `read_only`), `check` (`tcp`, or `port`
+and `path`), `command`, `args`, `cpu`, `memory`, `replicas`; anything else is refused.
+`{{id}}` puts an answer in, only in env values, port host names, the address, a volume's
+size and claim, a mount's claim, the command and args; a password never goes in a slot
+(it would be in plain sight), only as `answer:`. `when`/`unless` (a question, or `_tls`
+for HTTPS) leave apps, variables, ports and mounts out. Bump its `version` when it changes.
+The tests load every file and render it with sample answers through the deploy form's
+checks (`make test`), so a mistake shows there. Templates ship inside the app: on a bundle
+or container install, a new one means building it again (a file dropped into an install
+goes with the next upgrade). Pull requests with new templates are welcome once
+microcloud-ui is released for others.
+
 **MicroCloud addresses (K4a):** tick **On a MicroCloud address** for a port, and the app
 is reached from outside the cluster at an address of the cluster's **services** pool
 (cluster admins add one on the Kubernetes page, beside the API pools), on that same
@@ -653,6 +745,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K19 | A StatefulSet of three replicas on `ceph`; scale it to 2 and back; update its image; delete it with its volumes | One pod per node, `data-<app>-0..2` bound, each its own data; `<app>-0.<app>` resolves from another replica; scaled down, the third claim kept and its data back on scale-up; rolled one by one; claims and LXD volumes gone |
 | K21 | Volumes page: grow an app's claim, then edit the app; snapshot it, change its data, restore the snapshot to a new claim and deploy an app on it; delete the snapshot, then the unused claims | Grown online (df in the pod), the edit keeps the size; the snapshot ready and an LXD snapshot of the volume; the restored claim has the old data; LXD volumes and snapshots gone |
 | K22 | Your NAS: add an NFS export (read-only) and an SMB share with a read-only account; deploy two apps on the NFS share and one on the SMB share; change the SMB password to a wrong one and restart its app | Both mounted, files readable, writes refused on read-only; both apps on one share; the wrong password said in the app's events (`FailedMount`) |
+| K23 | From a template: WordPress on a MicroCloud address, Nextcloud with a host name and HTTPS, Jellyfin and Plex on your NAS share, Immich with uploads on a share, Paperless with office documents | Each checked, then deployed in order; each starts and answers; generated passwords never shown; deploying one twice into a stack refused |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
@@ -1036,7 +1129,7 @@ role matching the app's role) could come later.
 | **K4** | Exposing: the load-balancer controller (OVN), network pools beside uplink pools, web addresses through Traefik with uploaded certificates | medium |
 | **K5a** | StatefulSets (a volume per replica, stable names, spread over nodes) and a `local` StorageClass on a local LXD pool | medium |
 | **K5b** | The Volumes page: claims, growing, snapshots and restoring to a new claim | medium |
-| **K5c** | Network shares (NFS, SMB) as claims; then app templates (twelve, media ones on shares) | medium |
+| **K5c** | Network shares (NFS, SMB) as claims; other claims mounted too; twelve app templates (media ones on shares) | medium |
 | **K5** | Later: Helm listing and install, Jobs and CronJobs, image update checks, add nodes, GPUs for transcoding, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each

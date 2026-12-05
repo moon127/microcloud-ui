@@ -1,0 +1,23 @@
+id: postgresql
+name: PostgreSQL
+version: 1
+summary: A PostgreSQL 18 database on its own volume, for other apps in the stack.
+notes: |
+  Other apps in the stack reach it as postgresql:5432. Its password is the stack secret
+  postgresql-password (generated; use it from an app as a stack secret).
+questions:
+  - {id: database, kind: text, label: Database name, default: app, required: true}
+  - {id: user, kind: text, label: User, default: app, required: true}
+  - {id: size, kind: size, label: Volume (GiB), default: 10}
+secrets: [postgresql-password]
+apps:
+  - name: postgresql
+    image: postgres:18
+    env:
+      - {name: POSTGRES_DB, value: "{{database}}"}
+      - {name: POSTGRES_USER, value: "{{user}}"}
+      - {name: POSTGRES_PASSWORD, secret: postgresql-password}
+    ports: [5432]
+    # PostgreSQL 18 keeps its data in a versioned folder under this one
+    volume: {path: /var/lib/postgresql, size: "{{size}}"}
+    check: {tcp: 5432}

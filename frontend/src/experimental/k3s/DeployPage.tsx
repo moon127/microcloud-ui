@@ -122,6 +122,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
   const sts = kind === "statefulset";
   const localPool = clusterInfo.data?.cluster?.local_pool ?? "";
   const [files, setFiles] = useState(f?.files ?? []);
+  const [mounts, setMounts] = useState(f?.mounts ?? []);
   const [cpu, setCpu] = useState(f?.cpu ?? "");
   const [memory, setMemory] = useState(f?.memory ?? "");
   const [check, setCheck] = useState(f?.check ?? null);
@@ -188,6 +189,8 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
       tls_key: anyHost && tls === "upload" ? cert.key : "",
       volume: vol,
       files: files.filter((x) => x.path),
+      mounts: mounts.filter((m) => m.claim && m.mount_path),
+      ...(f?.template ? { template: f.template } : {}),
       cpu,
       memory,
       command: lines(command),
@@ -550,6 +553,35 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
         )}
         {editing && sts && <p className="muted">A StatefulSet&apos;s volumes keep their size and class here; grow each claim on its own.</p>}
         {editing && <p className="muted">A volume can grow, not shrink. Taken out, it&apos;s kept until the app is deleted.</p>}
+        {mounts.map((m, i) => (
+          <p className="actions" key={i}>
+            <select aria-label={`Other claim ${i + 1}`} value={m.claim} onChange={(e) => setMounts(mounts.map((x, j) => (j === i ? { ...x, claim: e.target.value } : x)))}>
+              <option value="">choose a claim</option>
+              {[...new Set([...(here?.claims ?? []), ...(m.claim ? [m.claim] : [])])]
+                .filter((c) => c !== vol?.claim && c !== `${name}-data`)
+                .map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+            </select>
+            <label>
+              at <input aria-label={`Other claim ${i + 1} path`} value={m.mount_path} placeholder="/media" onChange={(e) => setMounts(mounts.map((x, j) => (j === i ? { ...x, mount_path: e.target.value } : x)))} />
+            </label>
+            <label>
+              <input type="checkbox" checked={m.read_only} onChange={(e) => setMounts(mounts.map((x, j) => (j === i ? { ...x, read_only: e.target.checked } : x)))} /> read-only
+            </label>
+            <button type="button" aria-label={`Remove other claim ${i + 1}`} onClick={() => setMounts(mounts.filter((_, j) => j !== i))}>
+              Remove
+            </button>
+          </p>
+        ))}
+        <p className="actions">
+          <button type="button" disabled={mounts.length >= 8} onClick={() => setMounts([...mounts, { claim: "", mount_path: "", read_only: true }])}>
+            Also mount another claim
+          </button>
+        </p>
+        {mounts.length > 0 && (
+          <p className="muted">Another claim of the stack: a network share (any number of apps), or a claim kept from an app deleted earlier.</p>
+        )}
       </fieldset>
 
       <fieldset>

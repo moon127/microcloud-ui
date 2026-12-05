@@ -237,6 +237,10 @@ export interface AppForm {
   check: { kind: "http" | "tcp"; port: number; path: string } | null;
   /** config files, mounted read-only (K3b) */
   files?: { path: string; content: string }[];
+  /** other claims of the stack, mounted too (network shares, kept claims; K5c) */
+  mounts?: { claim: string; mount_path: string; read_only: boolean }[];
+  /** the template that made it, "<id>@<version>" (K5c) */
+  template?: string;
   /** "": by the tag (latest or none: always) */
   pull?: "" | "always" | "if-not-present";
   /** a private registry's host; its credentials are write-only */
@@ -353,6 +357,48 @@ export const setShareCredentials = (project: string, stack: string, claim: strin
   send<{ status: string }>("PUT", `${sp(project, stack)}/shares/${encodeURIComponent(claim)}/credentials`, body);
 export const deleteSnapshot = (project: string, stack: string, snapshot: string) =>
   send<{ status: string }>("DELETE", `${sp(project, stack)}/snapshots/${encodeURIComponent(snapshot)}`);
+/** An app template (K5c): a ready-made stack of apps and the questions it asks. */
+export interface TemplateQuestion {
+  id: string;
+  kind: "text" | "password" | "host" | "size" | "share" | "bool" | "address";
+  label: string;
+  default: string | number | boolean | null;
+  required: boolean;
+  help: string;
+  /** asked only when this bool question is ticked */
+  when?: string;
+}
+export interface TemplateCard {
+  id: string;
+  name: string;
+  version: number;
+  summary: string;
+  notes: string;
+  /** a host name needs HTTPS */
+  https?: boolean;
+  apps: { name: string; image: string; when: string }[];
+  questions: TemplateQuestion[];
+}
+export type Answers = Record<string, string | number | boolean | null>;
+export interface TemplatePreview {
+  apps: {
+    name: string;
+    image: string;
+    ports: { port: number; protocol: string; public: boolean; host: string }[];
+    volume: { size_gib: number; mount_path: string; storage_class: string; claim: string } | null;
+    mounts: { claim: string; mount_path: string; read_only: boolean }[];
+    secret_values: string[];
+  }[];
+  secrets: string[];
+}
+export const fetchTemplates = (project: string) => api<TemplateCard[]>(`${p(project)}/templates`);
+export const previewTemplate = (project: string, id: string, stack: string, answers: Answers) =>
+  send<TemplatePreview>("POST", `${p(project)}/templates/${encodeURIComponent(id)}/preview`, { stack, answers });
+export const deployTemplate = (project: string, id: string, stack: string, answers: Answers) =>
+  send<{ deployed: string[]; failed: { app: string; error: string } | null }>("POST", `${p(project)}/templates/${encodeURIComponent(id)}/deploy`, {
+    stack,
+    answers,
+  });
 export const caUrl = (project: string) => `${p(project)}/cluster/ca.crt`;
 export interface AcmeSettings {
   email: string;
