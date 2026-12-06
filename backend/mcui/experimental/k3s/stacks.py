@@ -21,7 +21,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import replace
 from typing import Any
 
-from mcui.experimental.k3s import apps, certs, images, kube, shares, storage
+from mcui.experimental.k3s import apps, certs, helm, images, kube, shares, storage
 from mcui.experimental.k3s.apps import AppSpec
 from mcui.experimental.k3s.kube import Kube, KubeError
 
@@ -64,6 +64,8 @@ KIND_NAMES = {
 MANUAL = "cronjob.kubernetes.io/instantiate"  # a run started by hand, as kubectl marks it
 RERUN_WAIT = 0.25  # s between looks for a job's last run to go (K5d)
 RERUN_TRIES = 40
+HELM_WAIT = 2.0  # s between looks for a stack's charts to be uninstalled (K5e)
+HELM_TRIES = 30
 
 
 async def _find(k: Kube, stack: str, name: str) -> dict[str, Any]:
@@ -1011,6 +1013,106 @@ class Stacks:
         self.audit(user, "k3s.app.run", project, detail={"stack": stack, "app": name, "run": run})
         return run
 
+    # --- Helm (K5e) -----------------------------------------------------------------
+
+    async def helm_list(self, project: str) -> dict[str, Any]:
+        result: dict[str, Any] = await self._call(project, helm.listing)
+        return result
+
+    async def helm_detail(self, project: str, release: str, values: bool) -> dict[str, Any]:
+        """A chart installed here: its form (values only for ``values``: they may hold
+        passwords) and its controller Job's state and log."""
+
+        async def go(k: Kube) -> dict[str, Any]:
+            obj = await helm.mine_or_refuse(k, release)
+            c = helm.chart_of(obj)
+            return {
+                **helm.summary(obj),
+                "values": c.values if values else None,
+                **await helm.job_state(k, obj),
+            }
+
+        result: dict[str, Any] = await self._call(project, go)
+        return result
+
+    async def helm_install(self, project: str, c: helm.Chart, user: str) -> None:
+        """A chart into a stack of ours (made if new), through a HelmChart."""
+        try:
+            helm.check(c)
+        except ValueError as e:
+            raise Problem(str(e), 400) from e
+        _not_system(c.stack)
+
+        async def go(k: Kube) -> None:
+            if await _exists(k, f"{helm.CHARTS}/{c.name}"):
+                raise KubeError(f"the cluster has a chart {c.name} already", 409)
+            await self._our_stack(k, c.stack, create=True)
+            # a release of that name installed otherwise (the helm command): the
+            # controller would upgrade it to this chart, and Uninstall remove it (review)
+            sel = f"owner=helm,name={c.name}"
+            if (await k.get(f"{_ns(c.stack)}/secrets", labelSelector=sel)).get("items"):
+                raise KubeError(
+                    f"{c.stack} has a Helm release {c.name} already (installed otherwise)", 409
+                )
+            try:
+                await k.create(helm.CHARTS, helm.helmchart(c))
+            except KubeError as e:
+                if e.status == 409:
+                    raise KubeError(f"the cluster has a chart {c.name} already", 409) from e
+                raise
+            # the create's fields the apply's alone: an upgrade can drop one (review)
+            await _adopt_softly(k, f"{helm.CHARTS}/{c.name}", c.name)
+
+        await self._call(project, go)
+        self.audit(
+            user,
+            "k3s.helm.install",
+            project,
+            detail={
+                "release": c.name,
+                "stack": c.stack,
+                "chart": c.chart,
+                "repo": c.repo,
+                "version": c.version,
+            },
+        )
+
+    async def helm_upgrade(self, project: str, c: helm.Chart, user: str) -> None:
+        """Its version or values changed: the controller upgrades it. Its stack, chart and
+        repository stay (another chart is another release)."""
+        try:
+            helm.check(c)
+        except ValueError as e:
+            raise Problem(str(e), 400) from e
+
+        async def go(k: Kube) -> None:
+            had = helm.chart_of(await helm.mine_or_refuse(k, c.name))
+            repo = helm.repo_url(c.repo) if c.repo else ""
+            if (had.stack, had.chart, had.repo.rstrip("/")) != (c.stack, c.chart, repo):
+                raise KubeError("a release's stack and chart stay: install another", 409)
+            path = f"{helm.CHARTS}/{c.name}"
+            await k.adopt(path)  # so a version emptied ("the newest") goes (review)
+            await k.apply(path, helm.helmchart(c))
+
+        await self._call(project, go)
+        self.audit(
+            user,
+            "k3s.helm.upgrade",
+            project,
+            detail={"release": c.name, "stack": c.stack, "repo": c.repo, "version": c.version},
+        )
+
+    async def helm_uninstall(self, project: str, release: str, user: str) -> None:
+        """Its HelmChart deleted: the controller uninstalls the release (its volumes as
+        the chart says; usually kept)."""
+
+        async def go(k: Kube) -> None:
+            await helm.mine_or_refuse(k, release)
+            await k.delete(f"{helm.CHARTS}/{kube.name(release)}")
+
+        await self._call(project, go)
+        self.audit(user, "k3s.helm.uninstall", project, detail={"release": release})
+
     async def pause(self, project: str, stack: str, name: str, paused: bool, user: str) -> None:
         """A scheduled job's schedule paused or resumed (K5d), through its form, so an edit
         keeps it. Run now still works while paused."""
@@ -1452,6 +1554,16 @@ class Stacks:
                     for i in items
                     if kind != "job" or not _cron_run(i)
                 ]
+            # charts installed into it (K5e): their HelmCharts are in kube-system, and
+            # would install them again into a stack that's gone
+            charts = [
+                c
+                for c in (await k.get(helm.CHARTS)).get("items") or []
+                if helm.mine(c) and helm.chart_of(c).stack == stack
+            ]
+            apps += [f"chart {helm.chart_of(c).name}" for c in charts]
+            if charts and not admin:  # as installing and uninstalling them (review)
+                raise KubeError(f"{stack} has Helm charts: cluster admins delete it", 409)
             if apps and not with_apps:
                 raise KubeError(
                     f"{stack} still has apps ({', '.join(sorted(apps))}): delete them first, "
@@ -1490,7 +1602,28 @@ class Stacks:
                 for c in items
                 if shares.is_share(c)
             ]
+            # uninstalled first, while its stack (where Helm keeps the release) is there
+            for c in charts:
+                await k.delete(f"{helm.CHARTS}/{helm.chart_of(c).name}")
+            # one wait for them all, inside a reverse proxy's 90 s (review)
+            waiting = [f"{helm.CHARTS}/{helm.chart_of(c).name}" for c in charts]
+            for _ in range(HELM_TRIES):
+                waiting = [p for p in waiting if await _exists(k, p)]
+                if not waiting:
+                    break
+                await asyncio.sleep(HELM_WAIT)
+            if waiting:
+                raise KubeError(
+                    f"chart {waiting[0].rsplit('/', 1)[1]} is still being uninstalled: delete "
+                    f"{stack} again in a minute (an uninstall that keeps failing shows in its "
+                    "job on the Helm page)",
+                    409,
+                )
             await k.delete(_ns(stack))  # its apps, services and the rest go with it
+            # a chart installed into it meanwhile would wait for it for ever (review)
+            for c in (await k.get(helm.CHARTS)).get("items") or []:
+                if helm.mine(c) and helm.chart_of(c).stack == stack:
+                    await k.delete(f"{helm.CHARTS}/{helm.chart_of(c).name}")
             for claim, vol in share_vols:
                 if vol:
                     await storage.delete_share_volume(k, stack, claim, vol)

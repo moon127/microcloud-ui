@@ -204,6 +204,7 @@ const BACKUP: AppDetail = {
   events: [],
   update: null,
 };
+const HELMCHART = { name: "hello", namespace: "kube-system", stack: "tools", chart: "podinfo", repo: "https://stefanprodan.github.io/podinfo", version: "6.9.2", mine: true, job: "helm-install-hello", deleting: false };
 const LOG = [
   "2026-11-11T09:00:03.120Z connecting to db:5432",
   "2026-11-11T09:00:03.402Z migrations: up to date (42)",
@@ -312,6 +313,27 @@ export const K3S_DEMO: Record<string, unknown> = {
     "2026-11-11T02:30:04.211Z pg_dump: dumping shop",
     "2026-11-11T02:31:11.930Z wrote /backups/shop-2026-11-11.sql.gz (184 MiB)",
   ].join("\n"),
+  // Helm (K5e): k3s's own, cert-manager, and a chart installed here
+  "/api/experimental/k3s/projects/lab/helm": {
+    releases: [
+      { name: "cert-manager", namespace: "cert-manager", revision: 1, status: "deployed", chart: "cert-manager", chart_version: "v1.19.1", app_version: "v1.19.1", updated: "2026-11-10T08:12:40Z", description: "Install complete", helmchart: { name: "cert-manager", namespace: "kube-system", stack: "cert-manager", chart: "cert-manager", repo: "https://charts.jetstack.io", version: "v1.19.1", mine: false, job: "helm-install-cert-manager", deleting: false } },
+      { name: "traefik", namespace: "kube-system", revision: 1, status: "deployed", chart: "traefik", chart_version: "37.1.1", app_version: "v3.5.1", updated: "2026-11-10T08:03:02Z", description: "Install complete", helmchart: { name: "traefik", namespace: "kube-system", stack: "", chart: "traefik", repo: "", version: "", mine: false, job: "helm-install-traefik", deleting: false } },
+      { name: "hello", namespace: "tools", revision: 2, status: "deployed", chart: "podinfo", chart_version: "6.9.2", app_version: "6.9.2", updated: "2026-11-11T14:20:09Z", description: "Upgrade complete", helmchart: HELMCHART },
+    ],
+  },
+  "/api/experimental/k3s/projects/lab/helm/hello": {
+    ...HELMCHART,
+    values: "replicaCount: 2\nui:\n  message: Hello from the lab\n",
+    state: "succeeded",
+    reason: "",
+    log: [
+      "Upgrading hello",
+      "+ helm_v3 upgrade --namespace tools --version 6.9.2 hello podinfo/podinfo --values /config/values-01_HelmChart.yaml",
+      "Release \"hello\" has been upgraded. Happy Helming!",
+      "STATUS: deployed",
+      "REVISION: 2",
+    ].join("\n"),
+  },
   "/api/experimental/k3s/projects/lab/updates": {
     at: 1762840800,
     error: "",

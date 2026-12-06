@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from mcui.api.deps import AdminDep, ProjectManageDep, ProjectReadDep, ServicesDep
 from mcui.api.instances import ProjectName
-from mcui.experimental.k3s import apps, certs, compose, shares, templates, web
+from mcui.experimental.k3s import apps, certs, compose, helm, shares, templates, web
 from mcui.experimental.k3s.kube import KubeError
 from mcui.experimental.k3s.service import K3s
 from mcui.experimental.k3s.service import Problem as ClusterProblem
@@ -816,6 +816,81 @@ TemplateId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9-]{0,30}[a-z0-9]$")]
 class TemplateIn(BaseModel):
     stack: str = Field(pattern=K8S_NAME, max_length=63)
     answers: dict[str, str | int | bool | None] = Field(default_factory=dict, max_length=40)
+
+
+# --- Helm (K5e): listed for anyone who sees the project; cluster admins change ---------
+
+Release = Annotated[str, Path(pattern=r"^[a-z]([a-z0-9-]{0,51}[a-z0-9])?$", max_length=53)]
+
+
+class ChartIn(BaseModel):
+    name: str = Field(max_length=53)
+    stack: str = Field(pattern=K8S_NAME, max_length=63)
+    chart: str = Field(max_length=300)
+    repo: str = Field(default="", max_length=500)
+    version: str = Field(default="", max_length=64)
+    values: str = Field(default="", max_length=helm.MAX_VALUES)
+
+    def chart_(self) -> helm.Chart:
+        return helm.Chart(
+            name=self.name,
+            stack=self.stack,
+            chart=self.chart.strip(),
+            repo=self.repo.strip(),
+            version=self.version.strip(),
+            values=self.values,
+        )
+
+
+@router.get("/helm")
+async def helm_list(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> dict[str, Any]:
+    return await _do(k3s.stacks.helm_list(project))
+
+
+@router.get("/helm-versions")
+async def helm_versions(
+    project: ProjectName,
+    _: AdminDep,
+    k3s: K3sDep,
+    repo: Annotated[str, Query(max_length=500)],
+    chart: Annotated[str, Query(max_length=100)],
+) -> dict[str, Any]:
+    """A chart's versions in a repository (its index.yaml), newest first."""
+    return {"versions": await _do(k3s.helm_versions(repo, chart))}
+
+
+@router.get("/helm/{release}")
+async def helm_detail(
+    project: ProjectName, release: Release, _: AdminDep, k3s: K3sDep
+) -> dict[str, Any]:
+    """A chart installed here: its form (values too) and its install Job's state and log."""
+    return await _do(k3s.stacks.helm_detail(project, release, values=True))
+
+
+@router.post("/helm")
+async def helm_install(
+    project: ProjectName, body: ChartIn, session: AdminDep, k3s: K3sDep
+) -> dict[str, str]:
+    await _do(k3s.stacks.helm_install(project, body.chart_(), session.user.username))
+    return {"status": "installing"}
+
+
+@router.put("/helm/{release}")
+async def helm_upgrade(
+    project: ProjectName, release: Release, body: ChartIn, session: AdminDep, k3s: K3sDep
+) -> dict[str, str]:
+    if body.name != release:
+        raise HTTPException(status_code=400, detail="a release's name can't change")
+    await _do(k3s.stacks.helm_upgrade(project, body.chart_(), session.user.username))
+    return {"status": "upgrading"}
+
+
+@router.delete("/helm/{release}")
+async def helm_uninstall(
+    project: ProjectName, release: Release, session: AdminDep, k3s: K3sDep
+) -> dict[str, str]:
+    await _do(k3s.stacks.helm_uninstall(project, release, session.user.username))
+    return {"status": "uninstalling"}
 
 
 @router.get("/templates")

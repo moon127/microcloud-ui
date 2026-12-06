@@ -24,6 +24,7 @@ COLLECTIONS = {
     "statefulsets",
     "jobs",
     "cronjobs",
+    "helmcharts",
     "services",
     "secrets",
     "persistentvolumeclaims",
@@ -149,11 +150,13 @@ class FakeK8s:
             sel = request.url.params.get("labelSelector")
             if sel:
                 have = (obj.get("metadata") or {}).get("labels") or {}
-                terms = [x.split("=", 1) for x in sel.split(",")]
-                # key=value, or a bare key: it's set (as the API server takes them)
+                # key=value, key in (a,b), or a bare key: it's set (as the API server)
+                sets = re.findall(r"([\w./-]+) in \(([^)]*)\)", sel)
+                rest = re.sub(r"[\w./-]+ in \([^)]*\)", "", sel)
+                terms = [x.split("=", 1) for x in rest.split(",") if x]
                 if any(
                     (t[0] not in have) if len(t) == 1 else have.get(t[0]) != t[1] for t in terms
-                ):
+                ) or any(have.get(key) not in vals.split(",") for key, vals in sets):
                     continue
             out.append(obj)
         return out

@@ -24,10 +24,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
+import yaml
 
 from mcui import experimental
 from mcui.alerts.store import Alert
-from mcui.experimental.k3s import addresses, certs, dnstest, images, lbs, nodes, shares, web
+from mcui.experimental.k3s import addresses, certs, dnstest, helm, images, lbs, nodes, shares, web
 from mcui.experimental.k3s.kube import Kube, KubeError
 from mcui.experimental.k3s.nodes import Size
 from mcui.experimental.k3s.ops import LOCAL_DRIVERS, Ops
@@ -147,6 +148,7 @@ CHANNELS_URL = "https://update.k3s.io/v1-release/channels"
 UPDATES_EVERY = 6 * 3600  # apps' images checked for newer ones (K5d)
 UPDATES_GAP = 60  # Check now: not again within this
 UPDATES_TIMEOUT = 300.0  # a whole check
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # an index can be megabytes
 AUTO = "auto"  # the API address to pick from the uplink's pools when the cluster is made
 PICK_TRIES = 5  # something outside the app may take the one picked first
 IMAGE_RACE = "UNIQUE constraint failed: images"  # LXD's parallel pulls of one image
@@ -1939,6 +1941,30 @@ class K3s:
             }
             for it in items
         }
+
+    async def helm_versions(self, repo: str, chart: str) -> list[str]:
+        """A chart's versions, from its repository's index.yaml (K5e): https, to an address
+        that can be a repository, capped, no redirects to elsewhere unchecked."""
+        try:
+            url = helm.repo_url(repo) + "/index.yaml"
+        except ValueError as e:
+            raise Problem(str(e)) from e
+        try:
+            r, body, _ = await self.registry._send(
+                "GET", url, {"accept": "application/x-yaml, text/yaml, */*"}, None, helm.MAX_INDEX
+            )
+        except images.RegistryError as e:
+            raise Problem(f"the repository: {e}") from e
+        if r.status_code != 200:
+            raise Problem(f"the repository's index.yaml: HTTP {r.status_code}")
+
+        def read() -> list[str]:  # off the event loop, both (review)
+            return helm.versions(yaml.load(body, Loader=_YAML_LOADER), chart)  # noqa: S506
+
+        try:
+            return await asyncio.to_thread(read)
+        except (yaml.YAMLError, ValueError) as e:
+            raise Problem(str(e).splitlines()[0][:300]) from e
 
     def _update_alert(self, project: str) -> Alert | None:
         """An info alert while apps have a newer build or version in their major; a new

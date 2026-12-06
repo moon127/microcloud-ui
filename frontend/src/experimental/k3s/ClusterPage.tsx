@@ -1052,6 +1052,9 @@ function Apps({ project }: { project: string }) {
           <Link className="button" to={`/kubernetes/${q}/compose`}>
             Import a Compose file
           </Link>
+          <Link className="button" to={`/kubernetes/${q}/helm`}>
+            Helm charts
+          </Link>
           {ours.length > 0 && (
             <button
               type="button"
@@ -1075,6 +1078,11 @@ function Apps({ project }: { project: string }) {
           {updates.data.at
             ? `Images last checked for newer ones ${new Date(updates.data.at * 1000).toLocaleString()}${updates.data.error ? ` (${updates.data.error})` : ""}; every six hours.`
             : "Images not checked for newer ones yet: they are every six hours."}
+        </p>
+      )}
+      {!manage && !apps.error && (
+        <p>
+          <Link to={`/kubernetes/${q}/helm`}>Helm charts</Link>
         </p>
       )}
       {going.length > 0 && <p className="muted">Being deleted: {going.join(", ")}.</p>}

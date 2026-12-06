@@ -117,8 +117,9 @@ class Kube:
         body: Any = None,
         params: dict[str, str] | None = None,
         content_type: str = "application/json",
+        accept: str = "application/json",
     ) -> Any:
-        headers = {"accept": "application/json"}
+        headers = {"accept": accept}
         content = None
         if body is not None:
             content = json.dumps(body).encode()

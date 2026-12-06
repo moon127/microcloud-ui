@@ -187,7 +187,12 @@ class Registry:
         return url
 
     async def _send(
-        self, method: str, url: str, headers: dict[str, str], auth: Any = None
+        self,
+        method: str,
+        url: str,
+        headers: dict[str, str],
+        auth: Any = None,
+        limit: int = MAX_BODY,
     ) -> tuple[httpx.Response, bytes, str]:
         """One request (redirects followed by hand, each checked), its body capped; and
         the address it was answered from."""
@@ -200,7 +205,7 @@ class Registry:
                     body = bytearray()
                     async for chunk in r.aiter_bytes():
                         body += chunk
-                        if len(body) > MAX_BODY:
+                        if len(body) > limit:
                             raise RegistryError(f"{host}: an answer too big")
             except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
                 raise RegistryError(f"{host}: {type(e).__name__}") from e

@@ -597,6 +597,62 @@ export const setStackSecrets = (project: string, stack: string, values: Record<s
 export const deleteStack = (project: string, stack: string, withApps: boolean, withVolumes: boolean) =>
   send<{ status: string }>("DELETE", `${s(project, stack)}?with_apps=${withApps}&with_volumes=${withVolumes}`);
 
+// --- Helm (K5e) -------------------------------------------------------------------------
+
+/** A k3s HelmChart: the chart a release came from; mine: installed here (changeable). */
+export interface HelmChartRow {
+  name: string;
+  namespace: string;
+  stack: string;
+  chart: string;
+  repo: string;
+  version: string;
+  mine: boolean;
+  job: string;
+  deleting: boolean;
+}
+
+/** A Helm release, as Helm keeps it in the cluster (its values never listed). */
+export interface HelmRelease {
+  name: string;
+  namespace: string;
+  revision: number;
+  /** deployed, failed, pending-*, uninstalling; installing or deleting before Helm has it */
+  status: string;
+  chart: string;
+  chart_version: string;
+  app_version: string;
+  updated: string;
+  description: string;
+  helmchart: HelmChartRow | null;
+}
+
+/** A chart installed here, as a cluster admin sees it: its values and its last Job. */
+export interface HelmDetail extends HelmChartRow {
+  values: string | null;
+  state: string;
+  reason: string;
+  log: string;
+}
+
+export interface ChartIn {
+  name: string;
+  stack: string;
+  chart: string;
+  repo: string;
+  version: string;
+  values: string;
+}
+
+const h = (project: string) => `${p(project)}/helm`;
+export const fetchHelm = (project: string) => api<{ releases: HelmRelease[] }>(h(project));
+export const fetchHelmDetail = (project: string, release: string) => api<HelmDetail>(`${h(project)}/${encodeURIComponent(release)}`);
+export const installChart = (project: string, body: ChartIn) => send<{ status: string }>("POST", h(project), body);
+export const upgradeChart = (project: string, body: ChartIn) => send<{ status: string }>("PUT", `${h(project)}/${encodeURIComponent(body.name)}`, body);
+export const uninstallChart = (project: string, release: string) => send<{ status: string }>("DELETE", `${h(project)}/${encodeURIComponent(release)}`);
+export const fetchChartVersions = (project: string, repo: string, chart: string) =>
+  api<{ versions: string[] }>(`${p(project)}/helm-versions?repo=${encodeURIComponent(repo)}&chart=${encodeURIComponent(chart)}`);
+
 // --- Compose files (K3c) ---------------------------------------------------------------
 
 /** One service of a Compose file, as a deploy form to check (nothing deployed yet). */

@@ -506,6 +506,40 @@ changes until you choose it.
   oddly says why on the app's page; one image takes at most a minute, the whole check
   five. A tag list is read up to 5,000 tags.
 
+**Helm charts (K5e):** **Helm charts** under the cluster's apps lists the cluster's Helm
+releases (anyone who can see the project): name, namespace, chart and version, app
+version, status, revision and when. It reads them from where Helm keeps them in the
+cluster, so releases installed with the `helm` command show too, as do the cluster's own
+(k3s's Traefik, cert-manager, the storage and share drivers); those are shown, never
+changed here. A release's values are never listed (they may hold passwords).
+
+- **Install a chart** (cluster admins): a release name (unique in the cluster; not one of
+  the cluster's own charts' names, `cert-manager`, `traefik`, `traefik-crd`,
+  `lxd-csi-driver`, `csi-driver-nfs`, `csi-driver-smb`, which the app may install later;
+  nor a release the stack has from the `helm` command, which would be taken over), a stack
+  (an existing one or a new one: Pod Security baseline applies to the chart's pods, so
+  charts that need privileged pods or host paths fail there), the chart's name and its
+  repository's https URL, or an `oci://registry/path/chart` reference, a version (empty
+  for the newest; **Show its versions** reads the repository's index) and values as
+  YAML. It goes through k3s's own Helm controller (no `helm` in the app): a HelmChart in
+  `kube-system` that the controller installs from a Job.
+- **A chart installed here:** click its name for its controller Job's state and the end
+  of its log (where an install's error shows), **Change version or values** (an upgrade
+  in place; its stack and chart stay: another chart is another release) and
+  **Uninstall** (the controller runs `helm uninstall`; volumes the chart made usually
+  stay, as the chart says). There's no rollback: change back to the older version.
+- **Deleting a stack** with charts in it is for cluster admins; it asks, as for its apps,
+  and uninstalls them first (Helm keeps a release in its stack). If they take over a
+  minute, that's said and the stack is left: delete it again shortly. An uninstall that
+  keeps failing (a chart's broken hook) shows in its job's log on the Helm page.
+- **A failed release** shows Helm's reason under its status, to anyone who can see the
+  project (Helm's message, not its values).
+- **Why cluster admins:** a chart's install Job runs with cluster-wide rights, and a
+  chart can make anything (cluster roles, other namespaces' objects), as YAML can; its
+  values are kept in the cluster as given, readable with the kubeconfig.
+
+![Helm charts](../screenshots/k3s-helm.png)
+
 **MicroCloud addresses (K4a):** tick **On a MicroCloud address** for a port, and the app
 is reached from outside the cluster at an address of the cluster's **services** pool
 (cluster admins add one on the Kubernetes page, beside the API pools), on that same
@@ -859,6 +893,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K23 | From a template: WordPress on a MicroCloud address, Nextcloud with a host name and HTTPS, Jellyfin and Plex on your NAS share, Immich with uploads on a share, Paperless with office documents | Each checked, then deployed in order; each starts and answers; generated passwords never shown; deploying one twice into a stack refused |
 | K24 | A scheduled job (`alpine`, `date >> /out/log` on a `cephfs` claim) every minute; Run now; Pause, then Resume; a job that exits 1 with one retry; delete both | A run a minute, Run now's marked "by hand"; paused: no runs, Run now still works; the failing job's two pods and "BackoffLimitExceeded"; deleted with their pods |
 | K25 | An app on `nginx:1.26` and one on `latest`; Check images now | 1.26: a newer version in its major (Use it updates); `latest`: current until the tag moves; a private registry's image checked with its credentials |
+| K26 | Helm: install a small chart (e.g. a single-pod one) into a new stack with a value set; change its version; uninstall it; delete a stack with a chart in it | The release listed (deployed, revision 1 then 2), its Job's log; the value in effect; uninstalled and gone from the list; the stack's chart uninstalled before the stack goes |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
@@ -1175,7 +1210,8 @@ both reached from the LAN; a pool overlapping DHCP refused; the network deleted 
 - Secrets and ConfigMaps (values hidden).
 - Namespaces.
 - CronJobs and Jobs: the apps' form (K5d, built: "Jobs and scheduled jobs" above).
-- Helm releases installed in the cluster: listed, read-only at first.
+- Helm releases: listed; charts installed through k3s's controller (K5e, built: "Helm
+  charts" above).
 
 ## Who can do what
 
@@ -1184,7 +1220,8 @@ The app's project grants (D81) carry over:
 | Role in the project | Can |
 |---|---|
 | viewer (any role that can see the project) | See clusters, apps, pods, their logs and events (an app's own pods only, never the cluster's system ones). |
-| manage (project admin or cluster admin) | Everything: deploying, restarting, scaling and deleting apps, running and pausing jobs, checking images for updates now, stack secrets, creating, upgrading and deleting clusters, exposing apps, and downloading the kubeconfig. |
+| cluster admin | Also: installing, changing and uninstalling Helm charts (K5e), and editing an app's YAML. |
+| manage (project admin or cluster admin) | Everything else: deploying, restarting, scaling and deleting apps, running and pausing jobs, checking images for updates now, stack secrets, creating, upgrading and deleting clusters, exposing apps, and downloading the kubeconfig. |
 
 For now, manage means cluster admins: clusters are in unrestricted projects, and a
 project user's manage right needs a restricted one (D81). Operators doing apps but not
@@ -1244,7 +1281,8 @@ role matching the app's role) could come later.
 | **K5b** | The Volumes page: claims, growing, snapshots and restoring to a new claim | medium |
 | **K5c** | Network shares (NFS, SMB) as claims; other claims mounted too; twelve app templates (media ones on shares); shares defined once per cluster and added to stacks as used, a stack picker | medium |
 | **K5d** | Jobs and scheduled jobs (CronJobs): run once, on a schedule, run now, pause, runs and their logs; image update checks: a tag's new build and newer versions, every six hours, an info alert | medium |
-| **K5** | Later: Helm listing and install (K5e), per-user kubeconfigs (K5f), add nodes (K5g), GPUs for transcoding, container nodes in unrestricted projects | each small to medium |
+| **K5e** | Helm: the cluster's releases listed (however installed); charts installed, upgraded and uninstalled by cluster admins through k3s's Helm controller, into stacks | medium |
+| **K5** | Later: per-user kubeconfigs (K5f), add nodes (K5g), GPUs for transcoding, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each
 pushes to edge with the feature switched off.
