@@ -164,6 +164,21 @@ export const upgradeCluster = (project: string, version: string) =>
   send<{ status: string }>("POST", `${p(project)}/cluster/upgrade`, { version });
 export const kubeconfigUrl = (project: string) => `${p(project)}/cluster/kubeconfig`;
 
+/** A per-user kubeconfig (K5f): whose, as what, until when (the token isn't kept). */
+export interface KubeconfigRow {
+  username: string;
+  role: "cluster-admin" | "view";
+  issued_at: number;
+  expires_at: number;
+}
+/** Everyone's (cluster admins) or one's own; and what one's own would be allowed. */
+export const fetchKubeconfigs = (project: string) =>
+  api<{ kubeconfigs: KubeconfigRow[]; role: "cluster-admin" | "view" | null }>(`${p(project)}/cluster/kubeconfigs`);
+export const myKubeconfig = (project: string, days: number) =>
+  send<{ kubeconfig: string; file: string }>("POST", `${p(project)}/cluster/kubeconfig/mine`, { days });
+export const revokeKubeconfig = (project: string, username: string) =>
+  send<{ status: string }>("DELETE", `${p(project)}/cluster/kubeconfigs/${encodeURIComponent(username)}`);
+
 // --- apps and stacks (K3a) -------------------------------------------------------------
 
 export interface Stack {

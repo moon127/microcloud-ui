@@ -334,6 +334,15 @@ export const K3S_DEMO: Record<string, unknown> = {
       "REVISION: 2",
     ].join("\n"),
   },
+  // per-user kubeconfigs (K5f)
+  "/api/experimental/k3s/projects/lab/cluster/kubeconfigs": {
+    role: "cluster-admin",
+    kubeconfigs: [
+      { username: "admin", role: "cluster-admin", issued_at: 1762840800, expires_at: 1765432800 },
+      { username: "dana", role: "view", issued_at: 1762844400, expires_at: 1763449200 },
+      { username: "ops-bot", role: "cluster-admin", issued_at: 1762500000, expires_at: 1770276000 },
+    ],
+  },
   "/api/experimental/k3s/projects/lab/updates": {
     at: 1762840800,
     error: "",

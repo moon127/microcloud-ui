@@ -28,7 +28,20 @@ import yaml
 
 from mcui import experimental
 from mcui.alerts.store import Alert
-from mcui.experimental.k3s import addresses, certs, dnstest, helm, images, lbs, nodes, shares, web
+from mcui.auth import policy
+from mcui.experimental.k3s import (
+    addresses,
+    certs,
+    dnstest,
+    helm,
+    images,
+    kube,
+    kubeaccess,
+    lbs,
+    nodes,
+    shares,
+    web,
+)
 from mcui.experimental.k3s.kube import Kube, KubeError
 from mcui.experimental.k3s.nodes import Size
 from mcui.experimental.k3s.ops import LOCAL_DRIVERS, Ops
@@ -134,6 +147,16 @@ TABLES = [
         updated_at REAL NOT NULL,
         PRIMARY KEY (project, name)
     )""",
+    # per-user kubeconfigs (K5f): whose, with what role, until when (the token isn't kept)
+    """CREATE TABLE exp_k3s_kubeconfigs (
+        project TEXT NOT NULL,
+        username TEXT NOT NULL,
+        person TEXT NOT NULL,
+        role TEXT NOT NULL,
+        issued_at REAL NOT NULL,
+        expires_at REAL NOT NULL,
+        PRIMARY KEY (project, username)
+    )""",
 ]
 SECRET_COLUMNS = ("token", "kubeconfig", "dns_key_secret")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
@@ -148,6 +171,13 @@ CHANNELS_URL = "https://update.k3s.io/v1-release/channels"
 UPDATES_EVERY = 6 * 3600  # apps' images checked for newer ones (K5d)
 UPDATES_GAP = 60  # Check now: not again within this
 UPDATES_TIMEOUT = 300.0  # a whole check
+ACCESS_EVERY = 60.0  # per-user kubeconfigs' accounts checked against people's roles (K5f)
+ACCESS_TICK = 15.0  # how often the loop looks for a check due
+# never a viewer's, whatever labels say: the cluster's own and the app's (K5f review)
+SYSTEM_NAMESPACES = frozenset(
+    {"kube-system", "kube-public", "kube-node-lease", "lxd-csi", "cert-manager", "mcui-users"}
+)
+MANAGED = "app.kubernetes.io/managed-by=microcloud-ui"
 _YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # an index can be megabytes
 AUTO = "auto"  # the API address to pick from the uplink's pools when the cluster is made
 PICK_TRIES = 5  # something outside the app may take the one picked first
@@ -267,6 +297,11 @@ class K3s:
         self.registry = images.Registry(self._registry_http)
         self._updates: dict[str, dict[str, Any]] = {}
         self._forgot: dict[tuple[str, str], float] = {}  # (project, stack/app) -> when
+        # per-user kubeconfigs (K5f): when each project's accounts were last checked
+        self._access_at: dict[str, float] = {}
+        self._access_task: dict[str, asyncio.Task[None]] = {}
+        self._access_locks: dict[str, asyncio.Lock] = {}
+        self._access_loop: asyncio.Task[None] | None = None
         self._updating: dict[str, asyncio.Task[dict[str, Any]]] = {}
         self.lbs = lbs.Controller(self)  # Services' MicroCloud addresses (K4a)
         self.stacks.changed = self.lbs.kick
@@ -293,12 +328,14 @@ class K3s:
     async def start(self) -> None:
         """With the app (Services.start): Services' load balancers looked after."""
         self._lbs_task = asyncio.create_task(self.lbs.run())
+        self._access_loop = asyncio.create_task(self.access_loop())  # K5f
 
     async def aclose(self) -> None:
-        if self._lbs_task is not None:
-            self._lbs_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._lbs_task
+        for task in (self._lbs_task, self._access_loop):
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
         for t in self._updating.values():
             t.cancel()
         for t in self._updating.values():
@@ -1587,6 +1624,7 @@ class K3s:
             await ops.set_project_key(project, LOWLEVEL, None)
         # its shares first: a crash between leaves none for a new cluster to inherit (review)
         self.db.execute("DELETE FROM exp_k3s_shares WHERE project = ?", (project,))
+        self.db.execute("DELETE FROM exp_k3s_kubeconfigs WHERE project = ?", (project,))
         self.db.execute("DELETE FROM exp_k3s_clusters WHERE project = ?", (project,))
         self._status.pop(project, None)
         await self.stacks.forget(project)  # its API client goes too
@@ -1851,6 +1889,247 @@ class K3s:
                 )
         return out + out_images
 
+    # --- per-user kubeconfigs (K5f) -----------------------------------------------------
+
+    @staticmethod
+    def kube_role(user: Any, project: str) -> str | None:
+        """What a person's kubeconfig may do in ``project``'s cluster: everything for
+        cluster admins only (a project user's manage right needs a restricted project,
+        which a cluster's isn't: D81; review), ``view`` in the stacks for anyone else who
+        sees it."""
+        if user.role == "admin":
+            return kubeaccess.ADMIN
+        if policy.allowed(user, project, "read"):
+            return kubeaccess.VIEW
+        return None
+
+    def kubeconfig_rows(self, project: str, username: str | None = None) -> list[dict[str, Any]]:
+        sql = (
+            "SELECT username, person, role, issued_at, expires_at FROM exp_k3s_kubeconfigs "
+            "WHERE project = ?"
+        )
+        args: tuple[Any, ...] = (project,)
+        if username is not None:
+            sql += " AND username = ?"
+            args += (username,)
+        cur = self.db.execute(sql + " ORDER BY username", args)
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
+
+    def person(self, username: str) -> str:
+        """Who a username is now: its id and when it was made (an id can be used again
+        once the last user is deleted; review). "" for none."""
+        r = self.db.execute(
+            "SELECT id, created_at FROM users WHERE username = ?", (username,)
+        ).fetchone()
+        return f"{r[0]}:{r[1]!r}" if r else ""
+
+    def _access_lock(self, project: str) -> asyncio.Lock:
+        return self._access_locks.setdefault(project, asyncio.Lock())
+
+    async def user_kubeconfig(self, project: str, user: Any, days: int) -> str:
+        """A kubeconfig of ``user``'s own: their account made (or bound again to their
+        role now) and a token for it, valid ``days``. Recorded first, so an account made
+        is always one the check and Revoke know of (review)."""
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        role = self.kube_role(user, project)
+        if role is None:
+            raise Problem(f"{user.username} can't see {project}")
+        if not 1 <= days <= kubeaccess.MAX_DAYS:
+            raise Problem(f"a kubeconfig lasts 1 to {kubeaccess.MAX_DAYS} days")
+        creds = kube.credentials(self.kubeconfig(project))
+
+        who = self.person(user.username)
+        async with self._access_lock(project):
+            had = self.kubeconfig_rows(project, user.username)
+
+            async def go(k: Kube) -> str:
+                if had and had[0]["person"] != who:  # another person of that name
+                    await self._unbind(k, user.username)
+                await self._bind(k, user.username, who, role)
+                sa = kubeaccess.account(user.username)
+                got = await k.request(
+                    "POST",
+                    f"/api/v1/namespaces/{kubeaccess.NAMESPACE}/serviceaccounts/{sa}/token",
+                    body=kubeaccess.token_request(days),
+                )
+                token = str(((got or {}).get("status") or {}).get("token") or "")
+                if not token:
+                    raise KubeError("the cluster gave no token", 502)
+                return token
+
+            now = self.clock()
+            keep = had[0]["expires_at"] if had and had[0]["person"] == who else 0.0
+            # the longest of theirs: a shorter one doesn't cut an older one short (review)
+            self.db.execute(
+                "INSERT OR REPLACE INTO exp_k3s_kubeconfigs (project, username, person, "
+                "role, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (project, user.username, who, role, now, max(keep, now + days * 86400)),
+            )
+            token = await self.stacks._call(project, go)
+        self.store.audit(
+            user.username, "k3s.kubeconfig.mine", project, detail={"role": role, "days": days}
+        )
+        return kubeaccess.kubeconfig(creds.server, creds.ca, row["name"], user.username, token)
+
+    async def _bind(self, k: Kube, username: str, person: str, role: str) -> None:
+        """Their account, and its bindings as ``role`` says (and no others)."""
+        ns = f"/api/v1/namespaces/{kubeaccess.NAMESPACE}"
+        try:
+            await k.get(ns)
+        except KubeError as e:
+            if e.status != 404:
+                raise
+            with contextlib.suppress(KubeError):  # made meanwhile: fine
+                await k.create("/api/v1/namespaces", kubeaccess.namespace())
+        sa = kubeaccess.account(username)
+        try:
+            have = await k.get(f"{ns}/serviceaccounts/{sa}")
+            whose = ((have.get("metadata") or {}).get("annotations") or {}).get(
+                kubeaccess.USER_ANNOTATION
+            )
+            if whose not in (None, username):  # never another's account (review)
+                raise KubeError(f"the account for {username} is {whose}'s", 409)
+        except KubeError as e:
+            if e.status != 404:
+                raise
+        await k.apply(
+            f"{ns}/serviceaccounts/{sa}", kubeaccess.service_account(username, person, role)
+        )
+        crb = f"/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/mcui-{sa}"
+        stacks = await self._stack_names(k)
+        if role == kubeaccess.ADMIN:
+            await k.apply(crb, kubeaccess.cluster_binding(username))
+        else:
+            await k.delete(crb)
+        for stack in await self._bound_stacks(k, username):
+            if role == kubeaccess.ADMIN or stack not in stacks:
+                await k.delete(_rb_path(stack, sa))
+        if role == kubeaccess.VIEW:
+            for stack in stacks:
+                try:
+                    await k.apply(_rb_path(stack, sa), kubeaccess.view_binding(username, stack))
+                except KubeError as e:  # one stack going meanwhile: the rest still (review)
+                    log.info("k3s kubeconfig of %s in %s: %s", username, stack, e)
+
+    async def _stack_names(self, k: Kube) -> list[str]:
+        """The app's stacks: namespaces it made (its label and Pod Security baseline), not
+        being deleted, never the cluster's own, whatever their labels say (review)."""
+        items = (await k.get("/api/v1/namespaces", labelSelector=MANAGED)).get("items") or []
+        out = []
+        for n in items:
+            meta = n.get("metadata") or {}
+            name = str(meta.get("name"))
+            labels = meta.get("labels") or {}
+            if (
+                name in SYSTEM_NAMESPACES
+                or labels.get("pod-security.kubernetes.io/enforce") != "baseline"
+                or (n.get("status") or {}).get("phase") == "Terminating"
+            ):
+                continue
+            out.append(name)
+        return sorted(out)
+
+    async def _bound_stacks(self, k: Kube, username: str) -> list[str]:
+        sel = f"{kubeaccess.USER_LABEL}={kubeaccess.account(username)}"
+        items = (
+            await k.get("/apis/rbac.authorization.k8s.io/v1/rolebindings", labelSelector=sel)
+        ).get("items") or []
+        return [str((b.get("metadata") or {}).get("namespace")) for b in items]
+
+    async def revoke_kubeconfig(self, project: str, username: str, by: str) -> None:
+        """Their account deleted: every token for it stops working (within seconds: the
+        API server caches a token's check briefly). Works with no record too."""
+        if self.row(project) is None:
+            raise Problem(f"project {project} has no cluster")
+        async with self._access_lock(project):
+            await self._revoke(project, username)
+        self.store.audit(by, "k3s.kubeconfig.revoke", project, detail={"user": username})
+
+    async def _revoke(self, project: str, username: str) -> None:
+        async def go(k: Kube) -> None:
+            await self._unbind(k, username)
+
+        await self.stacks._call(project, go)
+        self.db.execute(
+            "DELETE FROM exp_k3s_kubeconfigs WHERE project = ? AND username = ?",
+            (project, username),
+        )
+
+    async def _unbind(self, k: Kube, username: str) -> None:
+        sa = kubeaccess.account(username)
+        await k.delete(f"/api/v1/namespaces/{kubeaccess.NAMESPACE}/serviceaccounts/{sa}")
+        await k.delete(f"/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/mcui-{sa}")
+        for stack in await self._bound_stacks(k, username):
+            await k.delete(_rb_path(stack, sa))
+
+    async def access_loop(self) -> None:
+        """Every cluster's kubeconfigs checked against people's roles, on its own loop:
+        not with the alerts, which can be switched off (review)."""
+        while True:
+            for row in self.rows():
+                self._access_due(row["project"])
+            await asyncio.sleep(ACCESS_TICK)
+
+    def _access_due(self, project: str) -> None:
+        """Check the project's kubeconfigs in the background, every ``ACCESS_EVERY``."""
+        row = self.row(project)
+        if row is None or row["state"] not in ("ready", "upgrading"):
+            return
+        if not self.kubeconfig_rows(project):
+            return
+        if self.clock() - self._access_at.get(project, 0.0) < ACCESS_EVERY:
+            return
+        if (t := self._access_task.get(project)) is None or t.done():
+            self._access_at[project] = self.clock()
+            self._access_task[project] = asyncio.create_task(self._check_access(project))
+
+    async def _check_access(self, project: str) -> None:
+        """Each kubeconfig's person: gone (or another of that name), no longer seeing
+        the project, or expired, and their account goes; their role changed, or a new
+        stack, and it's bound again. Revocations first, each row on its own: one that
+        fails stops no other (review)."""
+        rows = self.kubeconfig_rows(project)
+        keep = []
+        for r in rows:
+            user = self.store.get_user(r["username"])
+            same = user is not None and self.person(r["username"]) == r["person"]
+            role = self.kube_role(user, project) if same else None
+            if role is None or r["expires_at"] < self.clock():
+                try:
+                    async with self._access_lock(project):
+                        await self._revoke(project, r["username"])
+                    self.store.audit(
+                        "microcloud-ui",
+                        "k3s.kubeconfig.revoke",
+                        project,
+                        detail={"user": r["username"], "why": "role or expiry"},
+                    )
+                except Exception as e:  # noqa: BLE001 - tried again next time; never lost
+                    log.warning("k3s kubeconfig of %s in %s: %s", r["username"], project, e)
+            else:
+                keep.append((r, user, role))
+        for r, user, role in keep:
+            try:
+                async with self._access_lock(project):
+                    if not self.kubeconfig_rows(project, r["username"]):
+                        continue  # revoked meanwhile: not made again (review)
+
+                    async def go(k: Kube, u: Any = user, to: str = role) -> None:
+                        await self._bind(k, u.username, self.person(u.username), to)
+
+                    await self.stacks._call(project, go)
+                    if role != r["role"]:
+                        self.db.execute(
+                            "UPDATE exp_k3s_kubeconfigs SET role = ? WHERE project = ? AND "
+                            "username = ?",
+                            (role, project, r["username"]),
+                        )
+            except Exception as e:  # noqa: BLE001 - tried again next time; never lost
+                log.warning("k3s kubeconfig of %s in %s: %s", r["username"], project, e)
+
     # --- image updates (K5d) -------------------------------------------------------------
 
     def updates(self, project: str) -> dict[str, Any]:
@@ -2072,6 +2351,12 @@ class K3s:
         if row is None or not row["kubeconfig"]:
             raise Problem("no kubeconfig yet: the cluster isn't ready")
         return str(row["kubeconfig"])
+
+
+def _rb_path(stack: str, sa: str) -> str:
+    return (
+        f"/apis/rbac.authorization.k8s.io/v1/namespaces/{kube.name(stack)}/rolebindings/mcui-{sa}"
+    )
 
 
 def _key(version: str) -> tuple[int, int, int]:

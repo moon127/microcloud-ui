@@ -8,6 +8,7 @@ import ClustersPage from "./ClustersPage";
 
 afterEach(() => vi.restoreAllMocks());
 beforeEach(() => {
+  vi.spyOn(api, "fetchKubeconfigs").mockResolvedValue({ kubeconfigs: [], role: "cluster-admin" });
   // the cluster page's Apps section (K3a; its own tests are in apps.test.tsx)
   vi.spyOn(api, "fetchApps").mockResolvedValue([]);
   vi.spyOn(api, "fetchStacks").mockResolvedValue([]);
@@ -216,7 +217,7 @@ describe("k3s clusters (D102)", () => {
     expect(nodes).toHaveTextContent("Ready, v1.37.2+k3s1");
     expect(nodes).toHaveTextContent("not Ready");
     expect(screen.getByText("https://192.0.2.20:6443")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Download kubeconfig" })).toHaveAttribute("href", "/api/experimental/k3s/projects/lab/cluster/kubeconfig");
+    expect(await screen.findByRole("link", { name: "The cluster's admin kubeconfig" })).toHaveAttribute("href", "/api/experimental/k3s/projects/lab/cluster/kubeconfig");
     fireEvent.click(screen.getByRole("button", { name: "Delete the cluster" }));
     const d = within(screen.getByRole("dialog"));
     fireEvent.click(d.getByLabelText(/Keep its volumes/)); // off: they go too
@@ -248,7 +249,7 @@ describe("k3s clusters (D102)", () => {
     expect(screen.getByText(/draining dev-2…/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Upgrade to/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete the cluster" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Download kubeconfig" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "The cluster's admin kubeconfig" })).toBeInTheDocument();
     v2.unmount();
     // one node: not drained, and the API's pause said
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, nodes: 1, upgrades: ["v1.37.4+k3s1"] } });
@@ -277,7 +278,7 @@ describe("k3s clusters (D102)", () => {
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, state: "failed", error: "installing k3s on dev-1 failed (exit 1)" } });
     at(session({ user: { username: "vic", role: "viewer" } }));
     expect(await screen.findByRole("alert")).toHaveTextContent("failed (exit 1)");
-    expect(screen.queryByRole("link", { name: "Download kubeconfig" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "The cluster's admin kubeconfig" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete the cluster" })).toBeNull();
   });
 

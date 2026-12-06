@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from mcui.api.deps import (
@@ -26,6 +26,7 @@ from mcui.experimental.k3s import apps_api, nodes
 from mcui.experimental.k3s.kube import KubeError
 from mcui.experimental.k3s.nodes import DEFAULT_VERSION, PRESETS, Size
 from mcui.experimental.k3s.service import Acme, K3s, Problem, Spec
+from mcui.experimental.k3s.stacks import Problem as StackProblem
 from mcui.lxd.client import LXDError
 from mcui.services import Services
 
@@ -333,6 +334,60 @@ async def kubeconfig(
             "cache-control": "no-store",
         },
     )
+
+
+class MyKubeconfig(BaseModel):
+    days: int = Field(default=30, ge=1, le=90)
+
+
+@router.get("/projects/{project}/cluster/kubeconfigs")
+async def kubeconfigs(project: ProjectName, session: ProjectReadDep, k3s: K3sDep) -> dict[str, Any]:
+    """Per-user kubeconfigs (K5f): a cluster admin sees everyone's, others their own; and
+    what one of theirs would be allowed."""
+    user = session.user
+    rows = k3s.kubeconfig_rows(project, None if user.is_admin else user.username)
+    return {"kubeconfigs": rows, "role": k3s.kube_role(user, project)}
+
+
+@router.post("/projects/{project}/cluster/kubeconfig/mine")
+async def my_kubeconfig(
+    project: ProjectName, body: MyKubeconfig, session: ProjectReadDep, k3s: K3sDep
+) -> JSONResponse:
+    """A kubeconfig of one's own: as one's role in the app allows (K5f; audited). Its
+    text, for the page to save (a POST: each makes a new token)."""
+    try:
+        text = await k3s.user_kubeconfig(project, session.user, body.days)
+    except Problem as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except StackProblem as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
+    file = f"{project}-{_safe_name(session.user.username)}-kubeconfig.yaml"
+    return JSONResponse({"kubeconfig": text, "file": file}, headers={"cache-control": "no-store"})
+
+
+@router.delete("/projects/{project}/cluster/kubeconfigs/{username:path}")
+async def revoke_kubeconfig(
+    project: ProjectName,
+    username: Annotated[str, Path(max_length=256)],
+    session: ProjectReadDep,
+    k3s: K3sDep,
+) -> dict[str, str]:
+    """One's own kubeconfig revoked, or (cluster admins) anyone's; with no record too
+    (an account left by a request cut short)."""
+    if username != session.user.username and not session.user.is_admin:
+        raise HTTPException(status_code=403, detail="only cluster admins revoke others'")
+    try:
+        await k3s.revoke_kubeconfig(project, username, session.user.username)
+    except Problem as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except StackProblem as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
+    return {"status": "revoked"}
+
+
+def _safe_name(username: str) -> str:
+    """A username as part of a file name (any printable character can be in one)."""
+    return "".join(c if c.isalnum() or c in "-_." else "_" for c in username)[:64] or "user"
 
 
 class NewPool(BaseModel):

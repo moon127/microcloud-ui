@@ -31,9 +31,31 @@ to `/kubernetes/<project>`. The form asks for:
 - the nodes' DNS servers (optional).
 
 Making one takes a few minutes; the page shows each step. When it's **ready**: the nodes
-(VM state, cluster member, address, Ready and version), the API address and **Download
-kubeconfig**. Then `kubectl --kubeconfig <file> get nodes` from anywhere the API's
-address is reachable.
+(VM state, cluster member, address, Ready and version), the API address and **kubectl**
+(your own kubeconfig, below). Then `kubectl --kubeconfig <file> get nodes` from anywhere
+the API's address is reachable.
+
+**Your own kubeconfig (K5f):** under **kubectl** on the cluster's page, anyone who can see
+the project gets a kubeconfig of their own (**Get my kubeconfig**, valid 1, 7, 30 or 90
+days), allowed what their role here allows:
+
+- **cluster admins:** everything (Kubernetes' `cluster-admin`);
+- **anyone else who sees the project** (project admins too: a project user's manage
+  right needs a restricted project, which a cluster's never is): read the app's stacks
+  (Kubernetes' `view`: no Secrets, no exec), never the cluster's own namespaces. That's
+  a little more than the app shows readers: a stack's ConfigMaps (a Helm chart's
+  configuration among them) and its objects' full YAML.
+
+Each is a token for a ServiceAccount of your own in the namespace `mcui-users`; the app
+doesn't keep it. **Revoke mine** (or a cluster admin's **Revoke**, in the list of
+everyone's) deletes the account, and every kubeconfig made for it stops working within
+seconds. The app checks every minute, on its own (alerts switched off or not): someone
+deleted (or a new user of that name since), or no longer able to see the project, loses
+theirs; a changed role is bound again (a new stack is added to a viewer's). A new
+kubeconfig doesn't stop an older one (and doesn't cut it short): revoke to stop them
+all. **The cluster's admin
+kubeconfig** (the shared one k3s made, for those who manage the project) stays, for
+emergencies: it can't be revoked, so prefer your own. Making one is audited.
 
 **Load balancer address pools (cluster admins):** at the bottom of the **Kubernetes**
 page, each uplink lists its pools and the next free address in each, with a form to add
@@ -894,6 +916,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K24 | A scheduled job (`alpine`, `date >> /out/log` on a `cephfs` claim) every minute; Run now; Pause, then Resume; a job that exits 1 with one retry; delete both | A run a minute, Run now's marked "by hand"; paused: no runs, Run now still works; the failing job's two pods and "BackoffLimitExceeded"; deleted with their pods |
 | K25 | An app on `nginx:1.26` and one on `latest`; Check images now | 1.26: a newer version in its major (Use it updates); `latest`: current until the tag moves; a private registry's image checked with its credentials |
 | K26 | Helm: install a small chart (e.g. a single-pod one) into a new stack with a value set; change its version; uninstall it; delete a stack with a chart in it | The release listed (deployed, revision 1 then 2), its Job's log; the value in effect; uninstalled and gone from the list; the stack's chart uninstalled before the stack goes |
+| K27 | Per-user kubeconfigs: a viewer's and an admin's; `kubectl auth can-i` with each; demote the admin to viewer (wait a minute); revoke one; download in Firefox and Safari | The viewer reads pods in a stack, not Secrets, nothing in kube-system; the admin anything; demoted, the admin's can no longer create; revoked: Unauthorized within about 15 s; the file saved in each browser |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
@@ -1219,7 +1242,7 @@ The app's project grants (D81) carry over:
 
 | Role in the project | Can |
 |---|---|
-| viewer (any role that can see the project) | See clusters, apps, pods, their logs and events (an app's own pods only, never the cluster's system ones). |
+| viewer (any role that can see the project) | See clusters, apps, pods, their logs and events (an app's own pods only, never the cluster's system ones), Helm releases; get a read-only kubeconfig of their own (the app's stacks, no Secrets). |
 | cluster admin | Also: installing, changing and uninstalling Helm charts (K5e), and editing an app's YAML. |
 | manage (project admin or cluster admin) | Everything else: deploying, restarting, scaling and deleting apps, running and pausing jobs, checking images for updates now, stack secrets, creating, upgrading and deleting clusters, exposing apps, and downloading the kubeconfig. |
 
@@ -1229,8 +1252,9 @@ clusters was the first plan; with only two levels in use today, it waits for clu
 restricted projects.
 
 The app holds each cluster's admin credentials, stored write-only like other secrets, and
-does the checking itself, as it does for LXD. Per-user Kubernetes credentials (an RBAC
-role matching the app's role) could come later.
+does the checking itself, as it does for LXD. Per-user kubeconfigs (K5f) carry each
+person's role into Kubernetes: `cluster-admin` for cluster admins, `view` in the app's
+stacks for the rest, revocable, following role changes within a minute.
 
 ## Security
 
@@ -1282,7 +1306,8 @@ role matching the app's role) could come later.
 | **K5c** | Network shares (NFS, SMB) as claims; other claims mounted too; twelve app templates (media ones on shares); shares defined once per cluster and added to stacks as used, a stack picker | medium |
 | **K5d** | Jobs and scheduled jobs (CronJobs): run once, on a schedule, run now, pause, runs and their logs; image update checks: a tag's new build and newer versions, every six hours, an info alert | medium |
 | **K5e** | Helm: the cluster's releases listed (however installed); charts installed, upgraded and uninstalled by cluster admins through k3s's Helm controller, into stacks | medium |
-| **K5** | Later: per-user kubeconfigs (K5f), add nodes (K5g), GPUs for transcoding, container nodes in unrestricted projects | each small to medium |
+| **K5f** | Per-user kubeconfigs: a ServiceAccount and token each, `cluster-admin` or `view` in the stacks as the role says, revocable, kept in step with roles | small |
+| **K5** | Later: add nodes (K5g), GPUs for transcoding, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each
 pushes to edge with the feature switched off.
@@ -1308,7 +1333,9 @@ pushes to edge with the feature switched off.
 2. **One cluster per project,** and only when someone makes one: a project admin can create
    one; a project never gets one by itself.
 3. The cluster's **API on an uplink address,** so `kubectl` works from outside.
-4. **Kubeconfig:** project admins and cluster admins.
+4. **Kubeconfig:** project admins and cluster admins. (K5f: everyone who sees the project
+   gets one of their own, `cluster-admin` for cluster admins and `view` in the stacks for
+   the rest; the shared admin one stays for those who manage.)
 5. **Testing:** `mcui-test`'s limits may be raised for k3s runs (restored afterwards), a
    few `legacy-infra` uplink addresses used for its load balancers, and the CSI driver's
    DevLXD identity and group created by us (deleted afterwards).

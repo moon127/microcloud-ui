@@ -25,6 +25,9 @@ COLLECTIONS = {
     "jobs",
     "cronjobs",
     "helmcharts",
+    "serviceaccounts",
+    "clusterrolebindings",
+    "rolebindings",
     "services",
     "secrets",
     "persistentvolumeclaims",
@@ -76,6 +79,12 @@ class FakeK8s:
             if path in self.objects:
                 return httpx.Response(200, json=self.objects[path])
             return httpx.Response(404, json={"message": f"{last} not found"})
+        if method == "POST" and last == "token":  # a TokenRequest for a ServiceAccount
+            sa = path[: -len("/token")]
+            if sa not in self.objects:
+                return httpx.Response(404, json={"message": "serviceaccount not found"})
+            n = sa.rsplit("/", 1)[1]
+            return httpx.Response(201, json={"status": {"token": f"tok-{n}-{len(self.calls)}"}})
         if method == "POST":
             if "generateName" in body["metadata"]:  # a name made up, as the API server's
                 body["metadata"]["name"] = body["metadata"]["generateName"] + "bcdfg"

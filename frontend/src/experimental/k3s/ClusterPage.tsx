@@ -30,6 +30,9 @@ import {
   setStorage,
   AUTO,
   kubeconfigUrl,
+  fetchKubeconfigs,
+  myKubeconfig,
+  revokeKubeconfig,
   STATE,
   upgradeCluster,
   type Addresses as AddressList,
@@ -100,14 +103,6 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
         <p>
           API: <code>https://{c.api_address || c.nodes_live?.[0]?.address || "?"}:6443</code>
           {!c.api_address && <span className="muted"> (a node's address: reachable only from its network)</span>}
-          {manage && c.kubeconfig_set && (
-            <>
-              {" "}
-              <a className="button" href={kubeconfigUrl(c.project)} download>
-                Download kubeconfig
-              </a>
-            </>
-          )}
         </p>
       )}
       {!!c.nodes_live?.length && (
@@ -138,6 +133,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
           </table>
         </div>
       )}
+      {(c.state === "ready" || c.state === "upgrading") && <Kubeconfigs project={c.project} adminFile={manage && c.kubeconfig_set} />}
       {(c.state === "ready" || c.state === "upgrading") && <Apps project={c.project} />}
       {(c.state === "ready" || c.state === "upgrading") && <Exposed c={c} />}
       {(c.state === "ready" || c.state === "upgrading") && <Storage c={c} />}
@@ -1152,4 +1148,106 @@ function UpdateBadge({ u }: { u?: ImageUpdate }) {
   if (u.newer) return <span className="muted"> · {u.newer} out</span>;
   if (u.newer_major) return <span className="muted"> · {u.newer_major} out (a new major)</span>;
   return null;
+}
+
+const ROLE_TEXT = { "cluster-admin": "everything (Kubernetes' cluster-admin)", view: "read the app's stacks (Kubernetes' view: no Secrets)" };
+
+/** Per-user kubeconfigs (K5f): one's own, as one's role allows, revocable; cluster admins see
+ * and revoke everyone's. The shared admin kubeconfig stays for managers. */
+function Kubeconfigs({ project, adminFile }: { project: string; adminFile: boolean }) {
+  const access = useAccess();
+  const { run, version } = useActions();
+  const list = useApi(`k3s:kubeconfigs:${project}:${version}`, () => fetchKubeconfigs(project));
+  const [days, setDays] = useState(30);
+  const me = access.user.username;
+  const mine = list.data?.kubeconfigs.find((k) => k.username === me);
+  const others = (list.data?.kubeconfigs ?? []).filter((k) => k.username !== me);
+  const when = (t: number) => new Date(t * 1000).toLocaleString();
+  const get = () =>
+    void run(`Make my kubeconfig for ${project}`, () =>
+      myKubeconfig(project, days).then((r) => {
+        const url = URL.createObjectURL(new Blob([r.kubeconfig], { type: "application/yaml" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = r.file;
+        document.body.append(a); // in the page, and the URL kept a moment: some browsers
+        a.click(); // cancel a download otherwise (review)
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }),
+    );
+  return (
+    <section aria-label="Kubeconfigs">
+      <h2>kubectl</h2>
+      {list.error && <p role="alert">{list.error}</p>}
+      {adminFile && (
+        // whatever the list says: it's the fallback (review)
+        <p>
+          <a className="button" href={kubeconfigUrl(project)} download>
+            The cluster&apos;s admin kubeconfig
+          </a>
+        </p>
+      )}
+      {list.data?.role && (
+        <>
+          <p>
+            Your own kubeconfig: {ROLE_TEXT[list.data.role]}, as your role here allows.{" "}
+            {mine ? `Yours last until ${when(mine.expires_at)} at the latest; a new one doesn't stop an older one (revoke to stop them all).` : "You have none yet."}
+          </p>
+          <p className="actions">
+            <label>
+              Valid for{" "}
+              <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                {[1, 7, 30, 90].map((d) => (
+                  <option key={d} value={d}>
+                    {d} day{d === 1 ? "" : "s"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="primary" onClick={get}>
+              Get my kubeconfig
+            </button>
+            {mine && (
+              <button type="button" onClick={() => void run("Revoke my kubeconfig", () => revokeKubeconfig(project, me).then(() => undefined))}>
+                Revoke mine
+              </button>
+            )}
+          </p>
+          <p className="muted">
+            Revoking stops every kubeconfig you&apos;ve got here within seconds. If your role changes, or you lose the project, yours follows within a
+            minute. {adminFile ? "The cluster's admin kubeconfig is shared and can't be revoked: prefer your own." : ""}
+          </p>
+        </>
+      )}
+      {access.clusterAdmin && others.length > 0 && (
+        <div className="scroll">
+          <table aria-label="Kubeconfigs">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Allowed</th>
+                <th>Expires</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {others.map((k) => (
+                <tr key={k.username}>
+                  <td>{k.username}</td>
+                  <td>{k.role === "cluster-admin" ? "everything" : "read the stacks"}</td>
+                  <td>{when(k.expires_at)}</td>
+                  <td>
+                    <button type="button" onClick={() => void run(`Revoke ${k.username}'s kubeconfig`, () => revokeKubeconfig(project, k.username).then(() => undefined))}>
+                      Revoke
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
 }

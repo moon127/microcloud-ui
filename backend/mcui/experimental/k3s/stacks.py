@@ -30,7 +30,7 @@ MANAGED_SELECTOR = "app.kubernetes.io/managed-by=microcloud-ui"
 # Kubernetes' generated name suffixes: no vowels, so "db-backup" isn't one of db's
 SUFFIX = "[bcdfghjklmnpqrstvwxz2-9]"
 MAX_FOLLOWS = 5  # followed logs per cluster at once
-SYSTEM = ("kube-system", "kube-public", "kube-node-lease", "lxd-csi")
+SYSTEM = ("kube-system", "kube-public", "kube-node-lease", "lxd-csi", "mcui-users")
 
 
 class Problem(Exception):
