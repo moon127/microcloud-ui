@@ -27,7 +27,7 @@ import httpx
 
 from mcui import experimental
 from mcui.alerts.store import Alert
-from mcui.experimental.k3s import addresses, certs, dnstest, lbs, nodes, shares, web
+from mcui.experimental.k3s import addresses, certs, dnstest, images, lbs, nodes, shares, web
 from mcui.experimental.k3s.kube import Kube, KubeError
 from mcui.experimental.k3s.nodes import Size
 from mcui.experimental.k3s.ops import LOCAL_DRIVERS, Ops
@@ -144,6 +144,9 @@ RESTRICTED_REFUSAL = (
 )
 API_PORT = 6443
 CHANNELS_URL = "https://update.k3s.io/v1-release/channels"
+UPDATES_EVERY = 6 * 3600  # apps' images checked for newer ones (K5d)
+UPDATES_GAP = 60  # Check now: not again within this
+UPDATES_TIMEOUT = 300.0  # a whole check
 AUTO = "auto"  # the API address to pick from the uplink's pools when the cluster is made
 PICK_TRIES = 5  # something outside the app may take the one picked first
 IMAGE_RACE = "UNIQUE constraint failed: images"  # LXD's parallel pulls of one image
@@ -256,6 +259,13 @@ class K3s:
         self._status: dict[str, tuple[float, dict[str, Any]]] = {}
         self._pick_lock = asyncio.Lock()
         self.stacks = Stacks(self._apps_kubeconfig, store.audit)
+        # image update checks (K5d): the last per project, and the one going
+        # its own client (no cookies or connections shared with OIDC sign-in; review)
+        self._registry_http = httpx.AsyncClient(timeout=10, follow_redirects=False)
+        self.registry = images.Registry(self._registry_http)
+        self._updates: dict[str, dict[str, Any]] = {}
+        self._forgot: dict[tuple[str, str], float] = {}  # (project, stack/app) -> when
+        self._updating: dict[str, asyncio.Task[dict[str, Any]]] = {}
         self.lbs = lbs.Controller(self)  # Services' MicroCloud addresses (K4a)
         self.stacks.changed = self.lbs.kick
         self._lbs_task: asyncio.Task[None] | None = None
@@ -287,7 +297,13 @@ class K3s:
             self._lbs_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._lbs_task
+        for t in self._updating.values():
+            t.cancel()
+        for t in self._updating.values():
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await t
         await self.stacks.aclose()
+        await self._registry_http.aclose()
 
     async def _lbs_now(self, project: str) -> None:
         """Services' load balancers brought up to date now (nodes in or out), never failing
@@ -1523,6 +1539,9 @@ class K3s:
         ):
             raise Problem(f"the cluster is {row['state']}: wait for it to finish")
         self._set(project, state="deleting", step="starting", error="")
+        self._updates.pop(project, None)  # a cluster made again starts afresh (review)
+        if (t := self._updating.pop(project, None)) is not None:
+            t.cancel()
         self.store.audit(
             user, "k3s.delete", project, detail={"name": row["name"], "keep_volumes": keep_volumes}
         )
@@ -1790,6 +1809,11 @@ class K3s:
         if not rows:
             return []
         self._refresh_channels()
+        out_images = []
+        for row in rows:  # images checked in the background too (K5d)
+            self._updates_due(row["project"])
+            if a := self._update_alert(row["project"]):
+                out_images.append(a)
         releases = self.cached_channels()
         out = []
         for row in rows:
@@ -1823,7 +1847,127 @@ class K3s:
                         project=p,
                     )
                 )
+        return out + out_images
+
+    # --- image updates (K5d) -------------------------------------------------------------
+
+    def updates(self, project: str) -> dict[str, Any]:
+        """The last check of the project's apps' images (``at`` 0: none yet); a new one
+        started in the background when it's due."""
+        self._updates_due(project)
+        return self._updates.get(project) or {"at": 0, "apps": {}, "error": ""}
+
+    def update_of(self, project: str, stack: str, app: str) -> dict[str, Any] | None:
+        got: dict[str, Any] | None = (
+            (self._updates.get(project) or {}).get("apps", {}).get(f"{stack}/{app}")
+        )
+        return got
+
+    def forget_update(self, project: str, stack: str, app: str) -> None:
+        """An app's image changed or pulled again: its last check no longer says."""
+        (self._updates.get(project) or {}).get("apps", {}).pop(f"{stack}/{app}", None)
+        # and a check running now doesn't bring the old image's answer back (review)
+        self._forgot[(project, f"{stack}/{app}")] = self.clock()
+
+    def _updates_due(self, project: str) -> None:
+        row = self.row(project)
+        hit = self._updates.get(project)
+        if row is None or row["state"] not in ("ready", "upgrading"):
+            return
+        if hit and self.clock() - hit["at"] < UPDATES_EVERY:
+            return
+        if (t := self._updating.get(project)) is None or t.done():
+            self._updating[project] = asyncio.create_task(self._check_updates(project))
+
+    async def check_updates(self, project: str) -> dict[str, Any]:
+        """Check now (one at a time per project; not again within a minute)."""
+        if self.row(project) is None:
+            raise Problem(f"project {project} has no cluster")
+        hit = self._updates.get(project)
+        if hit and self.clock() - hit["at"] < UPDATES_GAP:
+            return hit
+        if (t := self._updating.get(project)) is None or t.done():
+            t = self._updating[project] = asyncio.create_task(self._check_updates(project))
+        return await asyncio.shield(t)
+
+    async def _check_updates(self, project: str) -> dict[str, Any]:
+        """Every app's image asked once per image (and credentials), a few at a time. It
+        always ends with a result (its error, if any), so the six hours count from it and
+        a failing check isn't started again on every look (review)."""
+        started = self.clock()
+        before = self._updates.get(project) or {"apps": {}}
+        try:
+            async with asyncio.timeout(UPDATES_TIMEOUT):
+                result = await self._check_images(project)
+            error = ""
+        except (StackProblem, Problem) as e:
+            result, error = dict(before["apps"]), str(e)
+        except TimeoutError:
+            result, error = dict(before["apps"]), f"the check took over {UPDATES_TIMEOUT:.0f} s"
+        except Exception as e:  # noqa: BLE001 - said, never lost in a task (review)
+            log.warning("k3s image check in %s: %s", project, e)
+            result, error = dict(before["apps"]), f"the check failed ({type(e).__name__})"
+        for key in list(result):  # changed while it ran: its answer is the old image's
+            if self._forgot.get((project, key), -1.0) >= started:
+                result.pop(key)
+        out = {"at": self.clock(), "apps": result, "error": error}
+        self._updates[project] = out
         return out
+
+    async def _check_images(self, project: str) -> dict[str, dict[str, Any]]:
+        items = await self.stacks.images(project)
+        gate = asyncio.Semaphore(4)
+
+        def key(it: dict[str, Any]) -> tuple[str, str]:
+            return it["image"], images.who(it["creds"])
+
+        async def ask(image: str, creds: tuple[str, str] | None) -> dict[str, Any]:
+            async with gate:
+                return await images.remote(self.registry, image, creds)
+
+        asked: dict[tuple[str, str], tuple[str, tuple[str, str] | None]] = {}
+        for it in items:
+            asked.setdefault(key(it), (it["image"], it["creds"]))
+        answers = await asyncio.gather(*(ask(*a) for a in asked.values()))
+        found = dict(zip(asked, answers, strict=True))
+        return {
+            f"{it['stack']}/{it['app']}": {
+                **images.verdict(found[key(it)], it["running"]),
+                "image": it["image"],
+                "kind": it["kind"],
+                "pulls_always": it["pulls_always"],
+            }
+            for it in items
+        }
+
+    def _update_alert(self, project: str) -> Alert | None:
+        """An info alert while apps have a newer build or version in their major; a new
+        major is said on the app's page only (a database's needs an upgrade step)."""
+        apps_ = (self._updates.get(project) or {}).get("apps") or {}
+        # a job that ran once isn't one to update (it would run again; review)
+        due = {
+            k: v
+            for k, v in sorted(apps_.items())
+            if (v["state"] == "rebuilt" or v["newer"]) and v.get("kind") != "job"
+        }
+        if not due:
+            return None
+        lines = [
+            f"{k}: {v['image']} " + (f"-> {v['newer']}" if v["newer"] else "has a new build")
+            for k, v in list(due.items())[:5]
+        ]
+        more = f" and {len(due) - 5} more" if len(due) > 5 else ""
+        return Alert(
+            rule="experimental",
+            subject=f"k3s:images:{project}",
+            severity="info",
+            title=f"Newer images for {len(due)} app{'s' if len(due) > 1 else ''} in "
+            f"{project}'s cluster",
+            detail=("; ".join(lines) + more)[:1000],
+            link=f"/kubernetes/{project}",
+            project=project,
+            data={"apps": sorted(due)},
+        )
 
     def _refresh_channels(self) -> None:
         """Ask for the release channels in the background, if due."""

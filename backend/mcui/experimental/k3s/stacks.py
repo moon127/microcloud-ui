@@ -9,6 +9,7 @@ back: only their names are shown.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import hashlib
 import json
@@ -20,7 +21,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import replace
 from typing import Any
 
-from mcui.experimental.k3s import apps, certs, kube, shares, storage
+from mcui.experimental.k3s import apps, certs, images, kube, shares, storage
 from mcui.experimental.k3s.apps import AppSpec
 from mcui.experimental.k3s.kube import Kube, KubeError
 
@@ -54,22 +55,62 @@ def _path_of(d: dict[str, Any]) -> str:
     return apps.workload_path(str(meta.get("namespace")), str(meta.get("name")), str(d.get("kind")))
 
 
+KIND_NAMES = {
+    "deployment": "Deployment",
+    "statefulset": "StatefulSet",
+    "job": "Job",
+    "cronjob": "CronJob",
+}
+MANUAL = "cronjob.kubernetes.io/instantiate"  # a run started by hand, as kubectl marks it
+RERUN_WAIT = 0.25  # s between looks for a job's last run to go (K5d)
+RERUN_TRIES = 40
+
+
 async def _find(k: Kube, stack: str, name: str) -> dict[str, Any]:
-    """An app: its Deployment, else its StatefulSet (K5a); the Deployment's 404 if neither."""
-    try:
-        got: dict[str, Any] = await k.get(_deploy_path(stack, name))
-        return got
-    except KubeError as e:
-        if e.status != 404:
-            raise
+    """An app: its Deployment, else its StatefulSet (K5a), CronJob or Job (K5d); the
+    Deployment's 404 if none. A CronJob's runs are Jobs, not apps."""
+    first: KubeError | None = None
+    for kind in apps.WORKLOADS:
         try:
-            got = await k.get(apps.workload_path(stack, name, "statefulset"))
-        except KubeError as e2:
-            if e2.status == 404:
-                raise e from None
-            raise
-        got.setdefault("kind", "StatefulSet")
+            got: dict[str, Any] = await k.get(apps.workload_path(stack, name, kind))
+        except KubeError as e:
+            if e.status != 404:
+                raise
+            first = first or e
+            continue
+        if kind == "job" and _cron_run(got):
+            continue
+        got.setdefault("kind", KIND_NAMES[kind])
         return got
+    assert first is not None  # noqa: S101 - every kind looked for
+    raise first
+
+
+def _cron_run(job: dict[str, Any]) -> bool:
+    """A Job made by a CronJob (one of its runs), not an app of its own."""
+    owners = (job.get("metadata") or {}).get("ownerReferences") or []
+    return any(o.get("kind") == "CronJob" for o in owners)
+
+
+def _pod_spec(d: dict[str, Any]) -> dict[str, Any]:
+    """Any kind's pod template's spec: a CronJob's is in its job template."""
+    spec = d.get("spec") or {}
+    if d.get("kind") == "CronJob":
+        spec = (spec.get("jobTemplate") or {}).get("spec") or {}
+    out: dict[str, Any] = (spec.get("template") or {}).get("spec") or {}
+    return out
+
+
+def _pod_labels(d: dict[str, Any]) -> dict[str, str]:
+    """The labels its pods carry, to find them: the selector's; a CronJob's (it has none)
+    from its job template. {} when there are none (never every pod in the stack)."""
+    spec = d.get("spec") or {}
+    if d.get("kind") == "CronJob":
+        tmpl = ((spec.get("jobTemplate") or {}).get("spec") or {}).get("template") or {}
+        labels: dict[str, str] = (tmpl.get("metadata") or {}).get("labels") or {}
+        return labels
+    sel: dict[str, str] = (spec.get("selector") or {}).get("matchLabels") or {}
+    return sel
 
 
 class Stacks:
@@ -183,19 +224,18 @@ class Stacks:
         return result
 
     async def apps(self, project: str) -> list[dict[str, Any]]:
-        """Every Deployment and StatefulSet outside the system namespaces."""
+        """Every Deployment, StatefulSet, CronJob and Job (not a CronJob's runs) outside
+        the system namespaces."""
 
         async def go(k: Kube) -> list[dict[str, Any]]:
             out = []
-            for kind, path in (
-                ("Deployment", "/apis/apps/v1/deployments"),
-                ("StatefulSet", "/apis/apps/v1/statefulsets"),
-            ):
-                for d in (await k.get(path)).get("items") or []:
+            for kind, (group, plural) in apps.WORKLOADS.items():
+                for d in (await k.get(f"{group}/{plural}")).get("items") or []:
                     meta = d.get("metadata") or {}
-                    if meta.get("namespace") in SYSTEM:
+                    if meta.get("namespace") in SYSTEM or (kind == "job" and _cron_run(d)):
                         continue
-                    out.append(_summary(kind, d))
+                    d.setdefault("kind", KIND_NAMES[kind])
+                    out.append(_summary(KIND_NAMES[kind], d))
             return sorted(out, key=lambda a: (a["stack"], a["name"]))
 
         result: list[dict[str, Any]] = await self._call(project, go)
@@ -208,9 +248,13 @@ class Stacks:
 
         async def go(k: Kube) -> dict[str, Any]:
             d = await _find(k, stack, name)
-            pods = (await k.get(f"{_ns(stack)}/pods", labelSelector=_selector(d))).get(
-                "items"
-            ) or []
+            sel = _selector(d)  # none: no pods, not every pod in the stack
+            pods = (
+                ((await k.get(f"{_ns(stack)}/pods", labelSelector=sel)).get("items") or [])
+                if sel
+                else []
+            )
+            runs = await _runs(k, stack, d)
             events = (await k.get(f"{_ns(stack)}/events", limit="500")).get("items") or []
             secret_keys: list[str] = []
             form = apps.form_of(d)
@@ -272,6 +316,8 @@ class Stacks:
                 "certificate": certificate,
                 "secret_keys_set": secret_keys,
                 "pods": sorted([_pod(p) for p in pods], key=lambda p: p["name"]),
+                # a job's runs (K5d), newest first; None for an app that serves
+                "runs": runs,
                 # the Deployment's, its ReplicaSets' (name-<hash>) and pods'
                 "events": [_event(e) for e in sorted(events, key=_event_time) if _about(e, name)][
                     -50:
@@ -286,7 +332,7 @@ class Stacks:
         _not_system(stack)
         d = await _find(k, stack, app)
         p = await k.get(f"{_ns(stack)}/pods/{kube.name(pod, 'pod', label=False)}")
-        want = ((d.get("spec") or {}).get("selector") or {}).get("matchLabels") or {}
+        want = _pod_labels(d)
         have = (p.get("metadata") or {}).get("labels") or {}
         if not want or any(have.get(a) != b for a, b in want.items()):
             raise KubeError(f"{pod} isn't one of {app}'s pods", 404)
@@ -325,6 +371,60 @@ class Stacks:
         k = self._kube(project)
         async for chunk in k.follow(stack, pod, container):
             yield chunk
+
+    async def images(self, project: str) -> list[dict[str, Any]]:
+        """The app's apps' images, for update checks (K5d): each with the digests its pods
+        run (Kubernetes' ``imageID``), whether it pulls on every start, and its private
+        registry's credentials (read from its pull Secret, never shown)."""
+
+        async def go(k: Kube) -> list[dict[str, Any]]:
+            pods = (await k.get("/api/v1/pods", labelSelector=MANAGED_SELECTOR)).get("items") or []
+            running: dict[tuple[str, str], set[str]] = {}
+            for p in pods:
+                meta = p.get("metadata") or {}
+                if (p.get("status") or {}).get("phase") not in ("Running", "Pending"):
+                    continue  # a finished run's pod keeps the image it had (review)
+                app = str((meta.get("labels") or {}).get("app.kubernetes.io/name", ""))
+                for c in (p.get("status") or {}).get("containerStatuses") or []:
+                    digest = str(c.get("imageID", "")).rpartition("@")[2]
+                    if c.get("name") == app and digest.startswith("sha256:"):
+                        running.setdefault((str(meta.get("namespace")), app), set()).add(digest)
+            out = []
+            for kind, (group, plural) in apps.WORKLOADS.items():
+                for d in (await k.get(f"{group}/{plural}", labelSelector=MANAGED_SELECTOR)).get(
+                    "items"
+                ) or []:
+                    form = apps.form_of(d)
+                    meta = d.get("metadata") or {}
+                    stack = str(meta.get("namespace", ""))
+                    if form is None or stack in SYSTEM or (kind == "job" and _cron_run(d)):
+                        continue
+                    try:
+                        spec = apps.spec_of(stack, form)
+                    except (KeyError, ValueError, TypeError):
+                        continue  # a form changed by hand: not checked (review)
+                    creds = None
+                    # its credentials only for their own registry, as kubelet: never sent
+                    # to another an image names (review)
+                    if spec.registry and images.same_registry(spec.image, spec.registry):
+                        creds = await _pull_creds(k, stack, apps.pull_secret_name(spec), spec)
+                    out.append(
+                        {
+                            "stack": stack,
+                            "app": spec.name,
+                            "kind": kind,
+                            "image": spec.image,
+                            # a digest never moves, whatever the policy (review)
+                            "pulls_always": apps.pull_policy(spec) == "Always"
+                            and "@" not in spec.image,
+                            "running": running.get((stack, spec.name), set()),
+                            "creds": creds,
+                        }
+                    )
+            return out
+
+        result: list[dict[str, Any]] = await self._call(project, go)
+        return result
 
     async def hosts(self, project: str) -> dict[str, tuple[str, str]]:
         """Host name -> (namespace, Ingress) of every Ingress in the cluster (K4b)."""
@@ -410,12 +510,11 @@ class Stacks:
             # created first, with no pods, so two at once can't both win and a refused one
             # leaves nothing behind (D102 reviews); by the same field manager as later
             # edits, so an edit can drop what it no longer sets
-            idle = replace(spec, replicas=0)
+            # a job made suspended, a scheduled one paused (K5d): nothing runs yet either
+            batch = spec.kind in apps.BATCH
+            idle = replace(spec, suspend=True) if batch else replace(spec, replicas=0)
             try:
-                plural = "statefulsets" if spec.kind == "statefulset" else "deployments"
-                await k.create(
-                    f"/apis/apps/v1/namespaces/{spec.stack}/{plural}", apps.deployment(idle)
-                )
+                await k.create(apps.workloads_path(spec.stack, spec.kind), apps.deployment(idle))
             except KubeError as e:
                 if e.status == 409:
                     raise KubeError(f"{spec.stack} has an app {spec.name} already", 409) from e
@@ -425,7 +524,7 @@ class Stacks:
                 await self._needs(k, spec, secret_values, registry_auth, None, tls_pem)
                 await k.apply(path, apps.deployment(spec))
             except KubeError:
-                await k.delete(path)  # the one it just made; nothing runs it
+                await k.delete(path, propagationPolicy="Background")  # just made; nothing runs
                 raise
             await _adopt_softly(k, path, spec.name)  # the create's fields: the apply's alone
             await self._service(k, spec)
@@ -472,6 +571,13 @@ class Stacks:
                         "claims one by one (the Volumes page) or deploy a new one",
                         409,
                     )
+            if spec.kind == "job":  # a Job can't change: its run made again (K5d)
+                notes, after = await self._needs(
+                    k, spec, secret_values, registry_auth, old, tls_pem
+                )
+                await _rerun(k, path, spec, _uid(d))
+                await self._after(k, after)
+                return notes
             stamp = apps.restarted_of(d)
             if old and await k.updated_by_us(path):
                 # an app from before: its fields taken over by an apply of the form it
@@ -485,11 +591,7 @@ class Stacks:
             await k.apply(path, apps.deployment(spec, stamp))
             await _adopt_softly(k, path, spec.name)
             await self._service(k, spec)
-            for op, target, body in after:  # what it no longer needs, once it's applied
-                if op == "delete":
-                    await k.delete(target)
-                else:
-                    await k.patch(target, body)
+            await self._after(k, after)
             return notes
 
         notes: list[str] = await self._call(project, go)
@@ -500,6 +602,14 @@ class Stacks:
             detail={"stack": spec.stack, "app": spec.name, "image": spec.image},
         )
         return notes
+
+    async def _after(self, k: Kube, after: list[tuple[str, str, dict[str, Any]]]) -> None:
+        """What an edited app no longer needs, once it's applied."""
+        for op, target, body in after:
+            if op == "delete":
+                await k.delete(target)
+            else:
+                await k.patch(target, body)
 
     async def _needs(
         self,
@@ -583,6 +693,12 @@ class Stacks:
                 raise KubeError("a volume's storage can't change: make a new app", 409)
             if int(before.get("size_gib", 0)) > v.size_gib:
                 raise KubeError("a volume can grow, not shrink", 409)
+        overlap = spec.kind == "cronjob" and spec.concurrency == "allow"
+        one = [m.claim for m in spec.mounts if m.one_writer]
+        if v and v.claim and v.storage_class == "ceph":
+            one.append(v.claim)
+        if overlap and one:  # two runs at once: one would wait for the other (review)
+            raise KubeError(f"claim {one[0]} takes one writer: runs mustn't overlap", 409)
         if spec.secret_env:
             have: set[str] = set()
             if old is not None:
@@ -684,12 +800,14 @@ class Stacks:
                 for n in names:
                     if re.fullmatch(rf"data-{re.escape(n)}-\d+", cname):
                         users.setdefault(cname, set()).add(n)
-        path = f"/apis/apps/v1/namespaces/{kube.name(stack)}/deployments"
-        # either kind's pod volumes: a StatefulSet's other claims too (K5c review)
-        for d in [*((await k.get(path)).get("items") or []), *sets]:
-            vols = (((d.get("spec") or {}).get("template") or {}).get("spec") or {}).get(
-                "volumes"
-            ) or []
+        found = [*sets]
+        for kind in ("deployment", "job", "cronjob"):  # jobs too (K5d)
+            for d in (await k.get(apps.workloads_path(stack, kind))).get("items") or []:
+                if kind != "job" or not _cron_run(d):  # a run's are its CronJob's
+                    found.append({**d, "kind": KIND_NAMES[kind]})
+        # every kind's pod volumes: a StatefulSet's other claims too (K5c review)
+        for d in found:
+            vols = _pod_spec(d).get("volumes") or []
             for vol in vols:
                 c = (vol.get("persistentVolumeClaim") or {}).get("claimName")
                 if c:
@@ -731,6 +849,9 @@ class Stacks:
                 apps.check(spec, {})
             except ValueError as e:
                 raise KubeError(str(e), 400) from e
+            if spec.kind == "job":  # its run made again with it (K5d)
+                await _rerun(k, _path_of(d), spec, _uid(d))
+                return
             await k.apply(_path_of(d), apps.deployment(spec, apps.restarted_of(d)))
 
         await self._call(project, go)
@@ -758,12 +879,13 @@ class Stacks:
         meta = obj.get("metadata") if isinstance(obj, dict) else None
         if (
             not isinstance(meta, dict)
-            or obj.get("kind") not in ("Deployment", "StatefulSet")
-            or obj.get("apiVersion") != "apps/v1"
+            or obj.get("kind") not in KIND_NAMES.values()
+            or obj.get("apiVersion")
+            != ("batch/v1" if obj.get("kind") in ("Job", "CronJob") else "apps/v1")
             or meta.get("name") != name
             or meta.get("namespace", stack) != stack
         ):
-            raise Problem(f"this is for app {name} in {stack} (apps/v1)", 400)
+            raise Problem(f"this is for app {name} in {stack} (apps/v1 or batch/v1)", 400)
         body = _clean(obj)
         body["metadata"]["namespace"] = stack
         seen = body["metadata"].pop("generation", None)
@@ -820,7 +942,8 @@ class Stacks:
 
     async def restart(self, project: str, stack: str, name: str, user: str) -> None:
         async def go(k: Kube) -> None:
-            await self._ours(k, stack, name)
+            if (await self._ours(k, stack, name)).get("kind") in ("Job", "CronJob"):
+                raise KubeError(f"{name} is a job: run it (again) instead", 409)
             stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
             patch = {
                 "spec": {
@@ -834,12 +957,86 @@ class Stacks:
         await self._call(project, go)
         self.audit(user, "k3s.app.restart", project, detail={"stack": stack, "app": name})
 
+    async def run(self, project: str, stack: str, name: str, user: str) -> str:
+        """A job run now (K5d): a Job's run made again (its last run goes), or a CronJob's
+        run started now, as kubectl's ``create job --from=cronjob`` (owned by it, so its
+        history keeps it). Returns the run's name."""
+
+        async def go(k: Kube) -> str:
+            d = await self._ours(k, stack, name)
+            kind = d.get("kind")
+            if kind not in ("Job", "CronJob"):
+                raise KubeError(f"{name} isn't a job: restart it instead", 409)
+            form = apps.form_of(d)
+            if kind == "Job":
+                if form is None:
+                    raise KubeError(f"{name} has no form to run again from: use kubectl", 409)
+                await _rerun(k, _path_of(d), apps.spec_of(stack, form), _uid(d))
+                return name
+            meta = d.get("metadata") or {}
+            spec = d.get("spec") or {}
+            active = (d.get("status") or {}).get("active") or []
+            if active and spec.get("concurrencyPolicy", "Allow") == "Forbid":
+                raise KubeError(
+                    f"{name} is running ({active[0].get('name', 'a run')}): its runs don't "
+                    "overlap; wait for it, or change that in its form",
+                    409,
+                )
+            tmpl = spec.get("jobTemplate") or {}
+            job = {
+                "apiVersion": "batch/v1",
+                "kind": "Job",
+                "metadata": {
+                    "generateName": f"{name}-now-",
+                    "namespace": stack,
+                    "labels": dict((tmpl.get("metadata") or {}).get("labels") or {}),
+                    "annotations": {MANUAL: "manual"},
+                    "ownerReferences": [
+                        {
+                            "apiVersion": "batch/v1",
+                            "kind": "CronJob",
+                            "name": name,
+                            "uid": meta.get("uid", ""),
+                            "controller": True,
+                            "blockOwnerDeletion": True,
+                        }
+                    ],
+                },
+                "spec": tmpl.get("spec") or {},
+            }
+            made = await k.create(apps.workloads_path(stack, "job"), job)
+            return str(((made or {}).get("metadata") or {}).get("name") or "")
+
+        run: str = await self._call(project, go)
+        self.audit(user, "k3s.app.run", project, detail={"stack": stack, "app": name, "run": run})
+        return run
+
+    async def pause(self, project: str, stack: str, name: str, paused: bool, user: str) -> None:
+        """A scheduled job's schedule paused or resumed (K5d), through its form, so an edit
+        keeps it. Run now still works while paused."""
+
+        async def go(k: Kube) -> None:
+            d = await self._ours(k, stack, name)
+            form = apps.form_of(d)
+            if d.get("kind") != "CronJob" or form is None:
+                raise KubeError(f"{name} isn't a scheduled job of microcloud-ui's", 409)
+            spec = apps.spec_of(stack, form)
+            spec.suspend = paused
+            await k.apply(_path_of(d), apps.deployment(spec))
+
+        await self._call(project, go)
+        self.audit(
+            user, "k3s.app.pause", project, detail={"stack": stack, "app": name, "paused": paused}
+        )
+
     async def scale(self, project: str, stack: str, name: str, replicas: int, user: str) -> None:
         if not 0 <= replicas <= 20:
             raise Problem("replicas: 0 to 20", 400)
 
         async def go(k: Kube) -> None:
             d = await self._ours(k, stack, name)
+            if d.get("kind") in ("Job", "CronJob"):
+                raise KubeError(f"{name} is a job: it runs one pod at a time", 409)
             form = apps.form_of(d)
             if form is None:
                 raise KubeError(f"{name} has no form to change: use its YAML", 409)
@@ -866,7 +1063,8 @@ class Stacks:
         async def go(k: Kube) -> None:
             d = await self._ours(k, stack, name)
             ns = _ns(stack)
-            await k.delete(_path_of(d))
+            # its pods (a job's runs too) with it: Jobs are otherwise left orphaned (K5d)
+            await k.delete(_path_of(d), propagationPolicy="Background")
             if not keep_volume and d.get("kind") == "StatefulSet":
                 # its replicas' claims (data-<app>-<n>), labelled as its own (K5a)
                 sel = f"app.kubernetes.io/name={name},app.kubernetes.io/managed-by=microcloud-ui"
@@ -1247,12 +1445,13 @@ class Stacks:
         async def go(k: Kube) -> tuple[list[str], list[str]]:
             await self._our_stack(k, stack, create=False)
             apps: list[str] = []
-            for path in (
-                "/apis/apps/v1/namespaces/{s}/deployments",
-                "/apis/apps/v1/namespaces/{s}/statefulsets",
-            ):
-                items = (await k.get(path.format(s=stack))).get("items") or []
-                apps += [str((i.get("metadata") or {}).get("name")) for i in items]
+            for kind in KIND_NAMES:  # jobs too (K5d), not a CronJob's runs
+                items = (await k.get(f"{_workloads(stack, kind)}")).get("items") or []
+                apps += [
+                    str((i.get("metadata") or {}).get("name"))
+                    for i in items
+                    if kind != "job" or not _cron_run(i)
+                ]
             if apps and not with_apps:
                 raise KubeError(
                     f"{stack} still has apps ({', '.join(sorted(apps))}): delete them first, "
@@ -1300,6 +1499,68 @@ class Stacks:
         apps, names = await self._call(project, go)
         detail = {"stack": stack, "apps": apps, "volumes": names}
         self.audit(user, "k3s.stack.delete", project, detail=detail)
+
+
+async def _pull_creds(k: Kube, stack: str, secret: str, spec: AppSpec) -> tuple[str, str] | None:
+    """A private registry's username and password, from the app's pull Secret."""
+    try:
+        s = await k.get(f"{_ns(stack)}/secrets/{kube.name(secret, label=False)}")
+        raw = base64.b64decode(str((s.get("data") or {}).get(".dockerconfigjson", "")))
+        auth = (json.loads(raw).get("auths") or {}).get(spec.registry) or {}
+        user, password = auth.get("username"), auth.get("password")
+    except (KubeError, ValueError, AttributeError):
+        return None
+    return (str(user), str(password)) if user and password else None
+
+
+def _workloads(stack: str, kind: str) -> str:
+    """``apps.workloads_path``, here where a local is called ``apps``."""
+    return apps.workloads_path(stack, kind)
+
+
+def _uid(d: dict[str, Any]) -> str:
+    return str((d.get("metadata") or {}).get("uid") or "")
+
+
+async def _rerun(k: Kube, path: str, spec: AppSpec, uid: str = "") -> None:
+    """A Job made again from ``spec``: its last run (pods, logs) goes first, as a Job's
+    pods can't change (K5d). Tried first (a dry run), so one the cluster would refuse
+    doesn't lose the app; only the run that was read (``uid``) is deleted, never a newer
+    one someone else just started (review)."""
+    obj = apps.deployment(spec)
+    trial = {**obj, "metadata": {**obj["metadata"], "generateName": f"{spec.name}-"}}
+    del trial["metadata"]["name"]  # its name is taken: a dry run of another
+    where = apps.workloads_path(spec.stack, spec.kind)
+    await k.request("POST", where, body=trial, params={"dryRun": "All"})
+    opts: dict[str, Any] = {"propagationPolicy": "Background"}
+    if uid:
+        opts["preconditions"] = {"uid": uid}
+    try:
+        await k.request("DELETE", path, body=opts)
+    except KubeError as e:
+        if e.status == 409:
+            raise KubeError(f"{spec.name} was run again meanwhile: look again", 409) from e
+        if e.status != 404:
+            raise
+    for _ in range(RERUN_TRIES):
+        try:
+            now = await k.get(path)
+        except KubeError as e:
+            if e.status != 404:
+                raise
+            break
+        if uid and _uid(now) != uid:
+            raise KubeError(f"{spec.name} was run again meanwhile: look again", 409)
+        await asyncio.sleep(RERUN_WAIT)
+    else:
+        raise KubeError(f"{spec.name}'s last run is still being removed: try again", 409)
+    try:
+        await k.create(where, obj)
+    except KubeError as e:
+        raise KubeError(
+            f"{e}; its last run was removed: run it again, or deploy it again", e.status or 409
+        ) from e
+    await _adopt_softly(k, path, spec.name)
 
 
 async def _adopt_softly(k: Kube, path: str, app: str) -> None:
@@ -1381,17 +1642,16 @@ def _not_system(stack: str) -> None:
 
 
 def _selector(d: dict[str, Any]) -> str:
-    sel = ((d.get("spec") or {}).get("selector") or {}).get("matchLabels") or {}
-    return ",".join(f"{a}={b}" for a, b in sorted(sel.items()))
+    return ",".join(f"{a}={b}" for a, b in sorted(_pod_labels(d).items()))
 
 
 def _summary(kind: str, d: dict[str, Any]) -> dict[str, Any]:
     meta = d.get("metadata") or {}
     spec = d.get("spec") or {}
     status = d.get("status") or {}
-    containers = ((spec.get("template") or {}).get("spec") or {}).get("containers") or []
+    containers = _pod_spec({**d, "kind": kind}).get("containers") or []
     labels = meta.get("labels") or {}
-    return {
+    out = {
         "kind": kind,
         "stack": meta.get("namespace", ""),
         "name": meta.get("name", ""),
@@ -1401,6 +1661,76 @@ def _summary(kind: str, d: dict[str, Any]) -> dict[str, Any]:
         "ready": status.get("readyReplicas", 0),
         "updated": status.get("updatedReplicas", 0),
         "managed": labels.get("app.kubernetes.io/managed-by") == "microcloud-ui",
+    }
+    if kind == "Job":  # runs once (K5d): its run's state
+        out.update(replicas=1, ready=int(status.get("active") or 0), state=_run(d)["state"])
+    elif kind == "CronJob":
+        active = len(status.get("active") or [])
+        out.update(
+            replicas=1,
+            ready=active,
+            state="running" if active else "paused" if spec.get("suspend") else "scheduled",
+            schedule=str(spec.get("schedule", "")),
+            time_zone=str(spec.get("timeZone") or ""),
+            last_run=str(status.get("lastScheduleTime") or ""),
+            last_success=str(status.get("lastSuccessfulTime") or ""),
+        )
+    return out
+
+
+async def _runs(k: Kube, stack: str, d: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """A Job's run (itself), or a CronJob's (the Jobs it owns), newest first; None for
+    other kinds."""
+    if d.get("kind") == "Job":
+        return [_run(d)]
+    if d.get("kind") != "CronJob":
+        return None
+    meta = d.get("metadata") or {}
+    jobs = (await k.get(f"/apis/batch/v1/namespaces/{kube.name(stack)}/jobs")).get("items") or []
+    mine = [
+        j
+        for j in jobs
+        if any(
+            o.get("kind") == "CronJob"
+            and o.get("name") == meta.get("name")
+            and o.get("uid", meta.get("uid")) == meta.get("uid")
+            for o in (j.get("metadata") or {}).get("ownerReferences") or []
+        )
+    ]
+    return sorted((_run(j) for j in mine), key=lambda r: r["started"], reverse=True)
+
+
+def _run(j: dict[str, Any]) -> dict[str, Any]:
+    """One run of a job (a Job): running, succeeded, failed (and why), suspended or
+    waiting to start."""
+    meta = j.get("metadata") or {}
+    status = j.get("status") or {}
+    true = {
+        str(c.get("type")): c for c in status.get("conditions") or [] if c.get("status") == "True"
+    }
+    reason = ""
+    finished = str(status.get("completionTime") or "")
+    if "Complete" in true or "SuccessCriteriaMet" in true:
+        state = "succeeded"
+    elif "Failed" in true or "FailureTarget" in true:
+        state = "failed"
+        c = true.get("Failed") or true["FailureTarget"]
+        reason = f"{c.get('reason', '')}: {c.get('message', '')}".strip(": ")
+        finished = str(c.get("lastTransitionTime") or "")
+    elif (j.get("spec") or {}).get("suspend"):
+        state = "suspended"
+    elif status.get("active"):
+        state = "running"
+    else:
+        state = "waiting"
+    return {
+        "name": str(meta.get("name", "")),
+        "state": state,
+        "reason": reason[:500],
+        "started": str(status.get("startTime") or meta.get("creationTimestamp") or ""),
+        "finished": finished,
+        "manual": (meta.get("annotations") or {}).get(MANUAL) == "manual",
+        "failed_pods": int(status.get("failed") or 0),
     }
 
 
@@ -1420,6 +1750,8 @@ def _pod(p: dict[str, Any]) -> dict[str, Any]:
         "ready": all(c.get("ready") for c in cs) if cs else False,
         "restarts": sum(int(c.get("restartCount", 0)) for c in cs),
         "node": (p.get("spec") or {}).get("nodeName", ""),
+        # the run it's part of: a job's (K5d)
+        "job": str((meta.get("labels") or {}).get("batch.kubernetes.io/job-name") or ""),
         "containers": [c.get("name", "") for c in (p.get("spec") or {}).get("containers") or []],
         "started": status.get("startTime", ""),
     }
@@ -1433,7 +1765,12 @@ def _about(e: dict[str, Any], app: str) -> bool:
     obj = str((e.get("involvedObject") or {}).get("name", ""))
     a = re.escape(app)
     return obj == app or bool(
-        re.fullmatch(rf"{a}-{SUFFIX}{{6,10}}(-{SUFFIX}{{5}})?|{a}-\d+|data-{a}-\d+", obj)
+        re.fullmatch(
+            rf"{a}-{SUFFIX}{{6,10}}(-{SUFFIX}{{5}})?|{a}-\d+|data-{a}-\d+"
+            # a job's pods, a CronJob's runs and their pods, a run started by hand (K5d)
+            rf"|{a}-{SUFFIX}{{5}}|{a}-\d+-{SUFFIX}{{5}}|{a}-now-{SUFFIX}{{5}}(-{SUFFIX}{{5}})?",
+            obj,
+        )
     )
 
 

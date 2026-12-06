@@ -5,7 +5,26 @@ import { useAccess } from "../../access";
 import { ApiError } from "../../api";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
-import { deleteApp, fetchApp, fetchYaml, logsUrl, putYaml, restartApp, scaleApp, setImage, type AppDetail, type AppForm, type PodRow, fetchText, detailOf } from "./api";
+import {
+  deleteApp,
+  fetchApp,
+  fetchYaml,
+  logsUrl,
+  pauseJob,
+  putYaml,
+  restartApp,
+  runJob,
+  scaleApp,
+  setImage,
+  withDigest,
+  withTag,
+  type AppDetail,
+  type AppForm,
+  type PodRow,
+  type RunRow,
+  fetchText,
+  detailOf,
+} from "./api";
 
 /** One app in a cluster's stack (D102, K3a): pods, logs, events, and what can be done. */
 export default function AppPage() {
@@ -37,6 +56,7 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
   const [keep, setKeep] = useState(true);
   const [pod, setPod] = useState("");
   const [newImage, setNewImage] = useState<string | null>(null);
+  const [rerun, setRerun] = useState(false);
   // an edit's notes, once: not again on reload or back (D102 review)
   const location = useLocation();
   const [notes] = useState<string[]>(() => (location.state as { notes?: string[] } | null)?.notes ?? []);
@@ -47,17 +67,33 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
   const shown = d.pods.find((p) => p.name === pod) ?? d.pods[0];
   const volume = d.form?.volume;
   const sts = d.kind === "StatefulSet";
+  const job = d.kind === "Job";
+  const cron = d.kind === "CronJob";
+  const batch = job || cron;
   // one writer per volume (RBD, local), unless each replica has its own (K5a review)
   const oneWriter = !sts && !!volume && !volume.claim && volume.storage_class !== "cephfs";
   const claimsOf = sts ? `claims data-${d.name}-0, data-${d.name}-1…, one per replica` : `claim ${volume?.claim || `${d.name}-data`}`;
   return (
     <section aria-label="App">
       <p>
-        {d.images.join(", ")} · {d.ready} of {d.replicas} ready
+        {d.images.join(", ")} ·{" "}
+        {batch ? (cron ? `a scheduled job, ${d.state ?? "scheduled"}` : `a job, ${d.state ?? ""}`) : `${d.ready} of ${d.replicas} ready`}
         {!d.managed && <span className="muted"> · not deployed by microcloud-ui: shown only, change it with kubectl</span>}
       </p>
       {d.form && (
         <ul className="muted">
+          {cron && (
+            <li>
+              Runs <code>{d.schedule}</code> ({d.time_zone || "UTC"}){d.form.suspend ? ": paused" : ""}; last started{" "}
+              {d.last_run || "never"}, last succeeded {d.last_success || "never"}
+            </li>
+          )}
+          {batch && (
+            <li>
+              A failed run is tried {d.form.retries ?? 2} more time{(d.form.retries ?? 2) === 1 ? "" : "s"}
+              {d.form.timeout_minutes ? `; stopped after ${d.form.timeout_minutes} minutes` : ""}
+            </li>
+          )}
           {!!d.form.ports.length && (
             <li>
               In the stack: {d.form.ports.map((p) => `${d.name}:${p.port}${p.protocol === "UDP" ? "/udp" : ""}`).join(", ")}
@@ -93,6 +129,46 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           {n}
         </p>
       ))}
+      {manage && d.update && <UpdateNote project={project} d={d} />}
+      {manage && batch && (
+        <p className="actions">
+          {cron && (
+            <button type="button" className="primary" onClick={() => void run(`Run ${d.name} now`, () => runJob(project, d.stack, d.name).then(() => undefined))}>
+              Run now
+            </button>
+          )}
+          {job && d.form && (
+            <button type="button" className="primary" onClick={() => setRerun(true)}>
+              Run again
+            </button>
+          )}
+          {cron && d.form && (
+            <button
+              type="button"
+              onClick={() =>
+                void run(`${d.form?.suspend ? "Resume" : "Pause"} ${d.name}'s schedule`, () =>
+                  pauseJob(project, d.stack, d.name, !d.form?.suspend).then(() => undefined),
+                )
+              }
+            >
+              {d.form.suspend ? "Resume its schedule" : "Pause its schedule"}
+            </button>
+          )}
+        </p>
+      )}
+      {rerun && (
+        <Confirm
+          title={`Run ${d.name} again?`}
+          confirmLabel="Run again"
+          onCancel={() => setRerun(false)}
+          onConfirm={() => {
+            setRerun(false);
+            void run(`Run ${d.name} again`, () => runJob(project, d.stack, d.name).then(() => undefined));
+          }}
+        >
+          <p>Its last run goes first, with its pods and logs{d.state === "running" ? ": it's still running, and is stopped" : ""}.</p>
+        </Confirm>
+      )}
       {manage && (
         <p className="actions">
           {d.form && (
@@ -105,17 +181,21 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
               Update image
             </button>
           )}
-          {d.form && pullsAlways(d.form) && (
+          {d.form && !batch && pullsAlways(d.form) && (
             <button type="button" onClick={() => void run(`Pull ${d.name}'s image again`, () => restartApp(project, d.stack, d.name).then(() => undefined))}>
               Pull again
             </button>
           )}
-          <button type="button" onClick={() => void run(`Restart ${d.name}`, () => restartApp(project, d.stack, d.name).then(() => undefined))}>
-            Restart
-          </button>
-          <button type="button" onClick={() => setScaling(d.replicas)}>
-            Scale
-          </button>
+          {!batch && (
+            <>
+              <button type="button" onClick={() => void run(`Restart ${d.name}`, () => restartApp(project, d.stack, d.name).then(() => undefined))}>
+                Restart
+              </button>
+              <button type="button" onClick={() => setScaling(d.replicas)}>
+                Scale
+              </button>
+            </>
+          )}
           <button type="button" className="danger" onClick={() => setDeleting(true)}>
             Delete
           </button>
@@ -138,7 +218,11 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
             <input value={newImage} onChange={(e) => setNewImage(e.target.value)} />
           </label>
           <p className="muted">
-            A rolling update: pods are replaced one by one{sts ? ", in order" : oneWriter ? ` (all at once: its ${volume?.storage_class} volume has one writer)` : ""}.
+            {job
+              ? "It runs again with it: its last run (and its logs) goes."
+              : cron
+                ? "Its next runs use it."
+                : `A rolling update: pods are replaced one by one${sts ? ", in order" : oneWriter ? ` (all at once: its ${volume?.storage_class} volume has one writer)` : ""}.`}
           </p>
         </Confirm>
       )}
@@ -174,7 +258,7 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
             );
           }}
         >
-          <p>Its pods, its Service and its secret values go.</p>
+          <p>{batch ? "Its runs (pods and logs) and its secret values go." : "Its pods, its Service and its secret values go."}</p>
           {volume && (
             <label>
               <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep {sts ? "its volumes" : "its volume"} ({claimsOf},
@@ -222,15 +306,17 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           )}
         </section>
       )}
+      {d.runs && <Runs runs={d.runs} cron={cron} />}
       <h2>Pods</h2>
       {d.pods.length === 0 ? (
-        <p className="muted">None running.</p>
+        <p className="muted">{batch ? "None: a run's pods are kept with it." : "None running."}</p>
       ) : (
         <div className="scroll">
           <table aria-label="Pods">
             <thead>
               <tr>
                 <th>Pod</th>
+                {batch && <th>Run</th>}
                 <th>Status</th>
                 <th>Restarts</th>
                 <th>Node</th>
@@ -240,6 +326,7 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
               {d.pods.map((p) => (
                 <tr key={p.name}>
                   <td>{p.name}</td>
+                  {batch && <td>{p.job}</td>}
                   <td>{p.ready ? "Ready" : p.reason || p.phase}</td>
                   <td>{p.restarts}</td>
                   <td>{p.node}</td>
@@ -298,6 +385,112 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           </table>
         </div>
       )}
+    </section>
+  );
+}
+
+/** A job's runs, newest first (K5d). */
+function Runs({ runs, cron }: { runs: RunRow[]; cron: boolean }) {
+  return (
+    <section aria-label="Runs">
+      <h2>Runs</h2>
+      {runs.length === 0 ? (
+        <p className="muted">{cron ? "None yet: the first comes at its scheduled time, or Run now." : "None."}</p>
+      ) : (
+        <div className="scroll">
+          <table aria-label="Runs">
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>State</th>
+                <th>Started</th>
+                <th>Finished</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((r) => (
+                <tr key={r.name} className={r.state === "failed" ? "alert-warning" : undefined}>
+                  <td>
+                    {r.name}
+                    {r.manual && <span className="muted"> (by hand)</span>}
+                  </td>
+                  <td>
+                    {r.state}
+                    {r.failed_pods > 0 && <span className="muted"> ({r.failed_pods} failed attempt{r.failed_pods === 1 ? "" : "s"})</span>}
+                    {r.reason && <div className="muted">{r.reason}</div>}
+                  </td>
+                  <td>{r.started}</td>
+                  <td>{r.finished}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What its image's registry last said (K5d): a new build of its tag, a newer version. */
+function UpdateNote({ project, d }: { project: string; d: AppDetail }) {
+  const { run } = useActions();
+  const u = d.update!;
+  const image = d.form?.image ?? u.image;
+  const [pending, setPending] = useState<string | null>(null);
+  const update = (img: string) => void run(`Update ${d.name} to ${img}`, () => setImage(project, d.stack, d.name, img).then(() => undefined));
+  // a job runs again with it, its last run gone: asked first, as Update image does (review)
+  const to = (img: string) => (d.kind === "Job" ? setPending(img) : update(img));
+  const rebuilt = u.state === "rebuilt";
+  if (!rebuilt && !u.newer && !u.newer_major && u.state !== "error") return null;
+  return (
+    <section aria-label="Image updates">
+      {pending && (
+        <Confirm
+          title={`Run ${d.name} again with ${pending}?`}
+          confirmLabel="Run again"
+          onCancel={() => setPending(null)}
+          onConfirm={() => {
+            setPending(null);
+            update(pending);
+          }}
+        >
+          <p>It runs again with it: its last run (and its logs) goes.</p>
+        </Confirm>
+      )}
+      {rebuilt && (
+        <p className="actions">
+          <span>
+            {image} has a new build ({u.latest.slice(0, 19)}…){d.kind === "CronJob" && u.pulls_always ? ": its next run pulls it." : "."}
+          </span>
+          {d.form && !(d.kind === "CronJob" && u.pulls_always) && (
+            <button
+              type="button"
+              onClick={() =>
+                u.pulls_always && d.kind !== "Job"
+                  ? void run(`Pull ${d.name}'s image again`, () => restartApp(project, d.stack, d.name).then(() => undefined))
+                  : to(withDigest(image, u.latest))
+              }
+            >
+              {u.pulls_always && d.kind !== "Job" ? "Pull again" : "Use this build"}
+            </button>
+          )}
+        </p>
+      )}
+      {u.newer && d.form && (
+        <p className="actions">
+          <span>A newer version: {u.newer}.</span>
+          <button type="button" onClick={() => to(withTag(image, u.newer))}>
+            Use {u.newer}
+          </button>
+        </p>
+      )}
+      {u.newer_major && (
+        <p className="muted">
+          A newer major version: {u.newer_major}. Read its release notes first (a database&apos;s data usually needs upgrading); then use Update
+          image.
+        </p>
+      )}
+      {u.state === "error" && <p className="muted">Its registry couldn&apos;t say: {u.error}</p>}
     </section>
   );
 }

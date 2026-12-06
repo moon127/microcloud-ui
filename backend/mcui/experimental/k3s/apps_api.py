@@ -113,7 +113,13 @@ class Deploy(BaseModel):
     registry_username: str = Field(default="", max_length=256)  # write-only, with the
     registry_password: str = Field(default="", max_length=4096)  # registry's password
     address: str = Field(default="", max_length=15)  # its public ports' (K4a); "": next free
-    kind: Literal["deployment", "statefulset"] = "deployment"  # K5a
+    kind: Literal["deployment", "statefulset", "job", "cronjob"] = "deployment"  # K5a, K5d
+    schedule: str = Field(default="", max_length=200)  # a cronjob's (K5d)
+    time_zone: str = Field(default="", max_length=80)
+    concurrency: Literal["forbid", "allow", "replace"] = "forbid"
+    suspend: bool = False
+    retries: int = Field(default=2, ge=0, le=apps.MAX_RETRIES)
+    timeout_minutes: int = Field(default=0, ge=0, le=apps.MAX_TIMEOUT_MINUTES)
     tls: Literal["", "cluster", "upload", "letsencrypt", "default"] = ""  # its host names' HTTPS
     tls_cert: str = Field(default="", max_length=65536)  # write-only, an uploaded certificate
     tls_key: str = Field(default="", max_length=16384)  # and its key; empty keeps the set
@@ -169,6 +175,12 @@ class Deploy(BaseModel):
             address=self.address.strip(),
             kind=self.kind,
             tls=self.tls,
+            schedule=self.schedule.strip(),
+            time_zone=self.time_zone.strip(),
+            concurrency=self.concurrency,
+            suspend=self.suspend,
+            retries=self.retries,
+            timeout_minutes=self.timeout_minutes,
         )
 
 
@@ -292,6 +304,7 @@ async def edit_app(
             project, body.spec(), body.secret_env, user, body.auth(), tls_pem=body.pem()
         )
     )
+    k3s.forget_update(project, stack, app)  # its image may have changed (K5d)
     return {"status": "updated", "notes": notes}
 
 
@@ -309,6 +322,7 @@ async def set_image(
     k3s: K3sDep,
 ) -> dict[str, str]:
     await _do(k3s.stacks.set_image(project, stack, app, body.image, session.user.username))
+    k3s.forget_update(project, stack, app)  # its last check was of the old image (K5d)
     return {"status": "updating"}
 
 
@@ -354,7 +368,22 @@ async def get_app(
     if got.get("public"):  # why it has no address yet, if the controller said (K4a)
         seen = k3s.lbs.state(project).services.get(f"{stack}/{got['public']['service']}")
         got["public"]["error"] = (seen or {}).get("error", "")
+    got["update"] = k3s.update_of(project, stack, app)  # its image's last check (K5d)
     return got
+
+
+@router.get("/updates")
+async def image_updates(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> dict[str, Any]:
+    """The last check of the apps' images for newer ones (K5d); one starts when due."""
+    return k3s.updates(project)
+
+
+@router.post("/updates/check")
+async def check_image_updates(
+    project: ProjectName, _: ProjectManageDep, k3s: K3sDep
+) -> dict[str, Any]:
+    """Check every app's image now (not again within a minute)."""
+    return await _do(k3s.check_updates(project))
 
 
 def _default_cert(k3s: K3s, project: str) -> str:
@@ -685,7 +714,35 @@ async def restart(
     project: ProjectName, stack: Stack, app: App, session: ProjectManageDep, k3s: K3sDep
 ) -> dict[str, str]:
     await _do(k3s.stacks.restart(project, stack, app, session.user.username))
+    k3s.forget_update(project, stack, app)  # pulled again, maybe (K5d)
     return {"status": "restarting"}
+
+
+@router.post("/apps/{stack}/{app}/run")
+async def run_job(
+    project: ProjectName, stack: Stack, app: App, session: ProjectManageDep, k3s: K3sDep
+) -> dict[str, str]:
+    """A job run now (K5d): a Job's run again, a CronJob's run started now."""
+    run = await _do(k3s.stacks.run(project, stack, app, session.user.username))
+    return {"status": "started", "run": run}
+
+
+class Pause(BaseModel):
+    paused: bool
+
+
+@router.post("/apps/{stack}/{app}/pause")
+async def pause_job(
+    project: ProjectName,
+    stack: Stack,
+    app: App,
+    body: Pause,
+    session: ProjectManageDep,
+    k3s: K3sDep,
+) -> dict[str, str]:
+    """A scheduled job's schedule paused or resumed (K5d)."""
+    await _do(k3s.stacks.pause(project, stack, app, body.paused, session.user.username))
+    return {"status": "paused" if body.paused else "resumed"}
 
 
 @router.post("/apps/{stack}/{app}/scale")

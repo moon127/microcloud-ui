@@ -179,7 +179,7 @@ export interface Stack {
 }
 
 export interface AppSummary {
-  kind: "Deployment" | "StatefulSet";
+  kind: "Deployment" | "StatefulSet" | "Job" | "CronJob";
   stack: string;
   name: string;
   images: string[];
@@ -190,6 +190,42 @@ export interface AppSummary {
   updated: number;
   /** deployed by microcloud-ui; others are shown, read-only */
   managed: boolean;
+  /** a job's (K5d): its run's state; a scheduled one's: scheduled, paused or running */
+  state?: string;
+  /** a scheduled job's cron schedule, time zone and last runs (K5d) */
+  schedule?: string;
+  time_zone?: string;
+  last_run?: string;
+  last_success?: string;
+}
+
+/** One run of a job (K5d). */
+export interface RunRow {
+  name: string;
+  state: "running" | "succeeded" | "failed" | "suspended" | "waiting";
+  /** why it failed */
+  reason: string;
+  started: string;
+  finished: string;
+  /** started by hand (Run now), not by its schedule */
+  manual: boolean;
+  failed_pods: number;
+}
+
+/** What the image's registry says of an app's image (K5d). */
+export interface ImageUpdate {
+  image: string;
+  /** current; rebuilt (its tag names a newer image); unknown (no pod to compare); error */
+  state: "current" | "rebuilt" | "unknown" | "error";
+  running: string[];
+  /** the digest its tag names now */
+  latest: string;
+  /** a newer version in its major, and a newer major ("" for none) */
+  newer: string;
+  newer_major: string;
+  error: string;
+  kind: string;
+  pulls_always: boolean;
 }
 
 export interface PodRow {
@@ -201,6 +237,8 @@ export interface PodRow {
   node: string;
   containers: string[];
   started: string;
+  /** the job run it's part of (K5d) */
+  job?: string;
 }
 
 export interface EventRow {
@@ -248,7 +286,15 @@ export interface AppForm {
   /** its public ports' address, in a services pool; "": the next free one (K4a) */
   address?: string;
   /** a StatefulSet: each replica its own volume and name (K5a) */
-  kind?: "deployment" | "statefulset";
+  kind?: "deployment" | "statefulset" | "job" | "cronjob";
+  /** a scheduled job's (K5d): cron schedule, IANA time zone ("": UTC), overlapping runs, paused */
+  schedule?: string;
+  time_zone?: string;
+  concurrency?: "forbid" | "allow" | "replace";
+  suspend?: boolean;
+  /** a job's: a failed run tried again this many times; stopped after this many minutes (0: never) */
+  retries?: number;
+  timeout_minutes?: number;
   /** its host names' HTTPS (K4b): "" none, the cluster's CA, an uploaded certificate, Let's Encrypt (K4b-2), the cluster's wildcard (K4b-3) */
   tls?: "" | "cluster" | "upload" | "letsencrypt" | "default";
 }
@@ -269,6 +315,18 @@ export interface AppDetail extends AppSummary {
   certificate?: string;
   /** what to look at for that reason (K4b-4) */
   certificate_hint?: string;
+  /** a job's runs, newest first (K5d); null for an app that serves */
+  runs?: RunRow[] | null;
+  /** its image's last update check (K5d); null: not checked yet */
+  update?: ImageUpdate | null;
+}
+
+/** The last check of a cluster's apps' images (K5d), by "stack/app". */
+export interface Updates {
+  /** when (s); 0: not yet */
+  at: number;
+  apps: Record<string, ImageUpdate>;
+  error: string;
 }
 
 /** A cluster's Services on MicroCloud addresses, as the controller last found them (K4a). */
@@ -509,6 +567,24 @@ export const fetchYaml = (project: string, stack: string, app: string) => api<Re
 export const putYaml = (project: string, stack: string, app: string, obj: unknown) =>
   send<{ status: string }>("PUT", `${one(project, stack, app)}/yaml`, obj);
 export const restartApp = (project: string, stack: string, app: string) => send<{ status: string }>("POST", `${one(project, stack, app)}/restart`);
+export const runJob = (project: string, stack: string, app: string) =>
+  send<{ status: string; run: string }>("POST", `${one(project, stack, app)}/run`);
+export const pauseJob = (project: string, stack: string, app: string, paused: boolean) =>
+  send<{ status: string }>("POST", `${one(project, stack, app)}/pause`, { paused });
+export const fetchUpdates = (project: string) => api<Updates>(`${p(project)}/updates`);
+export const checkUpdates = (project: string) => send<Updates>("POST", `${p(project)}/updates/check`);
+
+/** ``image`` pinned to ``digest``, its tag kept to read: a fixed tag's new build. */
+export const withDigest = (image: string, digest: string) => `${image.split("@")[0]}@${digest}`;
+
+/** ``image`` with another tag (its registry and repository kept; a pinned digest dropped). */
+export function withTag(image: string, tag: string): string {
+  const bare = image.split("@")[0];
+  const slash = bare.lastIndexOf("/");
+  const colon = bare.lastIndexOf(":");
+  return `${colon > slash ? bare.slice(0, colon) : bare}:${tag}`;
+}
+
 export const scaleApp = (project: string, stack: string, app: string, replicas: number) =>
   send<{ status: string }>("POST", `${one(project, stack, app)}/scale`, { replicas });
 export const deleteApp = (project: string, stack: string, app: string, keepVolume: boolean) =>

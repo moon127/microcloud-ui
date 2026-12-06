@@ -96,8 +96,20 @@ const APPS: AppSummary[] = [
   { ...app("shop", "db", "postgres:17", 3), kind: "StatefulSet" },
   app("shop", "web", "ghcr.io/example/shop:2.3", 2),
   app("wiki", "wiki", "ghcr.io/example/wiki:1.9", 1),
+  // a scheduled job (K5d): the shop's nightly database dump
+  {
+    ...app("shop", "backup", "postgres:17", 1, 0),
+    kind: "CronJob",
+    ports: [],
+    state: "scheduled",
+    schedule: "30 2 * * *",
+    time_zone: "Europe/London",
+    last_run: "2026-11-11T02:30:00Z",
+    last_success: "2026-11-11T02:30:00Z",
+  },
   { ...app("default", "whoami", "traefik/whoami:v1.10", 1), managed: false },
 ];
+
 const pod = (name: string, node: string) => ({
   name,
   phase: "Running",
@@ -143,6 +155,54 @@ const WEB: AppDetail = {
     { time: "2026-11-11T09:00:03Z", type: "Normal", reason: "Started", object: "web-5c9f8d7b6d-q4xzt", message: "Started container web", count: 1 },
     { time: "2026-11-11T09:00:05Z", type: "Normal", reason: "Started", object: "web-5c9f8d7b6d-w7rkm", message: "Started container web", count: 1 },
   ],
+};
+const BACKUP: AppDetail = {
+  ...APPS[3],
+  form: {
+    name: "backup",
+    image: "postgres:17",
+    replicas: 1,
+    kind: "cronjob",
+    schedule: "30 2 * * *",
+    time_zone: "Europe/London",
+    concurrency: "forbid",
+    suspend: false,
+    retries: 1,
+    timeout_minutes: 60,
+    env: [
+      { name: "PGHOST", value: "db", from_secret: "" },
+      { name: "PGPASSWORD", value: "", from_secret: "db-password" },
+    ],
+    secret_env: [],
+    ports: [],
+    volume: null,
+    mounts: [{ claim: "backups", mount_path: "/backups", read_only: false }],
+    cpu: "",
+    memory: "",
+    command: ["sh", "-c", "pg_dump -U shop shop | gzip > /backups/shop-$(date +%F).sql.gz"],
+    args: [],
+    check: null,
+  },
+  secret_keys_set: [],
+  runs: [
+    { name: "backup-29380350", state: "succeeded", reason: "", started: "2026-11-11T02:30:00Z", finished: "2026-11-11T02:31:12Z", manual: false, failed_pods: 0 },
+    { name: "backup-now-k8x2z", state: "succeeded", reason: "", started: "2026-11-10T16:04:51Z", finished: "2026-11-10T16:05:58Z", manual: true, failed_pods: 0 },
+    {
+      name: "backup-29378910",
+      state: "failed",
+      reason: "BackoffLimitExceeded: Job has reached the specified backoff limit",
+      started: "2026-11-10T02:30:00Z",
+      finished: "2026-11-10T02:33:40Z",
+      manual: false,
+      failed_pods: 2,
+    },
+  ],
+  pods: [
+    { ...pod("backup-29380350-v6m2t", "apps-2"), phase: "Succeeded", ready: false, reason: "Completed", containers: ["backup"], job: "backup-29380350" },
+    { ...pod("backup-now-k8x2z-q9t4d", "apps-1"), phase: "Succeeded", ready: false, reason: "Completed", containers: ["backup"], job: "backup-now-k8x2z" },
+  ],
+  events: [],
+  update: null,
 };
 const LOG = [
   "2026-11-11T09:00:03.120Z connecting to db:5432",
@@ -242,7 +302,24 @@ export const K3S_DEMO: Record<string, unknown> = {
     { name: "default", managed: false, claims: [] },
   ],
   "/api/experimental/k3s/projects/lab/stacks/shop/secrets": { keys: ["db-password"] },
-  "/api/experimental/k3s/projects/lab/apps/shop/web": WEB,
+  "/api/experimental/k3s/projects/lab/apps/shop/web": {
+    ...WEB,
+    // its image's last check (K5d)
+    update: { image: "ghcr.io/example/shop:2.3", state: "current", running: [], latest: "", newer: "2.4", newer_major: "", error: "", kind: "deployment", pulls_always: false },
+  },
+  "/api/experimental/k3s/projects/lab/apps/shop/backup": BACKUP,
+  "/api/experimental/k3s/projects/lab/apps/shop/backup/pods/backup-29380350-v6m2t/logs": [
+    "2026-11-11T02:30:04.211Z pg_dump: dumping shop",
+    "2026-11-11T02:31:11.930Z wrote /backups/shop-2026-11-11.sql.gz (184 MiB)",
+  ].join("\n"),
+  "/api/experimental/k3s/projects/lab/updates": {
+    at: 1762840800,
+    error: "",
+    apps: {
+      "shop/web": { image: "ghcr.io/example/shop:2.3", state: "current", running: [], latest: "", newer: "2.4", newer_major: "", error: "", kind: "deployment", pulls_always: false },
+      "shop/db": { image: "postgres:17", state: "rebuilt", running: [], latest: "", newer: "", newer_major: "18", error: "", kind: "statefulset", pulls_always: false },
+    },
+  },
   "/api/experimental/k3s/projects/lab/apps/shop/web/yaml": {
     apiVersion: "apps/v1",
     kind: "Deployment",

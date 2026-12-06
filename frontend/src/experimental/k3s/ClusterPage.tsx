@@ -19,6 +19,8 @@ import {
   type AcmeSettings,
   fetchAddresses,
   fetchApps,
+  fetchUpdates,
+  checkUpdates,
   fetchCluster,
   fetchStacks,
   fetchOptions,
@@ -35,6 +37,7 @@ import {
   type NewCluster,
   type Options,
   type Stack,
+  type ImageUpdate,
 } from "./api";
 
 /** A project's k3s cluster, or the form to make one (D102). */
@@ -971,6 +974,8 @@ function Apps({ project }: { project: string }) {
   const apps = useApi(`k3s:apps:${project}:${version}`, () => fetchApps(project), 10_000);
   // polled too: a stack being deleted is shown so until it's gone (review)
   const stacks = useApi(`k3s:stacks:${project}:${version}`, () => fetchStacks(project), 10_000);
+  // images' last update check (K5d)
+  const updates = useApi(`k3s:updates:${project}:${version}`, () => fetchUpdates(project), 60_000);
   const manage = access.can(project, "manage");
   const q = encodeURIComponent(project);
   // only once the apps are known: else every stack would look empty (D102 review)
@@ -1013,9 +1018,22 @@ function Apps({ project }: { project: string }) {
                     <Link to={`/kubernetes/${q}/apps/${encodeURIComponent(a.stack)}/${encodeURIComponent(a.name)}`}>{a.name}</Link>
                     {!a.managed && <span className="muted"> (not ours: shown only)</span>}
                   </td>
-                  <td>{a.images.join(", ")}</td>
                   <td>
-                    {a.ready} / {a.replicas}
+                    {a.images.join(", ")}
+                    <UpdateBadge u={updates.data?.apps[`${a.stack}/${a.name}`]} />
+                  </td>
+                  <td>
+                    {a.kind === "CronJob" ? (
+                      <>
+                        {a.state} <span className="muted">({a.schedule})</span>
+                      </>
+                    ) : a.kind === "Job" ? (
+                      a.state
+                    ) : (
+                      <>
+                        {a.ready} / {a.replicas}
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -1045,6 +1063,18 @@ function Apps({ project }: { project: string }) {
               Delete a stack…
             </button>
           )}
+          {!!apps.data?.length && (
+            <button type="button" onClick={() => void run("Check the apps' images for updates", () => checkUpdates(project).then(() => undefined))}>
+              Check images now
+            </button>
+          )}
+        </p>
+      )}
+      {!!apps.data?.length && updates.data && (
+        <p className="muted">
+          {updates.data.at
+            ? `Images last checked for newer ones ${new Date(updates.data.at * 1000).toLocaleString()}${updates.data.error ? ` (${updates.data.error})` : ""}; every six hours.`
+            : "Images not checked for newer ones yet: they are every six hours."}
         </p>
       )}
       {going.length > 0 && <p className="muted">Being deleted: {going.join(", ")}.</p>}
@@ -1105,4 +1135,13 @@ function Apps({ project }: { project: string }) {
       )}
     </section>
   );
+}
+
+/** What an app's image's last check found (K5d), in a word. */
+function UpdateBadge({ u }: { u?: ImageUpdate }) {
+  if (!u) return null;
+  if (u.state === "rebuilt") return <span className="muted"> · a new build</span>;
+  if (u.newer) return <span className="muted"> · {u.newer} out</span>;
+  if (u.newer_major) return <span className="muted"> · {u.newer_major} out (a new major)</span>;
+  return null;
 }

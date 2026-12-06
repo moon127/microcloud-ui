@@ -22,6 +22,8 @@ COLLECTIONS = {
     "namespaces",
     "deployments",
     "statefulsets",
+    "jobs",
+    "cronjobs",
     "services",
     "secrets",
     "persistentvolumeclaims",
@@ -74,7 +76,11 @@ class FakeK8s:
                 return httpx.Response(200, json=self.objects[path])
             return httpx.Response(404, json={"message": f"{last} not found"})
         if method == "POST":
+            if "generateName" in body["metadata"]:  # a name made up, as the API server's
+                body["metadata"]["name"] = body["metadata"]["generateName"] + "bcdfg"
             name = body["metadata"]["name"]
+            if request.url.params.get("dryRun"):  # checked, not kept
+                return httpx.Response(201, json=body)
             if f"{path}/{name}" in self.objects:
                 return httpx.Response(409, json={"message": f"{name} already exists"})
             # as the API server: a create's fields owned by an Update entry
@@ -92,7 +98,7 @@ class FakeK8s:
                 kept = {
                     k: v
                     for k, v in (self.objects.get(path, {}).get("metadata") or {}).items()
-                    if k in ("managedFields", "resourceVersion")
+                    if k in ("managedFields", "resourceVersion", "uid")
                 }
                 body.setdefault("metadata", {}).update(kept)  # the server keeps these
                 if "status" in self.objects.get(path, {}):  # and the status (a subresource)
@@ -121,6 +127,10 @@ class FakeK8s:
                 _merge(self.objects[path], body)
             return httpx.Response(200, json=self.objects[path])
         if method == "DELETE":
+            uid = ((body or {}).get("preconditions") or {}).get("uid")
+            have = (self.objects.get(path, {}).get("metadata") or {}).get("uid")
+            if uid and path in self.objects and have != uid:
+                return httpx.Response(409, json={"message": "Precondition failed: UID"})
             if self.objects.pop(path, None) is None:
                 return httpx.Response(404, json={"message": "not found"})
             return httpx.Response(200, json={})

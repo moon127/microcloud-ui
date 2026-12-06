@@ -35,7 +35,17 @@ MEMORY = re.compile(r"^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$")  # 256Mi, 1G
 MAX_APP_NAME = 40  # its pods' names (+ 2 generated suffixes) stay whole, so events match
 CLASSES = ("ceph", "cephfs", "local")  # local: one copy, on the node's member (K5a)
 ONE_WRITER = ("ceph", "local")  # ReadWriteOnce: one pod at a time
-KINDS = ("deployment", "statefulset")
+KINDS = ("deployment", "statefulset", "job", "cronjob")
+BATCH = ("job", "cronjob")  # run to the end, once or on a schedule (K5d)
+CONCURRENCY = ("forbid", "allow", "replace")  # a scheduled run while the last still runs
+RUNS_KEPT = 3  # a CronJob's finished runs kept, each way (succeeded, failed), with logs
+MAX_RETRIES = 10
+MAX_TIMEOUT_MINUTES = 7 * 24 * 60
+# five fields (minute hour day month weekday) or a macro; Kubernetes checks the rest
+CRON_FIELD = r"[0-9A-Za-z*?/,-]{1,40}"
+CRON_MACRO = r"@(yearly|annually|monthly|weekly|daily|midnight|hourly)"
+CRON = re.compile(rf"^({CRON_MACRO}|{CRON_FIELD}(\s+{CRON_FIELD}){{4}})$")
+TIME_ZONE = re.compile(r"^[A-Za-z][A-Za-z0-9_+-]{0,40}(/[A-Za-z0-9_+-]{1,40}){0,2}$")
 
 
 @dataclass
@@ -116,6 +126,13 @@ class AppSpec:
     template: str = ""  # "<id>@<version>" of the template that made it, for information
     tls: str = ""  # its host names' HTTPS (K4b): "" none, "cluster" its CA, "upload",
     # "letsencrypt" (K4b-2)
+    # a job or a scheduled one (K5d)
+    schedule: str = ""  # cron, for a cronjob: "0 3 * * *"
+    time_zone: str = ""  # IANA, e.g. Europe/London; "": the nodes' (UTC)
+    concurrency: str = "forbid"  # a run due while the last still runs: skipped
+    suspend: bool = False  # a cronjob's schedule paused (Run now still works)
+    retries: int = 2  # a failed run tried again, in a new pod, this many times
+    timeout_minutes: int = 0  # a run stopped after this; 0: none
 
 
 PULLS = ("", "always", "if-not-present")
@@ -184,6 +201,7 @@ def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
             raise ValueError(f"{spec.address!r} isn't an IPv4 address") from None
     if spec.kind not in KINDS:
         raise ValueError(f"an app is a {' or a '.join(KINDS)}")
+    _check_batch(spec)
     if spec.kind == "statefulset":
         if not spec.volume:
             raise ValueError("a StatefulSet gives each replica its own volume: give it one")
@@ -247,6 +265,42 @@ def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
             raise ValueError("a health check is http or tcp, on a port")
         if c.kind == "http" and not c.path.startswith("/"):
             raise ValueError("a health check's path starts with /")
+
+
+def _check_batch(spec: AppSpec) -> None:
+    """A job runs to the end (K5d): one pod at a time, no ports or health check; a
+    cronjob also has a schedule."""
+    if spec.kind not in BATCH:
+        if spec.schedule or spec.time_zone or spec.suspend:
+            raise ValueError("a schedule is for a scheduled job")
+        return
+    if spec.ports:
+        raise ValueError("a job has no ports: it runs and ends (deploy an app to serve)")
+    if spec.check:
+        raise ValueError("a job has no health check")
+    if spec.replicas != 1:
+        raise ValueError("a job runs one pod at a time")
+    if not 0 <= spec.retries <= MAX_RETRIES:
+        raise ValueError(f"retries: 0 to {MAX_RETRIES}")
+    if not 0 <= spec.timeout_minutes <= MAX_TIMEOUT_MINUTES:
+        raise ValueError(f"a time limit is 0 (none) to {MAX_TIMEOUT_MINUTES} minutes (a week)")
+    if spec.kind == "job":
+        if spec.schedule or spec.time_zone or spec.suspend:
+            raise ValueError("a schedule is for a scheduled job")
+        return
+    if not CRON.match(spec.schedule.strip()):
+        raise ValueError(
+            f"{spec.schedule!r} isn't a schedule: five fields (minute hour day month "
+            "weekday), e.g. 0 3 * * * for 03:00 daily, or @daily"
+        )
+    if spec.time_zone and not TIME_ZONE.match(spec.time_zone):
+        raise ValueError(f"{spec.time_zone!r} isn't a time zone (e.g. Europe/London)")
+    if spec.concurrency not in CONCURRENCY:
+        raise ValueError(f"overlapping runs: {' or '.join(CONCURRENCY)}")
+    v = spec.volume
+    if spec.concurrency == "allow" and v and not v.claim and v.storage_class in ONE_WRITER:
+        # two runs at once on another node would wait for it (review)
+        raise ValueError(f"runs that overlap can't share a {v.storage_class} volume: one writer")
 
 
 def labels(spec: AppSpec) -> dict[str, str]:
@@ -391,6 +445,8 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
     form = {k: v for k, v in asdict(spec).items() if k != "stack"}
     if spec.kind == "statefulset":
         return _statefulset(spec, restarted, pod, form)
+    if spec.kind in BATCH:
+        return _batch(spec, pod, form)
     return {
         "apiVersion": "apps/v1",
         "kind": "Deployment",
@@ -470,13 +526,78 @@ def _statefulset(
     }
 
 
+def _job_spec(spec: AppSpec, pod: dict[str, Any]) -> dict[str, Any]:
+    """A run: its pod to the end; a failed one replaced by a new pod (``Never``: each
+    attempt's pod and log kept), ``retries`` times."""
+    pod = {**pod, "restartPolicy": "Never"}
+    out: dict[str, Any] = {
+        "backoffLimit": spec.retries,
+        "template": {"metadata": _template_meta(spec, ""), "spec": pod},
+    }
+    if spec.timeout_minutes:
+        out["activeDeadlineSeconds"] = spec.timeout_minutes * 60
+    return out
+
+
+def _batch(spec: AppSpec, pod: dict[str, Any], form: dict[str, Any]) -> dict[str, Any]:
+    """A Job (runs once, at once) or a CronJob (a Job on a schedule) (K5d). ``suspend``
+    on a Job: made without running yet (deploy's first step, as a Deployment's 0
+    replicas)."""
+    meta = {
+        "name": spec.name,
+        "namespace": spec.stack,
+        "labels": labels(spec),
+        "annotations": {SPEC_ANNOTATION: json.dumps(form, sort_keys=True)},
+    }
+    job = _job_spec(spec, pod)
+    if spec.kind == "job":
+        return {
+            "apiVersion": "batch/v1",
+            "kind": "Job",
+            "metadata": meta,
+            "spec": {**job, "suspend": spec.suspend},
+        }
+    cron: dict[str, Any] = {
+        "schedule": " ".join(spec.schedule.split()),
+        "concurrencyPolicy": spec.concurrency.capitalize(),
+        "suspend": spec.suspend,
+        "successfulJobsHistoryLimit": RUNS_KEPT,
+        "failedJobsHistoryLimit": RUNS_KEPT,
+        # a run missed (the cluster down) starts late within this, else waits for the next
+        "startingDeadlineSeconds": 600,
+        "jobTemplate": {"metadata": {"labels": labels(spec)}, "spec": job},
+    }
+    if spec.time_zone:
+        cron["timeZone"] = spec.time_zone
+    return {"apiVersion": "batch/v1", "kind": "CronJob", "metadata": meta, "spec": cron}
+
+
 def _access(storage_class: str) -> str:
     return "ReadWriteOnce" if storage_class in ONE_WRITER else "ReadWriteMany"
 
 
+WORKLOADS = {  # an app's kind: its API group's path and plural
+    "deployment": ("/apis/apps/v1", "deployments"),
+    "statefulset": ("/apis/apps/v1", "statefulsets"),
+    "job": ("/apis/batch/v1", "jobs"),
+    "cronjob": ("/apis/batch/v1", "cronjobs"),
+}
+
+
+def kind_of(kind: str) -> str:
+    """A form's kind (``cronjob``) from an object's (``CronJob``) or a form's."""
+    k = kind.lower()
+    return k if k in WORKLOADS else "deployment"
+
+
+def workloads_path(stack: str, kind: str) -> str:
+    """Where an app of that kind is made."""
+    group, plural = WORKLOADS[kind_of(kind)]
+    return f"{group}/namespaces/{name(stack)}/{plural}"
+
+
 def workload_path(stack: str, app: str, kind: str) -> str:
-    plural = "statefulsets" if kind in ("statefulset", "StatefulSet") else "deployments"
-    return f"/apis/apps/v1/namespaces/{name(stack)}/{plural}/{name(app)}"
+    return f"{workloads_path(stack, kind)}/{name(app)}"
 
 
 def _template_meta(spec: AppSpec, restarted: str) -> dict[str, Any]:
@@ -830,4 +951,10 @@ def spec_of(stack: str, form: dict[str, Any]) -> AppSpec:
         mounts=[Mount(**m) for m in form.get("mounts") or []],
         template=str(form.get("template", "")),
         tls=str(form.get("tls", "")),
+        schedule=str(form.get("schedule", "")),
+        time_zone=str(form.get("time_zone", "")),
+        concurrency=str(form.get("concurrency", "forbid")),
+        suspend=bool(form.get("suspend", False)),
+        retries=int(form.get("retries", 2)),
+        timeout_minutes=int(form.get("timeout_minutes", 0)),
     )

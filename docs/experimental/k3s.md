@@ -433,6 +433,78 @@ or container install, a new one means building it again (a file dropped into an 
 goes with the next upgrade). Pull requests with new templates are welcome once
 microcloud-ui is released for others.
 
+**Jobs and scheduled jobs (K5d):** in the deploy form, **It runs** chooses an app (all the
+time, started again if it stops), a **job** (once, to the end: a migration, an import)
+or a **scheduled job** (on a schedule: a backup, a clean-up). A job is the same form
+without replicas, ports or a health check: an image, its command, variables, secret
+values, a volume or other claims of the stack (a network share for backups, say), config
+files and resources.
+
+- **Schedule:** cron's five fields (minute, hour, day of the month, month, day of the
+  week): `30 2 * * *` is 02:30 daily, `*/15 * * * *` every 15 minutes, `0 4 * * 0`
+  Sundays at 04:00; or `@hourly`, `@daily`, `@weekly`, `@monthly`. The **time zone** is
+  an IANA name (`Europe/London`); empty, UTC (the nodes'). Kubernetes checks the rest
+  of the schedule when it's deployed, and says what's wrong.
+- **When a run is due and the last is still going:** skip the new one (the default),
+  stop the last and start the new, or run both (not with a one-writer volume or claim,
+  `ceph` or `local`: the second run would wait for it).
+- **Retries and a time limit:** a run whose command fails (exits non-zero) is tried
+  again in a new pod, up to **Retries** times (2 by default); a **time limit** stops a
+  run that takes longer, as failed. Each attempt's pod and log are kept, to see why.
+- **Its page** lists its **Runs** (newest first: running, succeeded, or failed and why,
+  "by hand" for one started with Run now) and their pods, with each pod's logs. A
+  scheduled job keeps its last three runs that succeeded and three that failed; a run
+  missed while the cluster was down starts within ten minutes of its time, or waits for
+  the next.
+- **Run now** (a scheduled job) starts a run at once, as `kubectl create job --from=cronjob`
+  does; refused while one runs if its runs don't overlap. **Pause its schedule** stops
+  new runs until **Resume** (Run now still works); Edit keeps it paused. **Run again** (a
+  job) makes the job again from its form: its last run, pods and logs go first (one
+  still running is stopped). **Edit** of a job runs it again with the new form; of a
+  scheduled job, changes its next runs. **Update image** likewise. There's no Restart
+  or Scale.
+- **Volumes:** a job's own new volume works as an app's; a claim another app uses with
+  one writer (a database's `ceph` volume) can't be mounted by a job too: dump the
+  database over the network instead (`pg_dump -h db`, as in the demo) onto a share or a
+  `cephfs` claim.
+- **Deleting** a job deletes its runs and their pods with it.
+
+![A scheduled job: its runs, pods and logs](../screenshots/k3s-job.png)
+
+**Image updates (K5d):** the app asks each app's image registry, every six hours (and on
+**Check images now** under the cluster's apps, by anyone who can manage the project, at
+most once a minute), whether there's something newer. Nothing is pulled, and nothing
+changes until you choose it.
+
+- **A new build:** the tag now names a different image from the one the pods run
+  (`postgres:17` after a patch release, `latest` after any build), from the pods'
+  image digests against the tag's. The app's page offers **Pull again** for a tag
+  pulled on every start (latest, or "on every start" in the form), else **Use this build**,
+  which pins the image to the new digest (`postgres:17@sha256:…`, the tag kept to read;
+  a restart alone wouldn't pull a fixed tag again). A scheduled job that pulls on every
+  start gets it on its next run. With no pod running (scaled to none, a job between
+  runs) it can't compare, and says nothing.
+- **A newer version:** a tag of the same form and a higher version, from the registry's
+  tag list: `1.27.3` → `1.29.0` in its major (**Use 1.29.0**), and the newest major
+  apart (`17` → `18`), which is only said: a new major often needs an upgrade step (a
+  database's data, Nextcloud one major at a time), so read its release notes and use
+  **Update image** yourself. Tags with a suffix compare with the same suffix
+  (`16-alpine` → `17-alpine`); `latest` and other words have no versions.
+- **The cluster's page** marks each app's image ("a new build", "1.29.0 out") and says
+  when they were last checked; an **info alert** names the apps with a new build or a
+  newer version in their major (channels set to "everything, info too" get it), but not
+  jobs that run once (updating one runs it again: its page asks first).
+- **Registries:** Docker Hub, GHCR, Quay and any registry speaking the Distribution API,
+  anonymously or with the app's private registry credentials (read from its pull Secret
+  by the app, never shown). The credentials go only to their own registry, as kubelet's
+  do: not when the image is on another (it's then checked anonymously), nor after a
+  redirect, nor to a sign-in address or next page another host names. Docker Hub doesn't
+  count these checks as pulls. Only https, to hosts whose addresses aren't loopback or
+  link-local (checked when asked; a name that changes its address between the check and
+  the connection isn't caught). A registry that can't be reached, refuses or answers
+  oddly says why on the app's page; one image takes at most a minute, the whole check
+  five. A tag list is read up to 5,000 tags.
+
 **MicroCloud addresses (K4a):** tick **On a MicroCloud address** for a port, and the app
 is reached from outside the cluster at an address of the cluster's **services** pool
 (cluster admins add one on the Kubernetes page, beside the API pools), on that same
@@ -784,6 +856,8 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K21 | Volumes page: grow an app's claim, then edit the app; snapshot it, change its data, restore the snapshot to a new claim and deploy an app on it; delete the snapshot, then the unused claims | Grown online (df in the pod), the edit keeps the size; the snapshot ready and an LXD snapshot of the volume; the restored claim has the old data; LXD volumes and snapshots gone |
 | K22 | Your NAS: add an NFS export (read-only) and an SMB share with a read-only account, both for the cluster; deploy Jellyfin from its template into a new stack on the NFS share, and Plex into another stack on the same share; mount the SMB share in a third app (Use in a stack, then Also mount); change the SMB account to a wrong password, then scale its app to none and back | Both mounted, files readable, writes refused on read-only; one share in two stacks (each with its own claim); the wrong password said in the app's events (`FailedMount`); the share can't be deleted while a stack has it |
 | K23 | From a template: WordPress on a MicroCloud address, Nextcloud with a host name and HTTPS, Jellyfin and Plex on your NAS share, Immich with uploads on a share, Paperless with office documents | Each checked, then deployed in order; each starts and answers; generated passwords never shown; deploying one twice into a stack refused |
+| K24 | A scheduled job (`alpine`, `date >> /out/log` on a `cephfs` claim) every minute; Run now; Pause, then Resume; a job that exits 1 with one retry; delete both | A run a minute, Run now's marked "by hand"; paused: no runs, Run now still works; the failing job's two pods and "BackoffLimitExceeded"; deleted with their pods |
+| K25 | An app on `nginx:1.26` and one on `latest`; Check images now | 1.26: a newer version in its major (Use it updates); `latest`: current until the tag moves; a private registry's image checked with its credentials |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
@@ -1099,7 +1173,7 @@ both reached from the LAN; a pool overlapping DHCP refused; the network deleted 
 
 - Secrets and ConfigMaps (values hidden).
 - Namespaces.
-- CronJobs and Jobs: a simple form, like apps.
+- CronJobs and Jobs: the apps' form (K5d, built: "Jobs and scheduled jobs" above).
 - Helm releases installed in the cluster: listed, read-only at first.
 
 ## Who can do what
@@ -1109,7 +1183,7 @@ The app's project grants (D81) carry over:
 | Role in the project | Can |
 |---|---|
 | viewer (any role that can see the project) | See clusters, apps, pods, their logs and events (an app's own pods only, never the cluster's system ones). |
-| manage (project admin or cluster admin) | Everything: deploying, restarting, scaling and deleting apps, stack secrets, creating, upgrading and deleting clusters, exposing apps, and downloading the kubeconfig. |
+| manage (project admin or cluster admin) | Everything: deploying, restarting, scaling and deleting apps, running and pausing jobs, checking images for updates now, stack secrets, creating, upgrading and deleting clusters, exposing apps, and downloading the kubeconfig. |
 
 For now, manage means cluster admins: clusters are in unrestricted projects, and a
 project user's manage right needs a restricted one (D81). Operators doing apps but not
@@ -1168,7 +1242,8 @@ role matching the app's role) could come later.
 | **K5a** | StatefulSets (a volume per replica, stable names, spread over nodes) and a `local` StorageClass on a local LXD pool | medium |
 | **K5b** | The Volumes page: claims, growing, snapshots and restoring to a new claim | medium |
 | **K5c** | Network shares (NFS, SMB) as claims; other claims mounted too; twelve app templates (media ones on shares); shares defined once per cluster and added to stacks as used, a stack picker | medium |
-| **K5** | Later: Helm listing and install, Jobs and CronJobs, image update checks, add nodes, GPUs for transcoding, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
+| **K5d** | Jobs and scheduled jobs (CronJobs): run once, on a schedule, run now, pause, runs and their logs; image update checks: a tag's new build and newer versions, every six hours, an info alert | medium |
+| **K5** | Later: Helm listing and install (K5e), per-user kubeconfigs (K5f), add nodes (K5g), GPUs for transcoding, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each
 pushes to edge with the feature switched off.

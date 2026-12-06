@@ -104,22 +104,29 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
   const [name, setName] = useState(editing?.name ?? "");
   const [image, setImage] = useState(f?.image ?? "");
   const [replicas, setReplicas] = useState(f?.replicas ?? 1);
+  const [kind, setKind] = useState<NonNullable<AppForm["kind"]>>(f?.kind ?? "deployment");
+  const sts = kind === "statefulset";
+  // runs to the end, once or on a schedule (K5d): no replicas, ports or health check
+  const batch = kind === "job" || kind === "cronjob";
+  const [schedule, setSchedule] = useState(f?.schedule ?? "0 3 * * *");
+  const [timeZone, setTimeZone] = useState(f?.time_zone ?? "");
+  const [concurrency, setConcurrency] = useState<NonNullable<AppForm["concurrency"]>>(f?.concurrency ?? "forbid");
+  const [retries, setRetries] = useState(f?.retries ?? 2);
+  const [timeLimit, setTimeLimit] = useState(f?.timeout_minutes ?? 0);
   const [env, setEnv] = useState<Row[]>(rowsOf(editing));
   const [ports, setPorts] = useState<{ port: number; protocol: "TCP" | "UDP"; public: boolean; host: string }[]>(
     f?.ports.map((p) => ({ port: p.port, protocol: p.protocol, public: !!p.public, host: p.host ?? "" })) ?? [],
   );
   const [tls, setTls] = useState<NonNullable<AppForm["tls"]>>(f?.tls ?? "");
   const [cert, setCert] = useState({ cert: "", key: "" });
-  const anyHost = ports.some((p) => p.host && p.protocol === "TCP" && !p.public);
+  const anyHost = !batch && ports.some((p) => p.host && p.protocol === "TCP" && !p.public);
   const [address, setAddress] = useState(f?.address ?? "");
-  const anyPublic = ports.some((p) => p.public);
+  const anyPublic = !batch && ports.some((p) => p.public);
   const addrs = useApi(`k3s:addresses:${project}`, () => fetchAddresses(project));
   // what the cluster's default certificate covers (K4b-3), for the HTTPS choice
   const clusterInfo = useApi(`k3s:cluster-zone:${project}`, () => fetchCluster(project));
   const defaultZone = clusterInfo.data?.cluster?.default_zone ?? "";
   const [vol, setVol] = useState<Vol | null>(f?.volume ? { ...f.volume, claim: f.volume.claim ?? "" } : null);
-  const [kind, setKind] = useState<NonNullable<AppForm["kind"]>>(f?.kind ?? "deployment");
-  const sts = kind === "statefulset";
   const localPool = clusterInfo.data?.cluster?.local_pool ?? "";
   const [files, setFiles] = useState(f?.files ?? []);
   const [mounts, setMounts] = useState(f?.mounts ?? []);
@@ -174,16 +181,19 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
       stack,
       name,
       image,
-      replicas: oneWriter ? Math.min(replicas, 1) : replicas,
+      replicas: batch ? 1 : oneWriter ? Math.min(replicas, 1) : replicas,
       env: env
         .filter((r) => r.kind !== "secret" && r.name)
         .map((r): EnvVar => (r.kind === "stack" ? { name: r.name, value: "", from_secret: r.value } : { name: r.name, value: r.value, from_secret: "" })),
       secret_env: Object.fromEntries(env.filter((r) => r.kind === "secret" && r.name).map((r) => [r.name, r.value])),
       // a host name only where it's shown: TCP, not on a MicroCloud address
-      ports: ports.map((p) => ({ ...p, host: p.protocol === "TCP" && !p.public ? p.host : "", name: "" })),
+      ports: batch ? [] : ports.map((p) => ({ ...p, host: p.protocol === "TCP" && !p.public ? p.host : "", name: "" })),
       address: anyPublic ? address.trim() : "",
       // kept as it was when editing: an app's kind doesn't change (review)
-      kind: editing ? kind : vol ? kind : "deployment",
+      kind: editing || batch ? kind : vol ? kind : "deployment",
+      // a job's (K5d); a paused schedule stays paused (Pause and Resume are on its page)
+      ...(batch ? { retries, timeout_minutes: timeLimit } : {}),
+      ...(kind === "cronjob" ? { schedule: schedule.trim(), time_zone: timeZone.trim(), concurrency, suspend: !!f?.suspend } : {}),
       tls: anyHost ? tls : "",
       tls_cert: anyHost && tls === "upload" ? cert.cert : "",
       tls_key: anyHost && tls === "upload" ? cert.key : "",
@@ -195,7 +205,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
       memory,
       command: lines(command),
       args: lines(args),
-      check,
+      check: batch ? null : check,
       pull,
       registry: registry.trim(),
       registry_username: regUser,
@@ -217,8 +227,13 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
     >
       {editing ? (
         <p className="muted">
-          In stack {stack}. Saving updates it in place: pods are replaced one by one (all at once with a ceph volume). A secret value left
-          empty keeps the one set.
+          In stack {stack}.{" "}
+          {kind === "job"
+            ? "Saving runs it again with the new form: its last run (and its logs) goes."
+            : kind === "cronjob"
+              ? "Saving changes its next runs; one running carries on as it was."
+              : "Saving updates it in place: pods are replaced one by one (all at once with a ceph volume)."}{" "}
+          A secret value left empty keeps the one set.
         </p>
       ) : (
         <fieldset>
@@ -264,13 +279,73 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
         </label>
       )}
       <label className="field">
+        It runs
+        <select
+          value={batch ? kind : "app"}
+          disabled={!!editing}
+          onChange={(e) => {
+            const v = e.target.value;
+            setKind(v === "job" || v === "cronjob" ? v : vol && sts ? "statefulset" : "deployment");
+          }}
+        >
+          <option value="app">All the time: an app, started again if it stops</option>
+          <option value="job">Once, to the end: a job (a migration, an import)</option>
+          <option value="cronjob">On a schedule: a scheduled job (a backup, a clean-up)</option>
+        </select>
+      </label>
+      <label className="field">
         Image
         <input value={image} required placeholder="e.g. postgres:17 or ghcr.io/org/app:1.4" onChange={(e) => setImage(e.target.value.trim())} />
       </label>
-      <label className="field">
-        Replicas
-        <input type="number" min={0} max={oneWriter ? 1 : 20} value={replicas} onChange={(e) => setReplicas(Number(e.target.value))} />
-      </label>
+      {!batch && (
+        <label className="field">
+          Replicas
+          <input type="number" min={0} max={oneWriter ? 1 : 20} value={replicas} onChange={(e) => setReplicas(Number(e.target.value))} />
+        </label>
+      )}
+      {kind === "cronjob" && (
+        <fieldset>
+          <legend>Schedule</legend>
+          <label className="field">
+            When (cron: minute hour day-of-month month day-of-week)
+            <input value={schedule} required placeholder="0 3 * * *" onChange={(e) => setSchedule(e.target.value)} />
+          </label>
+          <p className="muted">
+            For example <code>0 3 * * *</code> daily at 03:00, <code>*/15 * * * *</code> every 15 minutes, <code>0 4 * * 0</code> Sundays at
+            04:00, or <code>@hourly</code>, <code>@daily</code>, <code>@weekly</code>.
+          </p>
+          <label className="field">
+            Time zone (empty: UTC)
+            <input value={timeZone} placeholder="e.g. Europe/London" onChange={(e) => setTimeZone(e.target.value.trim())} />
+          </label>
+          <label className="field">
+            When a run is due and the last is still going
+            <select value={concurrency} onChange={(e) => setConcurrency(e.target.value as NonNullable<AppForm["concurrency"]>)}>
+              <option value="forbid">Skip the new run</option>
+              <option value="replace">Stop the last and start the new</option>
+              <option value="allow">Run both</option>
+            </select>
+          </label>
+        </fieldset>
+      )}
+      {batch && (
+        <p className="actions">
+          <label>
+            Retries of a failed run{" "}
+            <input type="number" min={0} max={10} className="narrow" value={retries} onChange={(e) => setRetries(Number(e.target.value))} />
+          </label>
+          <label>
+            Time limit, minutes (0: none){" "}
+            <input type="number" min={0} max={10080} className="narrow" value={timeLimit} onChange={(e) => setTimeLimit(Number(e.target.value))} />
+          </label>
+        </p>
+      )}
+      {batch && (
+        <p className="muted">
+          A run is a pod that runs its command to the end; a failure (a non-zero exit) is tried again in a new pod. Each run&apos;s pods and logs
+          are kept{kind === "cronjob" ? " (the last three that succeeded and three that failed)" : " until it's run again"}.
+        </p>
+      )}
 
       <fieldset>
         <legend>Environment</legend>
@@ -348,6 +423,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
         )}
       </fieldset>
 
+      {!batch && (
       <fieldset>
         <legend>Ports (reached in the stack by the app&apos;s name)</legend>
         {ports.map((p, i) => (
@@ -453,6 +529,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
           </>
         )}
       </fieldset>
+      )}
 
       <fieldset>
         <legend>Volume</legend>
@@ -466,14 +543,14 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
               {
                 const v = e.target.checked ? (f?.volume ? { ...f.volume, claim: f.volume.claim ?? "" } : { size_gib: 5, mount_path: "/data", storage_class: "ceph" as const, claim: "" }) : null;
                 setVol(v);
-                if (!v && !editing) setKind("deployment"); // a volume each needs a volume
+                if (!v && !editing && sts) setKind("deployment"); // a volume each needs a volume
                 if (v && !v.claim && v.storage_class !== "cephfs" && !sts) setReplicas((r) => Math.min(r, 1)); // one writer
               }
             }
           />{" "}
           Keep data on a volume
         </label>
-        {vol && !vol.claim && !editing && (
+        {vol && !vol.claim && !editing && !batch && (
           <label>
             <input
               type="checkbox"
@@ -625,6 +702,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
         </p>
       </fieldset>
 
+      {!batch && (
       <fieldset>
         <legend>Health check (optional)</legend>
         <select
@@ -646,6 +724,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
           </>
         )}
       </fieldset>
+      )}
 
       <details open={!!f?.registry || !!f?.command.length || !!f?.args.length || !!f?.pull}>
         <summary>More: command, image pulling, a private registry</summary>
@@ -728,7 +807,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
           );
         }}
       >
-        {editing ? "Save" : "Deploy"}
+        {editing ? "Save" : kind === "job" ? "Deploy and run" : "Deploy"}
       </button>
     </form>
   );
