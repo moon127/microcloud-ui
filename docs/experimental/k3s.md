@@ -312,20 +312,25 @@ has it.
 **Templates (K5c):** the cluster's **Apps** section has **From a template**: ready-made
 stacks of apps with a few questions.
 
-| Template | Apps (images) | Notes |
-|---|---|---|
-| PostgreSQL | `postgres:18` | reached as `postgresql:5432`; password the stack secret `postgresql-password` |
-| MariaDB | `mariadb:11.8` (LTS) | `mariadb:3306`; `mariadb-password`, `mariadb-root-password` |
-| Valkey | `valkey/valkey:9` | Redis-compatible, with a password (`valkey-password`) |
-| WordPress | `wordpress:7`, `mariadb:11.8` | its first page sets up the site |
-| Nextcloud | `nextcloud:35-apache`, `mariadb:11.8`, `valkey/valkey:9` | the admin account asked for; installs on first start (minutes); upgrade one major at a time |
-| Uptime Kuma | `louislam/uptime-kuma:2` | |
-| Forgejo | `codeberg.org/forgejo/forgejo:15` (LTS), `postgres:17` | Git over SSH on a MicroCloud address (port 22) |
-| Vaultwarden | `vaultwarden/server:1.37.5` | needs a host name with HTTPS the devices trust; turn sign-ups off once your accounts exist |
-| Plex | `plexinc/pms-docker:public` | media from a network share; on a MicroCloud address; a claim token from plex.tv/claim (4 minutes) |
-| Jellyfin | `jellyfin/jellyfin:12` | media from a network share, at `/media` |
-| Immich | `ghcr.io/immich-app/immich-server:v3`, `…/immich-machine-learning:v3`, Immich's PostgreSQL, `valkey/valkey:9` | heavy (machine learning wants 2 to 4 GiB); uploads on a volume or a read-write share; existing photos read-only at `/mnt/photos` |
-| Paperless-ngx | `ghcr.io/paperless-ngx/paperless-ngx:3.5`, `postgres:17`, `valkey/valkey:9`, optionally `gotenberg/gotenberg:8` and `apache/tika:4.2.0` | the admin account asked for; documents and a consume folder can be shares |
+| Template | Apps (images) | Notes | Tested live |
+|---|---|---|---|
+| PostgreSQL | `postgres:18` | reached as `postgresql:5432`; password the stack secret `postgresql-password` | no |
+| MariaDB | `mariadb:11.8` (LTS) | `mariadb:3306`; `mariadb-password`, `mariadb-root-password` | no |
+| Valkey | `valkey/valkey:9` | Redis-compatible, with a password (`valkey-password`) | no |
+| WordPress | `wordpress:7`, `mariadb:11.8` | its first page sets up the site | deployed; not checked working |
+| Nextcloud | `nextcloud:35-apache`, `mariadb:11.8`, `valkey/valkey:9` | the admin account asked for; installs on first start (minutes); upgrade one major at a time | deployed; not checked working |
+| Uptime Kuma | `louislam/uptime-kuma:2` | | deployed; not checked working |
+| Forgejo | `codeberg.org/forgejo/forgejo:15` (LTS), `postgres:17` | Git over SSH on a MicroCloud address (port 22) | no |
+| Vaultwarden | `vaultwarden/server:1.37.5` | needs a host name with HTTPS the devices trust; turn sign-ups off once your accounts exist | no |
+| Plex | `plexinc/pms-docker:public` | media from a network share; on a MicroCloud address; a claim token from plex.tv/claim (4 minutes) | no |
+| Jellyfin | `jellyfin/jellyfin:12` | media from a network share, at `/media` | deployed; not checked working |
+| Immich | `ghcr.io/immich-app/immich-server:v3`, `…/immich-machine-learning:v3`, Immich's PostgreSQL, `valkey/valkey:9` | heavy (machine learning wants 2 to 4 GiB); uploads on a volume or a read-write share; existing photos read-only at `/mnt/photos` | no |
+| Paperless-ngx | `ghcr.io/paperless-ngx/paperless-ngx:3.5`, `postgres:17`, `valkey/valkey:9`, optionally `gotenberg/gotenberg:8` and `apache/tika:3.3.1.0` | the admin account asked for; documents and a consume folder can be shares | deployed; not checked working |
+
+**Untested templates (0.5.4):** five templates were deployed on a test cluster, but none
+was checked working end to end (logging in, Nextcloud finishing its install, Paperless
+on PostgreSQL, Jellyfin reading a share); the other seven weren't deployed at all.
+Treat them all as untested until LIVE-TESTS K23 has been run.
 
 - **Choose one** (**Use it**), then answer its questions: the stack (a new one, or one of
   the cluster's: a share must be in the same stack as its apps), host name (with the
