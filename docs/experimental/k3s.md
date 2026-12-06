@@ -361,7 +361,8 @@ stacks of apps with a few questions.
 **Untested templates (0.5.4):** five templates were deployed on a test cluster, but none
 was checked working end to end (logging in, Nextcloud finishing its install, Paperless
 on PostgreSQL, Jellyfin reading a share); the other seven weren't deployed at all.
-Treat them all as untested until LIVE-TESTS K23 has been run.
+Treat them all as untested until LIVE-TESTS K23 has been run. Tested since: **Plex**, on a
+real NAS's SMB share as a cluster share (the owner, 2026-12-06): it works.
 
 - **Choose one** (**Use it**), then answer its questions: the stack (a new one, or one of
   the cluster's, chosen from the list; **New stack…** names one), host name (with the

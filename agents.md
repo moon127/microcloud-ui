@@ -741,6 +741,9 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   folder in a share, a password with a comma; deletes left the server's files. Found:
   new credentials apply only when a node mounts the share again (a restart joins the
   existing mount), said in the guide and the dialog.
+- **Plex template tested by the owner (2026-12-06)** on a real external NAS's SMB share,
+  through the cluster's shares (K5c part 3): "works very well". The first template
+  checked end to end; part of LIVE-TESTS K22/K23, the rest still to do.
 - **K5d built (2026-12-06, owner: "d-f go ahead"): jobs, scheduled jobs and image
   update checks.** Apps gain kinds `job` and `cronjob` (`apps._batch`: a Job or CronJob,
   pods `Never` restarted, retries, a time limit, a schedule and IANA time zone, overlap
