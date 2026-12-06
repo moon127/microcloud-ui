@@ -242,7 +242,7 @@ class Controller:
             self._wake.clear()  # before the pass: a kick during it isn't lost (review)
             try:
                 for row in self.k3s.rows():
-                    if row["state"] in ("ready", "upgrading"):
+                    if row["state"] in ("ready", "upgrading", "growing"):  # K5g
                         try:
                             await self.sync(row["project"])
                         except Exception as e:  # noqa: BLE001 - one cluster never stops the rest
@@ -279,7 +279,7 @@ class Controller:
             self.states.pop(project, None)
             return State()
         state = self.states.setdefault(project, State())
-        if row["state"] not in ("ready", "upgrading"):  # being deleted: hands off (review)
+        if row["state"] not in ("ready", "upgrading", "growing"):  # being deleted: hands off
             return state
         network = row["network"]
         try:

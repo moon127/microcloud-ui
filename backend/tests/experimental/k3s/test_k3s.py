@@ -97,6 +97,8 @@ class FakeOps:
         self.net_used: list = []
         self.features_networks = "false"
         self.fail_lbs_list = False
+        self.fail_vm: set[str] = set()  # LXD refuses these VMs (a quota, say; K5g)
+        self.no_kube: set[str] = set()  # workers: no kubeconfig, kubectl refused (K5g)
 
     async def uplink_of(self, project, network):
         return "UP"
@@ -154,6 +156,8 @@ class FakeOps:
         await asyncio.sleep(0)
         self.pulling = False
         n = body["name"]
+        if n in self.fail_vm:
+            raise LXDError("Project limits.virtual-machines exceeded", 403)
         self.vms[n] = {"body": body, "target": target, "ip": f"192.0.2.{10 + len(self.vms)}"}
         self.calls.append(("vm", n, target))
 
@@ -170,6 +174,8 @@ class FakeOps:
     async def exec(self, project, name, script, timeout=900):
         self.scripts.append(script)
         self.ran.append((name, script))
+        if name in self.no_kube and "k3s kubectl" in script:
+            return 1, "", "The connection to the server localhost:8080 was refused"
         if "get nodes -o json" in script:
             return 0, nodes_json(self.versions), ""
         if "etcd-snapshot save" in script:
@@ -227,7 +233,17 @@ class FakeOps:
             raise LXDError(f'Listen address "{listen}" overlaps with another network or NIC', 400)
         self.lbs.append((network, listen, dict(backends), port))
 
+    async def lb_add_backends(self, project, network, listen, port, backends):
+        self.calls.append(("lb-backends", sorted(backends)))
+        for i, lb in enumerate(self.lbs):
+            if lb[1] == listen:
+                self.lbs[i] = (lb[0], lb[1], {**lb[2], **backends}, lb[3])
+
     async def lb_targets(self, project, network, listen, port, names):
+        # as LXD's: only backends the load balancer has (review)
+        known = next((set(lb[2]) for lb in self.lbs if lb[1] == listen), None)
+        if known is not None:
+            names = [n for n in names if n in known]
         self.lb_history.append(sorted(names))
         if self.fail_lb_update:
             raise LXDError("load balancer busy", 500)

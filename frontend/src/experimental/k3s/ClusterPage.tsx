@@ -30,6 +30,8 @@ import {
   setStorage,
   AUTO,
   kubeconfigUrl,
+  addNodes,
+  removeNode,
   fetchKubeconfigs,
   myKubeconfig,
   revokeKubeconfig,
@@ -55,7 +57,7 @@ export default function ClusterPage() {
     `k3s:cluster:${project}:${version}:${tick}`,
     () =>
       fetchCluster(project).then((r) => {
-        setMoving(["creating", "deleting", "upgrading"].includes(r.cluster?.state ?? ""));
+        setMoving(["creating", "deleting", "upgrading", "growing"].includes(r.cluster?.state ?? ""));
         return r;
       }),
     moving ? 4000 : 30_000,
@@ -86,20 +88,29 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
   const [keep, setKeep] = useState(true);
   const [upgradeTo, setUpgradeTo] = useState<string | null>(null);
   const manage = access.can(c.project, "manage");
-  const busy = c.state === "creating" || c.state === "deleting" || c.state === "upgrading";
+  const busy = c.state === "creating" || c.state === "deleting" || c.state === "upgrading" || c.state === "growing";
+  const [nodeAction, setNodeAction] = useState<{ add?: "agent" | "servers"; remove?: string } | null>(null);
+  const live = c.state === "ready" || c.state === "upgrading" || c.state === "growing";
+  // servers first, then workers: drained when there's more than one node (K5g review)
+  const many = c.nodes > 1 || !!c.agent_names?.length;
   const ups = c.state === "ready" ? (c.upgrades ?? []) : [];
   return (
     <section aria-label="Cluster">
       <p>
-        <strong>{c.name}</strong>: {c.nodes === 3 ? "three nodes (high availability)" : "one node (development)"}, k3s{" "}
+        <strong>{c.name}</strong>: {shape(c)}, k3s{" "}
         {c.version}, {c.cpu} CPU / {c.memory_gib} GiB / {c.disk_gib} GiB each, on {c.pool} and {c.network}.{" "}
         <strong>{STATE[c.state]}</strong>
         {busy && c.step && <>: {c.step}…</>}
       </p>
-      {c.nodes === 1 && <p className="muted">One node: no high availability. If it's lost, so is the cluster (its volumes stay in Ceph).</p>}
+      {c.nodes === 1 && (
+        <p className="muted">One server: no high availability. If it&apos;s lost, so is the cluster (its volumes stay in Ceph).</p>
+      )}
+      {c.nodes === 2 && (
+        <p role="alert">Two servers: less safe than one (either lost stops the cluster). Add the third: Make it highly available.</p>
+      )}
       {c.error && <p role="alert">{c.error}</p>}
       {c.note && <p role="status">{c.note}</p>}
-      {(c.state === "ready" || c.state === "upgrading") && (
+      {live && (
         <p>
           API: <code>https://{c.api_address || c.nodes_live?.[0]?.address || "?"}:6443</code>
           {!c.api_address && <span className="muted"> (a node's address: reachable only from its network)</span>}
@@ -116,6 +127,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
                 <th>Address</th>
                 <th>Kubernetes</th>
                 <th>Roles</th>
+                {manage && <th />}
               </tr>
             </thead>
             <tbody>
@@ -126,17 +138,74 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
                   <td>{n.location ?? ""}</td>
                   <td>{n.address}</td>
                   <td>{n.ready === "yes" ? `Ready, ${n.version}` : n.ready === "no" ? "not Ready" : "—"}</td>
-                  <td>{n.roles}</td>
+                  <td>{n.roles || (c.agent_names?.includes(n.name) ? "worker" : "")}</td>
+                  {manage && (
+                    <td>
+                      {c.agent_names?.includes(n.name) && c.state === "ready" && (
+                        <button type="button" onClick={() => setNodeAction({ remove: n.name })}>
+                          Remove
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      {(c.state === "ready" || c.state === "upgrading") && <Kubeconfigs project={c.project} adminFile={manage && c.kubeconfig_set} />}
-      {(c.state === "ready" || c.state === "upgrading") && <Apps project={c.project} />}
-      {(c.state === "ready" || c.state === "upgrading") && <Exposed c={c} />}
-      {(c.state === "ready" || c.state === "upgrading") && <Storage c={c} />}
+      {manage && c.state === "ready" && (
+        <p className="actions">
+          <button type="button" onClick={() => setNodeAction({ add: "agent" })}>
+            Add a worker node
+          </button>
+          {c.nodes < 3 && (
+            <button type="button" onClick={() => setNodeAction({ add: "servers" })}>
+              Make it highly available
+            </button>
+          )}
+        </p>
+      )}
+      {nodeAction && (
+        <Confirm
+          title={nodeAction.remove ? `Remove worker ${nodeAction.remove}?` : nodeAction.add === "agent" ? "Add a worker node?" : "Make it highly available?"}
+          confirmLabel={nodeAction.remove ? "Remove" : "Add"}
+          danger={!!nodeAction.remove}
+          onCancel={() => setNodeAction(null)}
+          onConfirm={() => {
+            const a = nodeAction;
+            setNodeAction(null);
+            if (a.remove) void run(`Remove ${a.remove}`, () => removeNode(c.project, a.remove!).then(() => undefined));
+            else if (a.add) void run(a.add === "agent" ? "Add a worker node" : "Add two servers", () => addNodes(c.project, a.add!).then(() => undefined));
+          }}
+        >
+          {nodeAction.remove ? (
+            <p>
+              Its pods are moved to the other nodes first (drained), then it leaves Kubernetes and its VM is deleted. A pod on a{" "}
+              <strong>local</strong> volume on it can&apos;t move: the LXD volume stays on that member&apos;s pool, and the pod waits for a node
+              there again.
+            </p>
+          ) : nodeAction.add === "agent" ? (
+            <p>
+              Another VM like the others ({c.cpu} CPU, {c.memory_gib} GiB, {c.disk_gib} GiB on {c.pool}), on the member with the fewest of the
+              cluster&apos;s nodes, joined as a worker: it runs pods, not the control plane. It counts against the project&apos;s limits.
+            </p>
+          ) : (
+            <p>
+              {3 - c.nodes === 1 ? "One more server" : "Two more servers"} like the first ({c.cpu} CPU, {c.memory_gib} GiB, {c.disk_gib} GiB
+              each), each on a member without one: three in all, so the cluster carries on if one is lost. They join its etcd one by one.{" "}
+              {c.api_address
+                ? "The API's load balancer gets all three."
+                : "The cluster has no API address: the kubeconfig still points at the first server, so the API isn't highly available."}{" "}
+              This can&apos;t be undone here.
+            </p>
+          )}
+        </Confirm>
+      )}
+      {live && <Kubeconfigs project={c.project} adminFile={manage && c.kubeconfig_set} />}
+      {live && <Apps project={c.project} />}
+      {live && <Exposed c={c} />}
+      {live && <Storage c={c} />}
       {ups.length > 0 && (
         <section aria-label="Upgrades">
           <p>
@@ -167,14 +236,14 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
         >
           <p>First an etcd snapshot, kept on {c.nodes_live?.[0]?.name ?? "the first node"}. Then each node in turn:</p>
           <ul>
-            {c.nodes > 1 && (
+            {many && (
               <li>
                 drained: its pods move to the others (emptyDir data on it is lost; a pod no controller manages, or a
                 disruption budget, stops the drain and the upgrade),
               </li>
             )}
             <li>k3s {upgradeTo} put in (checked against the release&apos;s checksums) and restarted,</li>
-            <li>waited for until it&apos;s Ready on {upgradeTo}{c.nodes > 1 ? ", then uncordoned" : ""}.</li>
+            <li>waited for until it&apos;s Ready on {upgradeTo}{many ? ", then uncordoned" : ""}.</li>
           </ul>
           <p>
             {c.nodes > 1
@@ -1250,4 +1319,11 @@ function Kubeconfigs({ project, adminFile }: { project: string; adminFile: boole
       )}
     </section>
   );
+}
+
+/** "one server (development)", "three servers (high availability)", and its workers. */
+function shape(c: Cluster): string {
+  const servers = c.nodes === 3 ? "three servers (high availability)" : c.nodes === 2 ? "two servers" : "one server (development)";
+  const w = c.agent_names?.length ?? 0;
+  return w ? `${servers} and ${w} worker${w === 1 ? "" : "s"}` : servers;
 }

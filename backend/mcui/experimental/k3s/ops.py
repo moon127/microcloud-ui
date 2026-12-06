@@ -412,6 +412,33 @@ class Ops:
             },
         )
 
+    async def lb_add_backends(
+        self, project: str, network: str, listen: str, port: int, backends: dict[str, str]
+    ) -> None:
+        """New backends {node: address} on ``port`` defined (K5g): ``lb_targets`` sends
+        traffic only to backends it knows (review: new servers were silently left out)."""
+        path = f"/1.0/networks/{network}/load-balancers/{listen}"
+        lb = await self.lxd.get(path, project=project)
+        have = list(lb.get("backends") or [])
+        known = {b["name"] for b in have}
+        have += [
+            {"name": n, "target_address": a, "target_port": str(port)}
+            for n, a in backends.items()
+            if n not in known
+        ]
+        await operations.run(
+            self.lxd,
+            "PUT",
+            path,
+            params={"project": project},
+            json={
+                "description": lb.get("description", ""),
+                "config": lb.get("config") or {},
+                "backends": have,
+                "ports": lb.get("ports") or [],
+            },
+        )
+
     async def delete_lb(self, project: str, network: str, listen: str) -> None:
         try:
             await operations.run(

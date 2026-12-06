@@ -45,7 +45,10 @@ export default function ClustersPage() {
                     <Link to={`/kubernetes/${encodeURIComponent(c.project)}`}>{c.project}</Link>
                   </td>
                   <td>{c.name}</td>
-                  <td>{c.nodes === 3 ? "3 (HA)" : "1 (development)"}</td>
+                  <td>
+                    {c.nodes === 3 ? "3 (HA)" : `${c.nodes}${c.nodes === 1 ? " (development)" : ""}`}
+                    {c.agent_names?.length ? ` + ${c.agent_names.length} worker${c.agent_names.length === 1 ? "" : "s"}` : ""}
+                  </td>
                   <td>{c.version}</td>
                   <td>{STATE[c.state]}</td>
                 </tr>

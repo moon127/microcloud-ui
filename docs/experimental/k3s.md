@@ -35,6 +35,38 @@ Making one takes a few minutes; the page shows each step. When it's **ready**: t
 (your own kubeconfig, below). Then `kubectl --kubeconfig <file> get nodes` from anywhere
 the API's address is reachable.
 
+**Adding and removing nodes (K5g):** under the nodes on a ready cluster's page (those who
+manage the project):
+
+- **Add a worker node:** another VM the cluster's size, on the member with the fewest of
+  its nodes, joined as a k3s agent: it runs pods, not the control plane (not etcd, not
+  the API). Up to ten nodes in all. It's counted against the project's limits, and its
+  disk is on the cluster's pool (thin: only what it writes takes space).
+- **Make it highly available** (a one-server cluster): two more servers, each on a member
+  without one, so three in all and the cluster carries on if one is lost (etcd needs two
+  of three). Two at once: two servers would be worse than one (either lost stops it).
+  They join the first's etcd (clusters are made ready for it), and the API's load
+  balancer gets all three; a cluster with no API address keeps its kubeconfig on the
+  first server, so its API isn't highly available. There's no way back to one here. If
+  one joins and the other fails, the page says the cluster has two (less safe than one)
+  and offers the third again; a server that never joined is deleted.
+- **Remove** (a worker): its pods are moved off (drained), it leaves Kubernetes, and its
+  VM is deleted; one that never joined, or whose VM is gone, is removed all the same. A
+  drain that fails (a pod no controller manages, a disruption budget) stops it, and the
+  worker is made schedulable again. Servers aren't removed here: etcd's membership is
+  k3s's to change. A pod on a `local` volume on that node can't move: the LXD volume
+  stays on that member's pool.
+- **The workers' token:** clusters made from this version give workers a token of their
+  own (k3s's agent token), which can't join a server. Older clusters' workers join with
+  the cluster's server token (kept on the worker in `/etc/rancher/k3s/config.yaml`):
+  anyone with root on such a worker could join a server; make the cluster again to
+  change that.
+- While nodes are added or removed, the cluster says **changing its nodes** and its apps
+  carry on. If adding fails, the cluster stays ready and says why; a half-made worker
+  can be removed and added again. Upgrades take the servers one by one, then the
+  workers; only servers are behind the API's load balancer, while Services' addresses
+  reach every Ready node.
+
 **Your own kubeconfig (K5f):** under **kubectl** on the cluster's page, anyone who can see
 the project gets a kubeconfig of their own (**Get my kubeconfig**, valid 1, 7, 30 or 90
 days), allowed what their role here allows:
@@ -917,6 +949,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K25 | An app on `nginx:1.26` and one on `latest`; Check images now | 1.26: a newer version in its major (Use it updates); `latest`: current until the tag moves; a private registry's image checked with its credentials |
 | K26 | Helm: install a small chart (e.g. a single-pod one) into a new stack with a value set; change its version; uninstall it; delete a stack with a chart in it | The release listed (deployed, revision 1 then 2), its Job's log; the value in effect; uninstalled and gone from the list; the stack's chart uninstalled before the stack goes |
 | K27 | Per-user kubeconfigs: a viewer's and an admin's; `kubectl auth can-i` with each; demote the admin to viewer (wait a minute); revoke one; download in Firefox and Safari | The viewer reads pods in a stack, not Secrets, nothing in kube-system; the admin anything; demoted, the admin's can no longer create; revoked: Unauthorized within about 15 s; the file saved in each browser |
+| K28 | A small one-node cluster: add a worker, deploy an app with two replicas; remove the worker; (with the headroom) make a one-node cluster highly available | The worker Ready with no control-plane role, a pod on it; removed: drained, gone from `kubectl get nodes` and LXD; HA: three servers, etcd three members, the API's load balancer on all three |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
@@ -1307,7 +1340,8 @@ stacks for the rest, revocable, following role changes within a minute.
 | **K5d** | Jobs and scheduled jobs (CronJobs): run once, on a schedule, run now, pause, runs and their logs; image update checks: a tag's new build and newer versions, every six hours, an info alert | medium |
 | **K5e** | Helm: the cluster's releases listed (however installed); charts installed, upgraded and uninstalled by cluster admins through k3s's Helm controller, into stacks | medium |
 | **K5f** | Per-user kubeconfigs: a ServiceAccount and token each, `cluster-admin` or `view` in the stacks as the role says, revocable, kept in step with roles | small |
-| **K5** | Later: add nodes (K5g), GPUs for transcoding, container nodes in unrestricted projects | each small to medium |
+| **K5g** | Nodes: a worker added (a k3s agent) or removed (drained, deleted); one server to three; upgrades take workers after servers | medium |
+| **K5** | Later: GPUs for transcoding, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each
 pushes to edge with the feature switched off.

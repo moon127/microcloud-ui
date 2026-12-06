@@ -42,15 +42,17 @@ const LAB: Cluster = {
   kubeconfig_set: true,
   created_by: "admin",
   created_at: 1_762_800_000,
-  nodes_live: [1, 2, 3].map((i) => ({
+  // three servers and a worker (K5g)
+  nodes_live: [1, 2, 3, 4].map((i) => ({
     name: `apps-${i}`,
     status: "Running",
-    location: `node-${i}`,
+    location: `node-${i === 4 ? 1 : i}`,
     address: `192.0.2.${40 + i}`,
     ready: "yes" as const,
     version: "v1.37.2+k3s1",
-    roles: "control-plane,etcd",
+    roles: i === 4 ? "" : "control-plane,etcd",
   })),
+  agent_names: ["apps-4"],
 };
 
 const pool = (id: number, first: string, last: string, use: "api" | "services", project: string, next: string) => ({

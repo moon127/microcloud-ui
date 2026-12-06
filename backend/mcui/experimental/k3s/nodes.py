@@ -113,7 +113,12 @@ def vm(cluster: str, i: int, size: Size, pool: str, network: str) -> dict[str, o
 
 
 def server_config(
-    name: str, token: str, sans: list[str], join: str | None = None, own_dns: bool = False
+    name: str,
+    token: str,
+    sans: list[str],
+    join: str | None = None,
+    own_dns: bool = False,
+    agent_token: str = "",
 ) -> str:
     """k3s's config file (YAML; JSON is YAML). ``join``: the first server's address."""
     cfg: dict[str, object] = {
@@ -127,10 +132,20 @@ def server_config(
         # the pods' too: else k3s gives CoreDNS systemd's full list, the DHCP servers
         # included (D102 review)
         cfg["resolv-conf"] = RESOLV_FILE
+    if agent_token:  # workers join with this: never able to join as a server (K5g)
+        cfg["agent-token"] = agent_token
     if join:
         cfg["server"] = f"https://{join}:6443"
     else:
         cfg["cluster-init"] = True  # embedded etcd, so one node can grow to three
+    return json.dumps(cfg, indent=2) + "\n"
+
+
+def agent_config(name: str, token: str, join: str, own_dns: bool = False) -> str:
+    """A worker's (a k3s agent, K5g): the cluster's token and a server to join."""
+    cfg: dict[str, object] = {"token": token, "node-name": name, "server": f"https://{join}:6443"}
+    if own_dns:
+        cfg["resolv-conf"] = RESOLV_FILE
     return json.dumps(cfg, indent=2) + "\n"
 
 
@@ -162,7 +177,12 @@ ExecStart=/usr/local/bin/k3s server
 """
 
 
-def install_script(version: str, upgrade: bool = False) -> str:
+# a worker's: as install.sh writes it for an agent, Type=exec (an agent may not notify
+# systemd it's ready; with notify, enable --now would wait for ever: review)
+AGENT_UNIT = UNIT.replace("Type=notify", "Type=exec").replace("k3s server", "k3s agent")
+
+
+def install_script(version: str, upgrade: bool = False, agent: bool = False) -> str:
     """Install k3s ``version`` for the VM's architecture: the binary, checked against the
     release's sha256sums (from the same release: it guards against a damaged download,
     not a compromised release), and k3s's systemd unit. The config file is in place.
@@ -187,7 +207,7 @@ grep -E " $bin\\$" sums | sha256sum -c -
 install -m 0755 "$bin" /usr/local/bin/k3s
 for t in kubectl crictl ctr; do ln -sf k3s /usr/local/bin/$t; done
 cat > /etc/systemd/system/k3s.service <<'UNIT'
-{UNIT}UNIT
+{AGENT_UNIT if agent else UNIT}UNIT
 systemctl daemon-reload
 {"systemctl restart k3s" if upgrade else "systemctl enable --now k3s"}
 """
@@ -215,6 +235,12 @@ def drain_script(node: str) -> str:
         f"k3s kubectl drain {shlex.quote(node)} --ignore-daemonsets --delete-emptydir-data "
         "--timeout=300s"
     )
+
+
+def delete_node_script(node: str) -> str:
+    """Take a node out of Kubernetes (its VM goes next)."""
+    n = shlex.quote(node)
+    return f"set -eu; k3s kubectl delete node {n} --ignore-not-found --wait=true --timeout=120s"
 
 
 def uncordon_script(node: str) -> str:

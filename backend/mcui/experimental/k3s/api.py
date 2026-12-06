@@ -30,6 +30,7 @@ from mcui.experimental.k3s.stacks import Problem as StackProblem
 from mcui.lxd.client import LXDError
 from mcui.services import Services
 
+NODE = r"^[a-z][a-z0-9-]{0,38}[a-z0-9]$"  # a node's VM: <cluster>-<n>
 router = APIRouter(prefix="/api/experimental/k3s")
 
 
@@ -166,6 +167,39 @@ async def upgrade_cluster(
     except Problem as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     return {"status": "upgrading"}
+
+
+class AddNodes(BaseModel):
+    kind: Literal["agent", "servers"]
+
+
+@router.post("/projects/{project}/cluster/nodes")
+async def add_nodes(
+    project: ProjectName, body: AddNodes, session: ProjectManageDep, k3s: K3sDep
+) -> dict[str, str]:
+    """A worker, or two more servers for high availability (K5g)."""
+    try:
+        await k3s.add_nodes(project, body.kind, session.user.username)
+    except Problem as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except LXDError as e:
+        raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+    return {"status": "adding"}
+
+
+@router.delete("/projects/{project}/cluster/nodes/{node}")
+async def remove_node(
+    project: ProjectName,
+    node: Annotated[str, Path(pattern=NODE, max_length=40)],
+    session: ProjectManageDep,
+    k3s: K3sDep,
+) -> dict[str, str]:
+    """A worker drained and deleted (K5g); servers stay."""
+    try:
+        await k3s.remove_node(project, node, session.user.username)
+    except Problem as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return {"status": "removing"}
 
 
 @router.delete("/projects/{project}/cluster")

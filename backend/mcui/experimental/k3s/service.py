@@ -157,8 +157,14 @@ TABLES = [
         expires_at REAL NOT NULL,
         PRIMARY KEY (project, username)
     )""",
+    # its workers (K5g): k3s agents, by name, also in node_names. Steps only ever go on
+    # the end: a database runs those after the last it ran (review)
+    "ALTER TABLE exp_k3s_clusters ADD COLUMN agent_names TEXT NOT NULL DEFAULT ''",
+    # workers join with this, not the servers' token (K5g review): set for clusters made
+    # from here on; '' for older ones, whose workers use the server token
+    "ALTER TABLE exp_k3s_clusters ADD COLUMN agent_token TEXT NOT NULL DEFAULT ''",
 ]
-SECRET_COLUMNS = ("token", "kubeconfig", "dns_key_secret")
+SECRET_COLUMNS = ("token", "kubeconfig", "dns_key_secret", "agent_token")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
 RESTRICTED_REFUSAL = (
     "project {project} is restricted. A k3s cluster's volumes need an LXD fix first: "
@@ -168,6 +174,8 @@ RESTRICTED_REFUSAL = (
 )
 API_PORT = 6443
 CHANNELS_URL = "https://update.k3s.io/v1-release/channels"
+LIVE = ("ready", "upgrading", "growing")  # its API answers: apps, checks, addresses
+MAX_NODES = 10  # servers and workers (K5g)
 UPDATES_EVERY = 6 * 3600  # apps' images checked for newer ones (K5d)
 UPDATES_GAP = 60  # Check now: not again within this
 UPDATES_TIMEOUT = 300.0  # a whole check
@@ -313,6 +321,13 @@ class K3s:
             "error = 'interrupted by a restart: delete it and make it again' "
             "WHERE state IN ('creating', 'deleting')"
         )
+        # adding nodes cut short (K5g): the cluster works; a node may be half made
+        self.db.execute(
+            "UPDATE exp_k3s_clusters SET state = 'ready', "
+            "error = 'changing its nodes (' || step || ') was interrupted by a restart: "
+            "check the nodes; a worker can be removed and added again', step = '' "
+            "WHERE state = 'growing'"
+        )
         # an upgrade cut short leaves a working cluster, some nodes maybe on the new version
         self.db.execute(
             "UPDATE exp_k3s_clusters SET state = 'ready', step = '', "
@@ -368,6 +383,7 @@ class K3s:
         out = dict(zip([c[0] for c in cur.description], r, strict=True))
         out["dns"] = [d for d in out["dns"].split(",") if d]
         out["node_names"] = [n for n in out["node_names"].split(",") if n]
+        out["agent_names"] = [n for n in out["agent_names"].split(",") if n]
         if not with_secrets:
             for c in SECRET_COLUMNS:
                 out[c + "_set"] = bool(out.pop(c))
@@ -459,7 +475,8 @@ class K3s:
         self.db.execute(
             "INSERT INTO exp_k3s_clusters (project, name, nodes, cpu, memory_gib, disk_gib, "
             "pool, network, version, dns, api_address, state, step, token, node_names, "
-            "created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "created_by, created_at, updated_at, agent_token) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 project,
                 spec.name,
@@ -481,6 +498,7 @@ class K3s:
                 user,
                 now,
                 now,
+                secrets.token_hex(32),
             ),
         )
 
@@ -570,7 +588,14 @@ class K3s:
                 project,
                 n,
                 nodes.CONFIG_FILE,
-                nodes.server_config(n, row["token"], sans, join, own_dns=bool(row["dns"])),
+                nodes.server_config(
+                    n,
+                    row["token"],
+                    sans,
+                    join,
+                    own_dns=bool(row["dns"]),
+                    agent_token=row["agent_token"],
+                ),
                 "0600",
             )
             await self._run(
@@ -826,11 +851,7 @@ class K3s:
         address, ca_domain = address.strip(), ca_domain.strip().lower().rstrip(".")
         if not enabled:  # off: what was set stays, for switching on again (review)
             address, ca_domain = row["web_address"], row["ca_domain"]
-        if (
-            ca_domain != row["ca_domain"]
-            and row["ca_domain"]
-            and row["state"] in ("ready", "upgrading")
-        ):
+        if ca_domain != row["ca_domain"] and row["ca_domain"] and row["state"] in LIVE:
             # a new CA wouldn't re-sign what the old one signed, under the old domain (review)
             used = await web.in_use(self.stacks.client(project))
             if used:
@@ -970,7 +991,7 @@ class K3s:
         served it (HTTPS "default"): their names would no longer match (review)."""
         before = web.default_zone(row)
         after = web.default_zone({**row, **changes})
-        if before == after or not before or row["state"] not in ("ready", "upgrading"):
+        if before == after or not before or row["state"] not in LIVE:
             return
         try:
             apps_on = await web.on_default(self.stacks.client(project))
@@ -1081,7 +1102,7 @@ class K3s:
         row = self.row(project)
         if row is None:
             raise Problem(f"project {project} has no cluster")
-        if row["state"] not in ("ready", "upgrading"):
+        if row["state"] not in LIVE:
             raise Problem(f"the cluster is {row['state']}: storage waits until it's ready")
         pool = pool.strip()
         if pool:
@@ -1572,7 +1593,7 @@ class K3s:
         if row is None:
             raise Problem(f"project {project} has no cluster")
         if (
-            row["state"] in ("creating", "deleting", "upgrading")
+            row["state"] in ("creating", "deleting", "upgrading", "growing")
             and project in self.tasks
             and not self.tasks[project].done()
         ):
@@ -1628,6 +1649,253 @@ class K3s:
         self.db.execute("DELETE FROM exp_k3s_clusters WHERE project = ?", (project,))
         self._status.pop(project, None)
         await self.stacks.forget(project)  # its API client goes too
+
+    # --- adding and removing nodes (K5g) ------------------------------------------------
+
+    async def add_nodes(self, project: str, kind: str, user: str) -> None:
+        """A worker (a k3s agent), or servers to make three (high availability; two
+        would be worse than one for etcd's quorum). Made in the background."""
+        ops = self._ops()
+        if kind not in ("agent", "servers"):
+            raise Problem("add a worker, or servers to make three")
+        if self.row(project) is None:
+            raise Problem(f"project {project} has no cluster")
+        members = await ops.members()
+        # read again after the await: the checks hold when the job starts (review)
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        names = row["node_names"]
+        n_servers = len(servers(row))
+        add = 1 if kind == "agent" else 3 - n_servers
+        if kind == "servers" and add <= 0:
+            raise Problem("high availability is three servers: this cluster has them already")
+        if len(names) + add > MAX_NODES:
+            raise Problem(f"a cluster here has at most {MAX_NODES} nodes")
+        if kind == "servers" and members and len(members) < 3:
+            raise Problem(
+                f"high availability needs three cluster members online; {len(members)} are"
+            )
+        if row["state"] != "ready" or project in self._busy():
+            raise Problem("the cluster is busy: add nodes when it's ready")
+        taken = {_index(row["name"], n) for n in names}
+        new: list[str] = []
+        i = 1
+        while len(new) < add:
+            if i not in taken:
+                new.append(nodes.node_name(row["name"], i))
+            i += 1
+        agents = [*row["agent_names"], *new] if kind == "agent" else row["agent_names"]
+        # recorded first: a node half made is still the cluster's (deleted with it); the
+        # server count only once they've joined
+        self._set(
+            project,
+            state="growing",
+            step="starting",
+            error="",
+            note="",
+            node_names=",".join([*names, *new]),
+            agent_names=",".join(agents),
+        )
+        self.store.audit(user, "k3s.nodes.add", project, detail={"kind": kind, "nodes": new})
+        self._start(project, self._grow(project, new, kind == "agent", members), "add nodes")
+
+    async def _grow(self, project: str, new: list[str], agent: bool, members: list[str]) -> None:
+        ops = self._ops()
+        row = self.row(project, with_secrets=True)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+
+        def step(text: str) -> None:
+            self._set(project, step=text)
+
+        made: list[str] = []
+        joined: list[str] = []
+        before = [n for n in servers(row) if n not in new]  # its servers until now
+        try:
+            size = nodes.Size(row["cpu"], row["memory_gib"], row["disk_gib"])
+            ours = await self._ours(ops, project, row)
+            where = {str(i["name"]): str(i.get("location") or "") for i in ours}
+            # servers on members without one (etcd's three apart; review), workers on
+            # the members with the fewest of its nodes
+            olds = servers(row) if not agent else list(where)  # new ones left out below
+            placed = [where.get(n, "") for n in olds if n not in new]
+            first = servers(row)[0]
+            for n in new:
+                step(f"making {n}")
+                target = None
+                if members:
+                    target = min(members, key=lambda m: (placed.count(m), members.index(m)))
+                    if not agent and target in placed:
+                        raise Problem("three servers need three members without one: there aren't")
+                    placed.append(target)
+                i = _index(row["name"], n)
+                body = nodes.vm(row["name"], i, size, row["pool"], row["network"])
+                await ops.create_vm(project, body, target)
+                made.append(n)
+            step("waiting for the VMs to boot")
+            await _all(ops.wait_agent(project, n) for n in new)
+            addrs: dict[str, str] = {}
+            for n in [*servers(row), *new]:
+                a = await ops.address(project, n)
+                if not a:
+                    raise Problem(f"{n} has no IPv4 address")
+                addrs[n] = a
+            if row["dns"]:
+                step("setting the nodes' DNS")
+                for n in new:
+                    await self._run(ops, project, n, nodes.dns_script(row["dns"]), "setting DNS")
+            sans = [a for a in [row["api_address"], *addrs.values()] if a]
+            for n in new:
+                step(f"installing k3s {row['version']} on {n}")
+                await self._run(ops, project, n, "mkdir -p /etc/rancher/k3s", "preparing k3s")
+                config = (
+                    nodes.agent_config(
+                        n,
+                        row["agent_token"] or row["token"],
+                        addrs[first],
+                        own_dns=bool(row["dns"]),
+                    )
+                    if agent
+                    else nodes.server_config(
+                        n,
+                        row["token"],
+                        sans,
+                        addrs[first],
+                        own_dns=bool(row["dns"]),
+                        agent_token=row["agent_token"],
+                    )
+                )
+                await ops.push(project, n, nodes.CONFIG_FILE, config, "0600")
+                await self._run(
+                    ops,
+                    project,
+                    n,
+                    nodes.install_script(row["version"], agent=agent),
+                    "installing k3s",
+                    1200,
+                )
+                step(f"waiting for {n} to be Ready")
+                await self._wait_ready(ops, project, first, [n])  # asked of a server
+                joined.append(n)
+                if not agent:
+                    self._set(project, nodes=len(before) + len(joined))
+            if not agent and row["lb_address"]:
+                step("putting the new servers behind the API's load balancer")
+                await ops.lb_add_backends(
+                    project,
+                    row["network"],
+                    row["lb_address"],
+                    API_PORT,
+                    {n: addrs[n] for n in new},
+                )
+                await self._lb_all(ops, project, self.row(project) or row)
+            what = "worker" if agent else "servers"
+            self._set(project, state="ready", step="", note=f"Added {what} {', '.join(new)}.")
+            await self._lbs_now(project)  # Services' addresses: the new nodes too
+        except Exception as e:  # noqa: BLE001 - the cluster still works: said on it
+            if not isinstance(e, (Problem, LXDError)):
+                log.exception("k3s adding nodes in %s", project)
+            # a node whose VM was never made isn't the cluster's (nothing could remove it)
+            gone = [n for n in new if n not in made]
+            now = self.row(project) or row
+            keep = [n for n in now["node_names"] if n not in gone]
+            if agent:
+                fix = "remove the worker and add it again"
+            elif len(before) + len(joined) == 2:
+                fix = (
+                    "two servers are less safe than one (either lost stops it): add the third "
+                    "(Make it highly available) once the cause is fixed"
+                )
+            else:
+                fix = "add them again (Make it highly available) once the cause is fixed"
+            # servers that never joined go (their VMs too): they'd block upgrades
+            if not agent:
+                for n in [n for n in made if n not in joined]:
+                    with contextlib.suppress(LXDError):
+                        await ops.delete_vm(project, n)
+                    keep.remove(n)
+            self._set(
+                project,
+                state="ready",
+                step="",
+                node_names=",".join(keep),
+                agent_names=",".join(n for n in now["agent_names"] if n in keep),
+                error=f"adding {', '.join(new)} failed: {e}. The rest of the cluster works; {fix}",
+            )
+        finally:
+            self._status.pop(project, None)
+
+    async def remove_node(self, project: str, node: str, user: str) -> None:
+        """A worker drained, taken out of Kubernetes and its VM deleted. Servers stay
+        (etcd's membership is k3s's to change: by hand)."""
+        self._ops()  # LXD configured
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        if node not in row["agent_names"]:
+            raise Problem(f"{node} isn't one of the cluster's workers (servers stay)")
+        if row["state"] != "ready" or project in self._busy():
+            raise Problem("the cluster is busy: remove it when it's ready")
+        self._set(project, state="growing", step=f"removing {node}", error="", note="")
+        self.store.audit(user, "k3s.nodes.remove", project, detail={"node": node})
+        self._start(project, self._shrink(project, node), "remove a node")
+
+    async def _shrink(self, project: str, node: str) -> None:
+        ops = self._ops()
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+
+        def step(text: str) -> None:
+            self._set(project, step=text)
+
+        cordoned = False
+        try:
+            ours = {str(i["name"]): i for i in await self._ours(ops, project, row)}
+            via = await self._server_up(row, ours)
+            known = await self._kube_nodes(ops, project, via) if via else {}
+            if known.get(node, {}).get("ready") == "yes":  # drained only if it can be
+                step(f"draining {node}")
+                cordoned = True
+                await self._run(ops, project, via, nodes.drain_script(node), f"draining {node}")
+                await self._lbs_now(project)  # out of Services' addresses before it goes
+            if via:
+                step(f"taking {node} out of Kubernetes")
+                await self._run(
+                    ops, project, via, nodes.delete_node_script(node), f"removing {node}"
+                )
+            if node in ours:  # a VM never made, or gone already: nothing to delete
+                step(f"deleting {node}'s VM")
+                await ops.delete_vm(project, node)
+            now = self.row(project) or row
+            self._set(
+                project,
+                state="ready",
+                step="",
+                note=f"Removed worker {node}.",
+                node_names=",".join(n for n in now["node_names"] if n != node),
+                agent_names=",".join(n for n in now["agent_names"] if n != node),
+            )
+            await self._lbs_now(project)
+        except Exception as e:  # noqa: BLE001 - the cluster still works: said on it
+            if not isinstance(e, (Problem, LXDError)):
+                log.exception("k3s removing %s in %s", node, project)
+            left = ""
+            if cordoned:  # put back, as an upgrade does (review)
+                with contextlib.suppress(Exception):
+                    await self._uncordon(ops, project, node, via=servers(row)[0])
+                left = f" {node} is schedulable again."
+            self._set(project, state="ready", step="", error=f"removing {node} failed: {e}.{left}")
+        finally:
+            self._status.pop(project, None)
+
+    async def _server_up(self, row: dict[str, Any], ours: dict[str, dict[str, Any]]) -> str:
+        """A running server to ask kubectl of (a worker has no kubeconfig); "" none."""
+        for n in servers(row):
+            if (ours.get(n) or {}).get("status") == "Running":
+                return n
+        return ""
 
     # --- upgrading one ----------------------------------------------------------------
 
@@ -1724,7 +1992,8 @@ class K3s:
         row = self.row(project)
         if row is None:
             raise Problem(f"project {project} has no cluster")
-        names = row["node_names"]
+        # servers first, then workers (Kubernetes' version skew: agents never ahead)
+        names = [*servers(row), *row["agent_names"]]
         many = len(names) > 1
 
         def step(text: str) -> None:
@@ -1741,43 +2010,45 @@ class K3s:
             seen = await self._kube_nodes(ops, project, names[0])
             for n in names:
                 now = seen.get(n, {}).get("version", "")
+                via = n if n not in row["agent_names"] else servers(row)[0]
                 if now == version:  # done by an earlier upgrade, maybe left cordoned
                     if many:
-                        await self._uncordon(ops, project, n)
+                        await self._uncordon(ops, project, n, via=via)
                     continue
                 if _key(now) > nodes.version_key(version):
                     raise Problem(f"{n} runs {now}: it can't go back to {version}")
                 current = n
                 drained = out_of_lb = False
                 try:
-                    if many and row["lb_address"]:
+                    others_up = [m for m in servers(row) if m != n]
+                    if many and row["lb_address"] and n not in row["agent_names"] and others_up:
                         # the API's load balancer has no health checks: it would send
                         # requests to the restarting node (live: 6 s of refusals)
                         step(f"taking {n} out of the API's load balancer")
                         out_of_lb = True
-                        others = [m for m in names if m != n]
+                        others = [m for m in servers(row) if m != n]
                         await ops.lb_targets(
                             project, row["network"], row["lb_address"], API_PORT, others
                         )
                     if many:
                         step(f"draining {n}")
                         drained = True
-                        await self._run(ops, project, n, nodes.drain_script(n), f"draining {n}")
+                        await self._run(ops, project, via, nodes.drain_script(n), f"draining {n}")
                         await self._lbs_now(project)  # cordoned: out of Services' too
                     step(f"upgrading {n} to {version}")
                     await self._run(
                         ops,
                         project,
                         n,
-                        nodes.install_script(version, upgrade=True),
+                        nodes.install_script(version, upgrade=True, agent=n in row["agent_names"]),
                         f"upgrading k3s on {n}",
                         1200,
                     )
                     step(f"waiting for {n} to be Ready on {version}")
-                    await self._wait_ready(ops, project, n, [n], version=version)
+                    await self._wait_ready(ops, project, via, [n], version=version)
                 finally:
                     if drained:  # uncordoned whatever happened (D102 review)
-                        await self._uncordon(ops, project, n)
+                        await self._uncordon(ops, project, n, via=via)
                         await self._lbs_now(project)
                     if out_of_lb:  # and back in the load balancer
                         await self._lb_all(ops, project, row)
@@ -1824,18 +2095,17 @@ class K3s:
         """Every node behind the API's load balancer again (best effort, logged); whether
         it worked."""
         try:
-            await ops.lb_targets(
-                project, row["network"], row["lb_address"], API_PORT, row["node_names"]
-            )
+            await ops.lb_targets(project, row["network"], row["lb_address"], API_PORT, servers(row))
         except LXDError as e:
             log.warning("k3s in %s: the API's load balancer: %s", project, e)
             return False
         return True
 
-    async def _uncordon(self, ops: Ops, project: str, node: str) -> None:
-        """Best effort: a node that can't be reached now is said so by the error."""
+    async def _uncordon(self, ops: Ops, project: str, node: str, via: str = "") -> None:
+        """Best effort: a node that can't be reached now is said so by the error. Asked of
+        ``via`` (a server) for a worker: it has no kubeconfig (review)."""
         try:
-            await ops.exec(project, node, nodes.uncordon_script(node), 120)
+            await ops.exec(project, via or node, nodes.uncordon_script(node), 120)
         except LXDError as e:
             log.warning("k3s in %s: uncordoning %s: %s", project, node, e)
 
@@ -1860,7 +2130,7 @@ class K3s:
             p = row["project"]
             target = row["upgrade_to"]
             offers = [target] if target else nodes.upgrades(row["version"], releases.values())
-            if offers and row["state"] in ("ready", "upgrading"):
+            if offers and row["state"] in LIVE:
                 out.append(
                     Alert(
                         rule="experimental",
@@ -2076,7 +2346,7 @@ class K3s:
     def _access_due(self, project: str) -> None:
         """Check the project's kubeconfigs in the background, every ``ACCESS_EVERY``."""
         row = self.row(project)
-        if row is None or row["state"] not in ("ready", "upgrading"):
+        if row is None or row["state"] not in LIVE:
             return
         if not self.kubeconfig_rows(project):
             return
@@ -2153,7 +2423,7 @@ class K3s:
     def _updates_due(self, project: str) -> None:
         row = self.row(project)
         hit = self._updates.get(project)
-        if row is None or row["state"] not in ("ready", "upgrading"):
+        if row is None or row["state"] not in LIVE:
             return
         if hit and self.clock() - hit["at"] < UPDATES_EVERY:
             return
@@ -2317,8 +2587,13 @@ class K3s:
         except LXDError as e:
             return {"nodes_live": [], "live_error": str(e)}
         kube: dict[str, dict[str, str]] = {}
-        running = [i["name"] for i in insts if i.get("status") == "Running"]
-        if running and row["state"] in ("ready", "upgrading"):
+        # a running server: a worker has no kubeconfig to ask (K5g review)
+        running = [
+            i["name"]
+            for i in insts
+            if i.get("status") == "Running" and i["name"] not in row["agent_names"]
+        ]
+        if running and row["state"] in LIVE:
             # short: a page waits on it (D102 review)
             kube = await self._kube_nodes(ops, project, running[0], timeout=20)
         out = []
@@ -2342,7 +2617,7 @@ class K3s:
         row = self.row(project)
         if row is None:
             raise Problem(f"project {project} has no cluster")
-        if row["state"] not in ("ready", "upgrading"):
+        if row["state"] not in LIVE:
             raise Problem(f"the cluster is {row['state']}: its apps wait until it's ready")
         return self.kubeconfig(project)
 
@@ -2351,6 +2626,19 @@ class K3s:
         if row is None or not row["kubeconfig"]:
             raise Problem("no kubeconfig yet: the cluster isn't ready")
         return str(row["kubeconfig"])
+
+
+def servers(row: dict[str, Any]) -> list[str]:
+    """Its k3s servers (the control plane), not its workers."""
+    return [n for n in row["node_names"] if n not in row["agent_names"]]
+
+
+def _index(cluster: str, node: str) -> int:
+    """A node's number (``apps-3``: 3)."""
+    try:
+        return int(node[len(cluster) + 1 :])
+    except ValueError:
+        return 0
 
 
 def _rb_path(stack: str, sa: str) -> str:

@@ -23,7 +23,9 @@ export interface Cluster {
   version: string;
   dns: string[];
   api_address: string;
-  state: "creating" | "ready" | "failed" | "deleting" | "upgrading";
+  state: "creating" | "ready" | "failed" | "deleting" | "upgrading" | "growing";
+  /** its workers (k3s agents, K5g); the rest of its nodes are servers */
+  agent_names?: string[];
   step: string;
   error: string;
   note: string;
@@ -122,6 +124,7 @@ export const STATE: Record<Cluster["state"], string> = {
   failed: "failed",
   deleting: "being deleted",
   upgrading: "being upgraded",
+  growing: "changing its nodes",
 };
 
 const base = "/api/experimental/k3s";
@@ -163,6 +166,9 @@ export const addNetworkPool = (project: string, network: string, body: { address
 export const upgradeCluster = (project: string, version: string) =>
   send<{ status: string }>("POST", `${p(project)}/cluster/upgrade`, { version });
 export const kubeconfigUrl = (project: string) => `${p(project)}/cluster/kubeconfig`;
+/** A worker, or two more servers (one to three), K5g. */
+export const addNodes = (project: string, kind: "agent" | "servers") => send<{ status: string }>("POST", `${p(project)}/cluster/nodes`, { kind });
+export const removeNode = (project: string, node: string) => send<{ status: string }>("DELETE", `${p(project)}/cluster/nodes/${encodeURIComponent(node)}`);
 
 /** A per-user kubeconfig (K5f): whose, as what, until when (the token isn't kept). */
 export interface KubeconfigRow {
