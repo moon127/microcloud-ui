@@ -772,6 +772,12 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   share): the second run's checks were lost to a script bug, and the image pulls took
   the fullest OSD to 88.6% (over the 88% ceiling; back to 85% after cleanup), so
   image-heavy runs stop here: LIVE-TESTS K23 on the owner's hardware.
+- **0.5.4 released 2026-12-06** (owner's call): k3s experimental only: StatefulSets and
+  local storage (K5a), the Volumes page (K5b), network shares (K5c part 1), app templates
+  and Also mount (K5c part 2). The templates ship marked untested in the guide (owner,
+  2026-12-06): five deployed live, none checked working end to end; checking them one
+  template at a time (images removed and the node's disk trimmed between, to keep Ceph
+  headroom) was offered and deferred. Their check is LIVE-TESTS K23.
 - **0.5.3 released 2026-11-30** (owner's call): k3s experimental only: network pools
   (K4c), Let's Encrypt by HTTP-01 and DNS-01 (K4b-2), the MicroCloud's DNS zone with a
   key per cluster and wildcards (K4b-3), stuck certificates explained, retried and the
