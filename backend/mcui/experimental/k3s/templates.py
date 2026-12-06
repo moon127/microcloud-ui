@@ -29,8 +29,9 @@ Question kinds:
 - ``password``: kept as the app's secret value, never shown again;
 - ``host``: a host name for its web ports (optional; HTTPS is chosen in the form);
 - ``size``: GiB for a new volume (``default``);
-- ``share``: a network share (or other claim) of the stack, optional unless
-  ``required``; a volume ``claim: "{{id}}"`` uses it instead of a new volume;
+- ``share``: a network share of the cluster's (added to the stack on deploy if it hasn't
+  it yet), or a claim of the stack; optional unless ``required``; a volume
+  ``claim: "{{id}}"`` uses it instead of a new volume;
 - ``bool``: a tick; apps, env entries and mounts can be ``when: id`` or ``unless: id``;
 - ``address``: a MicroCloud address for public ports ("" for the next free).
 

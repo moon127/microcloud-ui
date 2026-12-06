@@ -3,10 +3,12 @@ import { Link, useParams } from "react-router";
 import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import { useApi } from "../../useApi";
+import StackPicker, { STACK_NAME } from "./StackPicker";
 import {
   deployTemplate,
   fetchAddresses,
   fetchCluster,
+  fetchClusterShares,
   fetchStacks,
   fetchTemplates,
   previewTemplate,
@@ -15,8 +17,6 @@ import {
   type TemplatePreview,
   type TemplateQuestion,
 } from "./api";
-
-const NAME = "[a-z]([a-z0-9\\-]{0,61}[a-z0-9])?";
 
 /** App templates (D102, K5c): a ready-made stack of apps, a few questions, a preview with
  * every check passed, then its apps deployed in order. Afterwards they're ordinary apps. */
@@ -66,6 +66,7 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
   const stacks = useApi(`k3s:stacks:${project}:${version}`, () => fetchStacks(project));
   const cluster = useApi(`k3s:cluster-zone:${project}`, () => fetchCluster(project));
   const addrs = useApi(`k3s:addresses:${project}`, () => fetchAddresses(project));
+  const clusterShares = useApi(`k3s:shares:${project}:${version}`, () => fetchClusterShares(project));
   const c = cluster.data?.cluster;
   const ours = (stacks.data ?? []).filter((s) => s.managed && !s.terminating);
   const [stack, setStack] = useState(t.id);
@@ -74,10 +75,12 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
   const [klass, setKlass] = useState("ceph");
   const [preview, setPreview] = useState<TemplatePreview | null>(null);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<{ deployed: string[]; failed: { app: string; error: string } | null } | null>(null);
-  // the stack's claims no app uses, and its shares (any number of apps; review)
+  const [result, setResult] = useState<{ deployed: string[]; failed: { app: string; error: string } | null; shares?: string[] } | null>(null);
+  // the cluster's shares (added to the stack on deploy; K5c part 3), then the stack's own
+  // claims no app uses, and its shares (any number of apps; review)
   const here = ours.find((s) => s.name === stack);
-  const claims = here?.free_claims ?? here?.claims ?? [];
+  const shared = (clusterShares.data ?? []).map((s) => s.name);
+  const claims = (here?.free_claims ?? here?.claims ?? []).filter((c) => !shared.includes(c));
   const anyHost = t.questions.some((q) => q.kind === "host" && String(answers[q.id] ?? "").trim());
   const set = (id: string, v: Answers[string]) => {
     const next = { ...answers, [id]: v };
@@ -89,7 +92,7 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
     setError("");
   };
   const all: Answers = { ...answers, _tls: anyHost ? tls : "", _class: klass };
-  const stackOk = new RegExp(`^${NAME}$`).test(stack);
+  const stackOk = new RegExp(`^${STACK_NAME}$`).test(stack);
   const check = async () => {
     setError("");
     try {
@@ -101,6 +104,11 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
   if (result)
     return (
       <section aria-label="Deployed">
+        {!!result.shares?.length && (
+          <p>
+            Added to {stack}: the cluster&apos;s {result.shares.length === 1 ? "share" : "shares"} {result.shares.join(", ")}.
+          </p>
+        )}
         {result.deployed.length > 0 && (
           <p>
             Deployed into {stack}: {result.deployed.join(", ")}. They start on their own;{" "}
@@ -135,25 +143,25 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
           {t.notes}
         </p>
       )}
-      <label className="field">
-        Stack (new, or one of the cluster&apos;s: {ours.map((s) => s.name).join(", ") || "none yet"})
-        <input value={stack} list="template-stacks" pattern={NAME} maxLength={63} onChange={(e) => {
-            setStack(e.target.value);
-            setPreview(null);
-            setError("");
-            // another stack: its claims differ (review)
-            setAnswers(Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, t.questions.find((q) => q.id === k)?.kind === "share" ? "" : v])));
-          }} />
-        <datalist id="template-stacks">
-          {ours.map((s) => (
-            <option key={s.name} value={s.name} />
-          ))}
-        </datalist>
-      </label>
+      <StackPicker
+        stacks={ours.map((s) => s.name)}
+        value={stack}
+        onChange={(v) => {
+          setStack(v);
+          setPreview(null);
+          setError("");
+          // another stack: its own claims differ; the cluster's shares stay chosen (review)
+          setAnswers(
+            Object.fromEntries(
+              Object.entries(answers).map(([k, x]) => [k, t.questions.find((q) => q.id === k)?.kind === "share" && !shared.includes(String(x)) ? "" : x]),
+            ),
+          );
+        }}
+      />
       {t.questions
         .filter((q) => !q.when || answers[q.when])
         .map((q) => (
-        <Question key={q.id} q={q} value={answers[q.id]} claims={claims} onChange={(v) => set(q.id, v)} />
+        <Question key={q.id} q={q} value={answers[q.id]} shares={shared} claims={claims} onChange={(v) => set(q.id, v)} />
       ))}
       {anyHost && (
         <label className="field">
@@ -203,6 +211,7 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
               </li>
             ))}
           </ul>
+          {!!preview.shares?.length && <p>First, the cluster&apos;s {preview.shares.length === 1 ? "share" : "shares"} {preview.shares.join(", ")} added to {stack}.</p>}
           {preview.secrets.length > 0 && <p className="muted">Generated stack secrets (never shown): {preview.secrets.join(", ")}; an existing one is kept.</p>}
         </div>
       )}
@@ -221,7 +230,19 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
   );
 }
 
-function Question({ q, value, claims, onChange }: { q: TemplateQuestion; value: Answers[string]; claims: string[]; onChange: (v: Answers[string]) => void }) {
+function Question({
+  q,
+  value,
+  shares,
+  claims,
+  onChange,
+}: {
+  q: TemplateQuestion;
+  value: Answers[string];
+  shares: string[];
+  claims: string[];
+  onChange: (v: Answers[string]) => void;
+}) {
   const label = `${q.label}${q.required || q.kind === "bool" || q.kind === "size" ? "" : " (optional)"}`;
   if (q.kind === "bool")
     return (
@@ -235,11 +256,24 @@ function Question({ q, value, claims, onChange }: { q: TemplateQuestion; value: 
         {label}
         <select value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>
           <option value="">{q.required ? "choose one" : "none"}</option>
-          {claims.map((c) => (
-            <option key={c}>{c}</option>
-          ))}
+          {shares.length > 0 && (
+            <optgroup label="The cluster's network shares">
+              {shares.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </optgroup>
+          )}
+          {claims.length > 0 && (
+            <optgroup label="This stack's claims">
+              {claims.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </optgroup>
+          )}
         </select>
-        {claims.length === 0 && <span className="muted"> The stack has no claims: add a network share on the Volumes page first.</span>}
+        {shares.length === 0 && claims.length === 0 && (
+          <span className="muted"> No network shares yet: a cluster admin adds them on the Volumes page.</span>
+        )}
       </label>
     );
   return (

@@ -87,6 +87,9 @@ class Stacks:
         self._clients: dict[str, tuple[str, Kube]] = {}
         self._closing: set[asyncio.Future[None]] = set()
         self._follows: dict[str, int] = {}  # followed logs open, per project
+        # one share being added to a stack at a time: two at once would remove each
+        # other's half-made volume (review)
+        self._share_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
         self.changed: Callable[[], None] | None = None  # an app's Services changed (K4a)
 
     def client(self, project: str) -> Kube:
@@ -954,16 +957,25 @@ class Stacks:
         return result
 
     async def _storage_change(
-        self, project: str, stack: str, user: str, action: str, detail: dict[str, Any], fn: Any
+        self,
+        project: str,
+        stack: str,
+        user: str,
+        action: str,
+        detail: dict[str, Any],
+        fn: Any,
+        create: bool = False,
     ) -> None:
-        """A change in one of the app's stacks, audited."""
+        """A change in one of the app's stacks (made first if ``create``), audited unless
+        ``fn`` says nothing changed (returns False)."""
         _not_system(stack)
 
-        async def go(k: Kube) -> None:
-            await self._our_stack(k, stack, create=False)
-            await fn(k)
+        async def go(k: Kube) -> Any:
+            await self._our_stack(k, stack, create=create)
+            return await fn(k)
 
-        await self._call(project, go)
+        if await self._call(project, go) is False:
+            return
         self.audit(user, f"k3s.storage.{action}", project, detail={"stack": stack, **detail})
 
     async def grow_claim(
@@ -1034,25 +1046,43 @@ class Stacks:
         share: shares.Share,
         credentials: tuple[str, str, str] | None,
         user: str,
-    ) -> None:
+        origin: str = "",
+    ) -> bool:
         """A network share as a claim in the stack (K5c); its CSI driver installed the
-        first time. ``credentials`` (username, password, domain): SMB's."""
+        first time. ``credentials`` (username, password, domain): SMB's. ``origin``: the
+        cluster's share it's made from (K5c part 3): the stack is made if new, and one it
+        has already is kept (False)."""
         shares.check(share)
         if share.kind == "smb":
             if credentials is None:
                 raise ValueError("an SMB share needs a username and password")
             shares.check_credentials(*credentials)
 
-        async def go(k: Kube) -> None:
+        async def go(k: Kube) -> bool:
             ns = _ns(stack)
             try:
-                await k.get(f"{ns}/persistentvolumeclaims/{share.name}")
+                have = await k.get(f"{ns}/persistentvolumeclaims/{share.name}")
             except KubeError as e:
                 if e.status != 404:
                     raise
             else:
+                if origin and shares.origin(have) == origin and await shares.verified(k, have):
+                    # the stack has this share already: as it is now? (a share deleted and
+                    # added again elsewhere under its name; review)
+                    was = str(
+                        ((have.get("metadata") or {}).get("annotations") or {}).get(
+                            shares.SOURCE, ""
+                        )
+                    )
+                    if was != shares.annotation(share):
+                        raise KubeError(
+                            f"{stack}'s claim {share.name} mounts {was}, not the cluster's "
+                            f"share as it is now: remove the stack's claim first",
+                            409,
+                        )
+                    return False
                 raise KubeError(f"{stack} has a claim {share.name} already", 409)
-            pv, pvc = shares.objects(stack, share)
+            pv, pvc = shares.objects(stack, share, origin)
             # one left by a stack or claim deleted earlier (a retry): ours, so replaced
             await storage.delete_share_volume(k, stack, share.name, pv["metadata"]["name"])
             chart = shares.chart(share.kind)
@@ -1085,9 +1115,78 @@ class Stacks:
                         409,
                     ) from e
                 raise
+            return True
 
-        detail = {"claim": share.name, "kind": share.kind, "source": shares.source(share)}
-        await self._storage_change(project, stack, user, "share", detail, go)
+        detail: dict[str, Any] = {
+            "claim": share.name,
+            "kind": share.kind,
+            "source": shares.source(share),
+        }
+        if origin:
+            detail["cluster_share"] = origin
+        made = False
+
+        async def run(k: Kube) -> bool:
+            nonlocal made
+            lock = self._share_locks.setdefault((project, stack, share.name), asyncio.Lock())
+            async with lock:
+                made = await go(k)
+            return made
+
+        await self._storage_change(project, stack, user, "share", detail, run, create=bool(origin))
+        return made
+
+    async def claim_origins(self, project: str, stack: str) -> dict[str, str]:
+        """The stack's claims, each with the cluster's share it's a copy of ('' if none);
+        none for a stack not made yet."""
+        _not_system(stack)
+
+        async def go(k: Kube) -> dict[str, str]:
+            try:
+                got = await k.get(f"{_ns(stack)}/persistentvolumeclaims")
+            except KubeError as e:
+                if e.status != 404:
+                    raise
+                return {}
+            return {
+                str((c.get("metadata") or {}).get("name")): shares.origin(c)
+                for c in got.get("items") or []
+            }
+
+        result: dict[str, str] = await self._call(project, go)
+        return result
+
+    async def cluster_share_copies(self, project: str) -> dict[str, list[tuple[str, str]]]:
+        """Share -> (stack, claim) of every stack's copy of the cluster's shares, in one
+        listing (review). A volume that can't be read fails it, never drops a copy
+        silently (a delete or an account change would miss it; review)."""
+
+        async def go(k: Kube) -> dict[str, list[tuple[str, str]]]:
+            got = await k.get("/api/v1/persistentvolumeclaims", labelSelector=shares.ORIGIN)
+            out: dict[str, list[tuple[str, str]]] = {}
+            for c in got.get("items") or []:
+                meta = c.get("metadata") or {}
+                ns, claim = str(meta.get("namespace")), str(meta.get("name"))
+                vol = str((c.get("spec") or {}).get("volumeName") or "")
+                if not shares.origin(c) or not shares.is_share(c) or not vol:
+                    continue
+                try:
+                    pv = await k.get(f"/api/v1/persistentvolumes/{kube.name(vol, label=False)}")
+                except KubeError as e:
+                    if e.status != 404:
+                        raise
+                    continue
+                if shares.ours(pv, ns, claim):
+                    out.setdefault(shares.origin(c), []).append((ns, claim))
+            return {k2: sorted(v) for k2, v in out.items()}
+
+        result: dict[str, list[tuple[str, str]]] = await self._call(project, go)
+        return result
+
+    async def cluster_share_claims(self, project: str, share: str) -> list[tuple[str, str]]:
+        """(stack, claim) of every stack's claim made from the cluster's share ``share``."""
+        kube.name(share, "share name", label=False)
+        return (await self.cluster_share_copies(project)).get(share, [])
 
     async def set_share_credentials(
         self, project: str, stack: str, claim: str, credentials: tuple[str, str, str], user: str
@@ -1165,9 +1264,15 @@ class Stacks:
             held = sorted(
                 str((c.get("metadata") or {}).get("name")) for c in items if shares.is_share(c)
             )
-            if held and not admin:  # as deleting a share: cluster admins (review)
+            # a copy of one of the cluster's shares: whoever manages the stack (K5c part 3)
+            own = [
+                str((c.get("metadata") or {}).get("name"))
+                for c in items
+                if shares.is_share(c) and not shares.origin(c)
+            ]
+            if own and not admin:  # as deleting a share: cluster admins (review)
                 raise KubeError(
-                    f"{stack} has network shares ({', '.join(held)}): cluster admins delete it",
+                    f"{stack} has network shares ({', '.join(own)}): cluster admins delete it",
                     409,
                 )
             if names and not with_volumes:

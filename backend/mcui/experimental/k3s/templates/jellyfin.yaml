@@ -3,12 +3,12 @@ name: Jellyfin
 version: 1
 summary: Jellyfin 12, a free media server, reading your media from a network share.
 notes: |
-  Add the media share on the Volumes page first (read-only is fine): it's at /media in
-  Jellyfin. Its first page creates the admin account. No hardware transcoding (no GPU in
+  Choose your media: one of the cluster's network shares (a cluster admin adds them once,
+  on the Volumes page; read-only is fine). It's at /media in Jellyfin. Its first page creates the admin account. No hardware transcoding (no GPU in
   the cluster yet); DLNA and network discovery don't cross load balancers: connect by
   host name or address.
 questions:
-  - {id: media, kind: share, label: Media (a network share in the stack), required: true}
+  - {id: media, kind: share, label: Media (a network share), required: true}
   - {id: host, kind: host, label: Host name, help: "e.g. media.example.com"}
   - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8096)"}
   - {id: address, kind: address, label: The address (empty for the next free one), when: public}

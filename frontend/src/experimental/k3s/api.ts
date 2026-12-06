@@ -308,6 +308,8 @@ export interface ClaimRow {
   /** a network share (K5c): "nfs" or "smb", and what it mounts */
   share?: "" | "nfs" | "smb";
   source?: string;
+  /** made from the cluster's share of this name (K5c part 3) */
+  cluster_share?: string;
 }
 export interface SnapshotRow {
   namespace: string;
@@ -355,6 +357,31 @@ export interface NewShare {
 export const addShare = (project: string, stack: string, body: NewShare) => send<{ status: string }>("POST", `${sp(project, stack)}/shares`, body);
 export const setShareCredentials = (project: string, stack: string, claim: string, body: { username: string; password: string; domain: string }) =>
   send<{ status: string }>("PUT", `${sp(project, stack)}/shares/${encodeURIComponent(claim)}/credentials`, body);
+/** One of the cluster's network shares (K5c part 3): defined once, each stack using it gets
+ * its own claim of the same name. */
+export interface ClusterShare {
+  name: string;
+  kind: "nfs" | "smb";
+  server: string;
+  path: string;
+  source: string;
+  read_only: boolean;
+  nfs_version: string;
+  uid: number;
+  gid: number;
+  username: string;
+  domain: string;
+  password_set: boolean;
+  /** the stacks that have it; null when the cluster can't be asked */
+  stacks: string[] | null;
+}
+export const fetchClusterShares = (project: string) => api<ClusterShare[]>(`${p(project)}/shares`);
+export const addClusterShare = (project: string, body: NewShare) => send<{ status: string }>("POST", `${p(project)}/shares`, body);
+export const setClusterShareCredentials = (project: string, share: string, body: { username: string; password: string; domain: string }) =>
+  send<{ status: string; not_updated: string[] }>("PUT", `${p(project)}/shares/${encodeURIComponent(share)}/credentials`, body);
+export const deleteClusterShare = (project: string, share: string) => send<{ status: string }>("DELETE", `${p(project)}/shares/${encodeURIComponent(share)}`);
+export const addShareToStack = (project: string, share: string, stack: string) =>
+  send<{ status: "added" | "there" }>("POST", `${p(project)}/shares/${encodeURIComponent(share)}/stacks/${encodeURIComponent(stack)}`);
 export const deleteSnapshot = (project: string, stack: string, snapshot: string) =>
   send<{ status: string }>("DELETE", `${sp(project, stack)}/snapshots/${encodeURIComponent(snapshot)}`);
 /** An app template (K5c): a ready-made stack of apps and the questions it asks. */
@@ -390,12 +417,14 @@ export interface TemplatePreview {
     secret_values: string[];
   }[];
   secrets: string[];
+  /** the cluster's shares it adds to the stack first (K5c part 3) */
+  shares?: string[];
 }
 export const fetchTemplates = (project: string) => api<TemplateCard[]>(`${p(project)}/templates`);
 export const previewTemplate = (project: string, id: string, stack: string, answers: Answers) =>
   send<TemplatePreview>("POST", `${p(project)}/templates/${encodeURIComponent(id)}/preview`, { stack, answers });
 export const deployTemplate = (project: string, id: string, stack: string, answers: Answers) =>
-  send<{ deployed: string[]; failed: { app: string; error: string } | null }>("POST", `${p(project)}/templates/${encodeURIComponent(id)}/deploy`, {
+  send<{ deployed: string[]; failed: { app: string; error: string } | null; shares?: string[] }>("POST", `${p(project)}/templates/${encodeURIComponent(id)}/deploy`, {
     stack,
     answers,
   });

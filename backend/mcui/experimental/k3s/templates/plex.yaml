@@ -3,12 +3,13 @@ name: Plex
 version: 1
 summary: Plex Media Server, reading your media from a network share, on a MicroCloud address.
 notes: |
-  Add the media share on the Volumes page first (read-only is fine). Get a claim token at
+  Choose your media: one of the cluster's network shares (a cluster admin adds them once,
+  on the Volumes page; read-only is fine). Get a claim token at
   https://plex.tv/claim just before deploying: it expires after 4 minutes, and links the
   server to your Plex account. Clients find it through plex.tv, at the address it's given
   here (the form fills in the next free one). No hardware transcoding (no GPU yet).
 questions:
-  - {id: media, kind: share, label: Media (a network share in the stack), required: true}
+  - {id: media, kind: share, label: Media (a network share), required: true}
   - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
   - {id: claim, kind: password, label: "Claim token from plex.tv/claim (optional)"}
   - {id: tz, kind: text, label: Time zone, default: Etc/UTC}

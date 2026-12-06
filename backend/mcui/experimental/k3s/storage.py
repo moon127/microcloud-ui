@@ -167,6 +167,7 @@ async def claims(
                 # a network share (K5c): what it mounts, not a size
                 "share": shares.is_share(c),
                 "source": str((meta.get("annotations") or {}).get(shares.SOURCE, "")),
+                "cluster_share": shares.origin(c),
             }
         )
     return sorted(out, key=lambda x: (not x["managed"], str(x["namespace"]), str(x["name"])))
@@ -372,7 +373,9 @@ async def delete_claim(k: Kube, ns: str, claim: str, shares_too: bool = False) -
             raise
         pvc = None  # gone already: a share's volume may still be left (a retry; review)
     kind = await shares.verified(k, pvc) if pvc else ""
-    if (kind or (pvc and shares.is_share(pvc))) and not shares_too:
+    # a copy of one of the cluster's shares: anyone managing the stack (K5c part 3)
+    copy = bool(kind and pvc and shares.origin(pvc))
+    if (kind or (pvc and shares.is_share(pvc))) and not shares_too and not copy:
         raise KubeError(f"{claim} is a network share: cluster admins remove those", 409)
     snaps = [] if kind else await _snapshots_of(k, ns, claim)
     if snaps:  # they'd go with its LXD volume, leaving snapshots that can't restore (review)
@@ -380,8 +383,20 @@ async def delete_claim(k: Kube, ns: str, claim: str, shares_too: bool = False) -
     vol = str(((pvc or {}).get("spec") or {}).get("volumeName") or shares.pv_name(ns, claim))
     if pvc is not None:
         await k.delete(_claim_path(ns, claim))
-    if kind or (pvc is None and shares_too):
+    if kind or (pvc is None and (shares_too or await _copy_left(k, ns, claim, vol))):
         await delete_share_volume(k, ns, claim, vol)
+
+
+async def _copy_left(k: Kube, ns: str, claim: str, vol: str) -> bool:
+    """A copy of one of the cluster's shares whose claim went but not its volume (a
+    delete cut short): whoever manages the stack finishes it (review)."""
+    try:
+        pv = await k.get(f"/api/v1/persistentvolumes/{name(vol, label=False)}")
+    except KubeError as e:
+        if e.status != 404:
+            raise
+        return False
+    return shares.ours(pv, ns, claim) and bool(shares.origin(pv))
 
 
 async def delete_share_volume(k: Kube, ns: str, claim: str, vol: str) -> None:

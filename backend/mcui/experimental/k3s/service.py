@@ -27,10 +27,11 @@ import httpx
 
 from mcui import experimental
 from mcui.alerts.store import Alert
-from mcui.experimental.k3s import addresses, certs, dnstest, lbs, nodes, web
+from mcui.experimental.k3s import addresses, certs, dnstest, lbs, nodes, shares, web
 from mcui.experimental.k3s.kube import Kube, KubeError
 from mcui.experimental.k3s.nodes import Size
 from mcui.experimental.k3s.ops import LOCAL_DRIVERS, Ops
+from mcui.experimental.k3s.stacks import Problem as StackProblem
 from mcui.experimental.k3s.stacks import Stacks
 from mcui.lxd.client import LXDError
 
@@ -112,6 +113,26 @@ TABLES = [
     ALTER TABLE exp_k3s_clusters ADD COLUMN acme_wildcard INTEGER NOT NULL DEFAULT 0""",
     # a local LXD pool for the cluster's `local` StorageClass (K5a): one copy, on the member
     "ALTER TABLE exp_k3s_clusters ADD COLUMN local_pool TEXT NOT NULL DEFAULT ''",
+    # the cluster's network shares (K5c part 3): defined once, each stack using one gets
+    # its own claim of it; the SMB password write-only
+    """CREATE TABLE exp_k3s_shares (
+        project TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        server TEXT NOT NULL,
+        path TEXT NOT NULL,
+        read_only INTEGER NOT NULL,
+        nfs_version TEXT NOT NULL,
+        uid INTEGER NOT NULL,
+        gid INTEGER NOT NULL,
+        username TEXT NOT NULL DEFAULT '',
+        password TEXT NOT NULL DEFAULT '',
+        domain TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (project, name)
+    )""",
 ]
 SECRET_COLUMNS = ("token", "kubeconfig", "dns_key_secret")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
@@ -1040,6 +1061,163 @@ class K3s:
         self._set(project, local_pool=pool)
         self.store.audit(user, "k3s.storage", project, detail={"local_pool": pool})
 
+    # --- the cluster's network shares (K5c part 3) -------------------------------------
+
+    def cluster_shares(self, project: str) -> list[dict[str, Any]]:
+        """Its shares as the page shows them: never the password."""
+        cur = self.db.execute(
+            "SELECT * FROM exp_k3s_shares WHERE project = ? ORDER BY name", (project,)
+        )
+        cols = [c[0] for c in cur.description]
+        out = []
+        for r in cur.fetchall():
+            d = dict(zip(cols, r, strict=True))
+            d["read_only"] = bool(d["read_only"])
+            d["password_set"] = bool(d.pop("password"))
+            d["source"] = shares.source(self._share_of(d))
+            d.pop("project")
+            out.append(d)
+        return out
+
+    @staticmethod
+    def _share_of(d: dict[str, Any]) -> shares.Share:
+        return shares.Share(
+            name=d["name"],
+            kind=d["kind"],
+            server=d["server"],
+            path=d["path"],
+            read_only=bool(d["read_only"]),
+            nfs_version=d["nfs_version"],
+            uid=int(d["uid"]),
+            gid=int(d["gid"]),
+        )
+
+    def cluster_share(
+        self, project: str, name: str
+    ) -> tuple[shares.Share, tuple[str, str, str] | None] | None:
+        """The share and its SMB account (None for NFS), or None if there's none."""
+        cur = self.db.execute(
+            "SELECT * FROM exp_k3s_shares WHERE project = ? AND name = ?", (project, name)
+        )
+        r = cur.fetchone()
+        if r is None:
+            return None
+        d = dict(zip([c[0] for c in cur.description], r, strict=True))
+        creds = (d["username"], d["password"], d["domain"]) if d["kind"] == "smb" else None
+        return self._share_of(d), creds
+
+    def _cluster_of(self, project: str) -> None:
+        if self.row(project) is None:
+            raise StackProblem(f"project {project} has no cluster", 404)
+
+    def add_cluster_share(
+        self,
+        project: str,
+        share: shares.Share,
+        credentials: tuple[str, str, str] | None,
+        user: str,
+    ) -> None:
+        """A share the cluster's stacks can use; nothing is mounted until one does."""
+        self._cluster_of(project)
+        shares.check(share)
+        if share.kind == "smb":
+            if credentials is None:
+                raise ValueError("an SMB share needs a username and password")
+            shares.check_credentials(*credentials)
+        username, password, domain = (
+            credentials
+            if share.kind == "smb" and credentials
+            else (
+                "",
+                "",
+                "",
+            )
+        )
+        now = self.clock()
+        try:
+            self.db.execute(
+                "INSERT INTO exp_k3s_shares (project, name, kind, server, path, read_only, "
+                "nfs_version, uid, gid, username, password, domain, created_by, created_at, "
+                "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    project,
+                    share.name,
+                    share.kind,
+                    share.server,
+                    share.path,
+                    int(share.read_only),
+                    share.nfs_version,
+                    share.uid,
+                    share.gid,
+                    username,
+                    password,
+                    domain,
+                    user,
+                    now,
+                    now,
+                ),
+            )
+        except sqlite3.IntegrityError as e:
+            raise StackProblem(f"the cluster has a share {share.name} already") from e
+        detail = {"share": share.name, "kind": share.kind, "source": shares.source(share)}
+        self.store.audit(user, "k3s.share.add", project, detail=detail)
+
+    async def set_cluster_share_credentials(
+        self, project: str, name: str, credentials: tuple[str, str, str], user: str
+    ) -> list[str]:
+        """An SMB share's new account, saved and given to every stack's copy (used the
+        next time each is mounted). Returns the stacks it couldn't reach, if any (the
+        account is saved: setting it again tries them again)."""
+        got = self.cluster_share(project, name)
+        if got is None:
+            raise StackProblem(f"the cluster has no share {name}", 404)
+        if got[0].kind != "smb":
+            raise StackProblem(f"{name} is NFS: it has no account")
+        shares.check_credentials(*credentials)
+        self.db.execute(
+            "UPDATE exp_k3s_shares SET username = ?, password = ?, domain = ?, updated_at = ? "
+            "WHERE project = ? AND name = ?",
+            (*credentials, self.clock(), project, name),
+        )
+        self.store.audit(user, "k3s.share.credentials", project, detail={"share": name})
+        try:
+            copies = await self.stacks.cluster_share_claims(project, name)
+        except (StackProblem, KubeError) as e:  # saved: said, not an error (review)
+            log.warning("k3s share %s in %s: %s", name, project, e)
+            return ["every stack"]
+        missed = []
+        for stack, claim in copies:
+            try:
+                await self.stacks.set_share_credentials(project, stack, claim, credentials, user)
+            except (StackProblem, KubeError) as e:
+                log.warning("k3s share %s in %s/%s: %s", name, project, stack, e)
+                missed.append(stack)
+        return missed
+
+    async def delete_cluster_share(self, project: str, name: str, user: str) -> None:
+        """Only once no stack has a claim of it (the data on the server is never touched)."""
+        if self.cluster_share(project, name) is None:
+            raise StackProblem(f"the cluster has no share {name}", 404)
+        used = await self.stacks.cluster_share_claims(project, name)
+        if used:
+            raise StackProblem(
+                f"{name} is in {', '.join(s for s, _ in used)}: remove it from "
+                f"{'that stack' if len(used) == 1 else 'those stacks'} first (Volumes page)"
+            )
+        self.db.execute(
+            "DELETE FROM exp_k3s_shares WHERE project = ? AND name = ?", (project, name)
+        )
+        self.store.audit(user, "k3s.share.delete", project, detail={"share": name})
+
+    async def use_cluster_share(self, project: str, stack: str, name: str, user: str) -> bool:
+        """The cluster's share as the stack's claim of the same name (the stack made if
+        new); False if the stack has it already."""
+        got = self.cluster_share(project, name)
+        if got is None:
+            raise StackProblem(f"the cluster has no share {name}", 404)
+        share, creds = got
+        return await self.stacks.add_share(project, stack, share, creds, user, origin=name)
+
     async def ca_certificate(self, project: str) -> str:
         return await web.ca_certificate(self.stacks.client(project))
 
@@ -1386,6 +1564,8 @@ class K3s:
         if row["lowlevel_set"]:
             step("putting the project's low-level setting back")
             await ops.set_project_key(project, LOWLEVEL, None)
+        # its shares first: a crash between leaves none for a new cluster to inherit (review)
+        self.db.execute("DELETE FROM exp_k3s_shares WHERE project = ?", (project,))
         self.db.execute("DELETE FROM exp_k3s_clusters WHERE project = ?", (project,))
         self._status.pop(project, None)
         await self.stacks.forget(project)  # its API client goes too

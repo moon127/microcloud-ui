@@ -3,6 +3,12 @@ the node a pod runs on, through the Kubernetes project's CSI drivers for NFS and
 (installed in kube-system the first time a share of that kind is added; their node
 plugins carry their own mount tools, so the nodes need nothing).
 
+Shares are defined once per cluster (K5c part 3, owner 2026-12-06): a record in the app
+(server, path, read-only, an SMB account), from which each stack that uses one gets its
+own claim of the same name (a volume binds to one claim), labelled ``mcui/cluster-share``;
+the account's changes reach every stack's copy. A share added straight to one stack (no
+record) still works, for one-off cases.
+
 A share is a PersistentVolume made for it (``Retain``: nothing here ever deletes data on
 the server) bound to a claim of the stack, labelled ``mcui/share``; read-only unless
 asked. An SMB share's credentials are a Secret beside the claim, write-only. Several apps
@@ -27,6 +33,7 @@ TGZ = "https://raw.githubusercontent.com/kubernetes-csi/{0}/v{1}/charts/v{1}/{0}
 NFS_CHART = ("csi-driver-nfs", "4.13.6")
 SMB_CHART = ("csi-driver-smb", "1.20.4")
 LABEL = "mcui/share"
+ORIGIN = "mcui/cluster-share"  # a stack's claim made from the cluster's share of that name
 SOURCE = "mcui/share-source"  # what the claim mounts, for the Volumes page
 NFS_VERSIONS = ("4.2", "4.1", "4.0", "3")
 OURS = {"app.kubernetes.io/managed-by": "microcloud-ui"}
@@ -98,6 +105,11 @@ def source(s: Share) -> str:
     return f"//{s.server}/{s.path}"
 
 
+def annotation(s: Share) -> str:
+    """What a share's claim says it mounts (``SOURCE``)."""
+    return source(s) + (" (read-only)" if s.read_only else "")
+
+
 def check_credentials(username: str, password: str, domain: str) -> None:
     if not USER.match(username):
         raise ValueError("a username: letters, digits and . _ @ $ + -")
@@ -130,9 +142,9 @@ def secret_name(claim: str) -> str:
     return f"{claim}-smb"[:253]
 
 
-def objects(stack: str, s: Share) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The PersistentVolume and its claim."""
-    labels = {**OURS, LABEL: s.kind}
+def objects(stack: str, s: Share, origin: str = "") -> tuple[dict[str, Any], dict[str, Any]]:
+    """The PersistentVolume and its claim; ``origin``: the cluster's share it's made from."""
+    labels = {**OURS, LABEL: s.kind, **({ORIGIN: origin} if origin else {})}
     access = "ReadOnlyMany" if s.read_only else "ReadWriteMany"
     if s.kind == "nfs":
         csi: dict[str, Any] = {
@@ -182,7 +194,7 @@ def objects(stack: str, s: Share) -> tuple[dict[str, Any], dict[str, Any]]:
             "name": s.name,
             "namespace": stack,
             "labels": labels,
-            "annotations": {SOURCE: source(s) + (" (read-only)" if s.read_only else "")},
+            "annotations": {SOURCE: annotation(s)},
         },
         "spec": {
             "accessModes": [access],
@@ -214,6 +226,11 @@ def secret(stack: str, claim: str, username: str, password: str, domain: str) ->
 def is_share(pvc: dict[str, Any]) -> str:
     """'nfs' or 'smb' for a share's claim (by its label), else ''."""
     return str(((pvc.get("metadata") or {}).get("labels") or {}).get(LABEL) or "")
+
+
+def origin(pvc: dict[str, Any]) -> str:
+    """The cluster's share a stack's claim was made from (by its label), else ''."""
+    return str(((pvc.get("metadata") or {}).get("labels") or {}).get(ORIGIN) or "")
 
 
 def ours(pv: dict[str, Any], stack: str, claim: str) -> bool:

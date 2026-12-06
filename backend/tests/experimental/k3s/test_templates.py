@@ -236,7 +236,7 @@ async def test_routes(svc, k8s):  # noqa: F811
             await c.post(f"{base}/templates/wordpress/deploy", json=hosted, headers=h)
         ).status_code == 400
         r = await c.post(f"{base}/templates/wordpress/deploy", json=body, headers=h)
-        assert r.json() == {"deployed": ["wordpress-db", "wordpress"], "failed": None}
+        assert r.json() == {"deployed": ["wordpress-db", "wordpress"], "failed": None, "shares": []}
         sec = k8s.objects[f"{NS}/blog/secrets/stack-secrets"]
         values = sec.get("stringData") or sec.get("data")
         assert set(values) == {"wordpress-db-password", "wordpress-db-root-password"}
@@ -283,6 +283,7 @@ async def test_routes(svc, k8s):  # noqa: F811
         assert r.json() == {
             "deployed": ["nextcloud-db", "nextcloud-valkey"],
             "failed": {"app": "nextcloud", "error": "no room"},
+            "shares": [],
         }
         k.stacks.deploy = real
         rows = [str(e) for e in svc.store.audit_entries() if e["action"] == "k3s.template"]

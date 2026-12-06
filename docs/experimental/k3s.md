@@ -249,10 +249,37 @@ Grows, snapshots, restores and deletes are audited (`k3s.storage.*`).
 ![Volumes and snapshots](../screenshots/k3s-storage.png)
 
 **Network shares (K5c):** on the Volumes page, a cluster admin can **Add a network share**:
-an NFS export or an SMB (Windows, Samba) share on your network, as a claim in a stack.
-Apps then use it as an **existing claim**, several at once (a media library for Plex and
-Jellyfin, say). The node running an app mounts it itself, so nothing changes on the
-MicroCloud members and the app can run on any node.
+an NFS export or an SMB (Windows, Samba) share on your network. The node running an app
+mounts it itself, so nothing changes on the MicroCloud members and the app can run on any
+node.
+
+- **For the cluster (the usual):** the share is defined once (say `films`) and listed
+  under **Network shares**; nothing is mounted yet. A stack that uses it gets its own
+  claim of it, named the same: choose it in a template (the template adds it to the
+  stack on **Deploy**), or **Use in a stack** on its row (an existing stack, or
+  **New stack…**), then mount it in apps with **Also mount** or as an **existing claim**.
+  Any number of stacks can use one share, and any number of apps in each (a media
+  library for Plex and Jellyfin, say). Kubernetes binds a volume to one claim, which is
+  why each stack has a copy; they all point at the same files.
+- **For one stack only:** the share goes straight into that stack as a claim (the way
+  before 0.5.5), for a one-off. Other stacks can't use it.
+- **Who:** cluster admins add, change and delete the cluster's shares (they point the
+  cluster at a server on your LAN, with an account). Anyone who manages the project can
+  use one in a stack, from a template or **Use in a stack**, and remove a stack's copy
+  (the claim; the share and its files stay). A share added for one stack is cluster
+  admins' to remove, as before. These are the page's rules: anyone with the cluster's
+  kubeconfig can do anything in it, including reading a share's account.
+- **A stack's own claim with a share's name** (a one-stack share, or a volume) is never
+  used in place of the cluster's share: a template choosing that share for that stack is
+  refused (choose another stack), and so is **Use in a stack**. A copy made before the
+  cluster's share was deleted and added again elsewhere is refused too: remove the
+  stack's copy first.
+- **The SMB account** belongs to the cluster's share: **Account** on its row changes it
+  once, and it's given to every stack's copy (a stack that can't be reached is named:
+  set it again to retry).
+- **Deleting** one of the cluster's shares needs it out of every stack first (its row
+  says which; delete their claims on the Volumes page once no app uses them). Deleting
+  the cluster forgets its shares.
 - **NFS:** the server and the export's path (e.g. `/volume1/media`), and the NFS version
   (4.1 by default). The export must allow the cluster's nodes: on a **routed** OVN
   network (no NAT) the server sees the nodes' own addresses; on a **NAT'd** one, the
@@ -268,11 +295,15 @@ MicroCloud members and the app can run on any node.
   password (and a domain, if the server wants one). SMB has no Unix owners, so every file
   appears to belong to one user and group: give the ones the app runs as (1000 by
   default). That only changes how files look: every write reaches the NAS as the SMB
-  account, so what that account may do is what the app may do. The password is kept in a Secret in the stack, never shown again; anyone
-  with the cluster's kubeconfig (project and cluster admins) could read it there, so an
-  account just for the cluster, read-only on the NAS, is best. Put a domain in **Domain**,
-  not as `DOMAIN\user`; a password can't start or end with a space. **Credentials** on
-  its row replaces all three (type the domain again if it has one); they're used the next
+  account, so what that account may do is what the app may do. The password is never
+  shown again: the app keeps it for the cluster's share (with the cluster's other
+  secrets), and each stack using the share has it in a Secret. Anyone with the cluster's
+  kubeconfig (project and cluster admins) can read those Secrets, so an account just for
+  the cluster, read-only on the NAS, is best; only cluster admins see the account's name
+  on the page. Put a domain in **Domain**, not as `DOMAIN\user`; a password can't start
+  or end with a space. **Account** on the cluster's share's row (or **Credentials** on a
+  one-stack share's claim) replaces all three (type the domain again if it has one);
+  they're used the next
   time a node mounts the share, which is once no app on that node uses it: scale its apps
   to none and back (a restart isn't enough: the new pod joins the node's existing mount;
   seen live). SMB 2 and 3 only. Allow TCP 445 from the
@@ -288,12 +319,12 @@ MicroCloud members and the app can run on any node.
   nodes (the cluster's DNS servers); IPv6 servers by name only.
 - If a share won't mount, the app's page shows its events (`FailedMount` with the
   server's answer: wrong password, access denied, no route).
-- **Who:** cluster admins add, change and remove shares (and delete a stack holding
-  one); project managers' apps use them. Deleting a stack with its volumes unmounts its
-  shares too, leaving their files. An app scaled to none still counts as using one.
+- Deleting a stack with its volumes unmounts its shares too, leaving their files (a
+  stack holding a share added for it alone needs a cluster admin). An app scaled to
+  none still counts as using one.
 - **Fixed once added:** the server, path, kind, read-only, user and group, and NFS version
-  can't be changed: take it off its apps (a share in use can't be deleted), delete it,
-  add it again under the same name, and give it back to the apps.
+  can't be changed (only the SMB account): take it off its apps and stacks (a share in
+  use can't be deleted), delete it, add it again under the same name, and give it back.
 - **Names:** host names resolve through the cluster's DNS servers, so a NAS's `.local`
   (mDNS) name won't work: use its DNS name or IPv4 address. SMB folders can't have spaces
   (the share's name can).
@@ -301,7 +332,7 @@ MicroCloud members and the app can run on any node.
   one is installed the share's row says its driver is being installed; if it can't be,
   mounts fail with "driver name … not found". The drivers stay when the last share goes.
 
-![Adding a network share](../screenshots/k3s-shares.png)
+![The cluster's network shares, and adding one](../screenshots/k3s-shares.png)
 
 **Also mount (K5c):** in the deploy form, **Also mount another claim** adds another claim
 of the stack at a path, read-only by default: a network share (any number of apps can
@@ -333,15 +364,17 @@ on PostgreSQL, Jellyfin reading a share); the other seven weren't deployed at al
 Treat them all as untested until LIVE-TESTS K23 has been run.
 
 - **Choose one** (**Use it**), then answer its questions: the stack (a new one, or one of
-  the cluster's: a share must be in the same stack as its apps), host name (with the
+  the cluster's, chosen from the list; **New stack…** names one), host name (with the
   HTTPS choice the deploy form has) or a MicroCloud address, sizes, shares, and where new
   volumes go (`ceph`, or `local` where the cluster has it). Ticking "on a MicroCloud
   address" fills in the next free one (which Plex, Nextcloud and Forgejo also need to know
   to trust or advertise it). **Check it** runs the deploy form's checks for every app
   (names, ports, host names, addresses, and that each share or claim it uses is in the
   stack and free) and lists what it'll make; nothing is deployed until **Deploy**, and a
-  changed answer needs checking again. Shares offered are the stack's; another stack
-  clears them.
+  changed answer needs checking again. Share questions offer the cluster's network
+  shares (one the stack hasn't got yet is added to it first: **Check it** says so), then
+  the stack's own claims; choosing another stack keeps a cluster share and clears a
+  stack claim.
 - **Passwords:** those you'll use (Nextcloud's or Paperless's admin) are asked and kept
   as the app's write-only secret values; the apps' own (databases, Valkey, Paperless's
   secret key) are generated as stack secrets, 32 random characters, never shown, and an
@@ -749,7 +782,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
 | K19 | A StatefulSet of three replicas on `ceph`; scale it to 2 and back; update its image; delete it with its volumes | One pod per node, `data-<app>-0..2` bound, each its own data; `<app>-0.<app>` resolves from another replica; scaled down, the third claim kept and its data back on scale-up; rolled one by one; claims and LXD volumes gone |
 | K21 | Volumes page: grow an app's claim, then edit the app; snapshot it, change its data, restore the snapshot to a new claim and deploy an app on it; delete the snapshot, then the unused claims | Grown online (df in the pod), the edit keeps the size; the snapshot ready and an LXD snapshot of the volume; the restored claim has the old data; LXD volumes and snapshots gone |
-| K22 | Your NAS: add an NFS export (read-only) and an SMB share with a read-only account; deploy two apps on the NFS share and one on the SMB share; change the SMB password to a wrong one and restart its app | Both mounted, files readable, writes refused on read-only; both apps on one share; the wrong password said in the app's events (`FailedMount`) |
+| K22 | Your NAS: add an NFS export (read-only) and an SMB share with a read-only account, both for the cluster; deploy Jellyfin from its template into a new stack on the NFS share, and Plex into another stack on the same share; mount the SMB share in a third app (Use in a stack, then Also mount); change the SMB account to a wrong password, then scale its app to none and back | Both mounted, files readable, writes refused on read-only; one share in two stacks (each with its own claim); the wrong password said in the app's events (`FailedMount`); the share can't be deleted while a stack has it |
 | K23 | From a template: WordPress on a MicroCloud address, Nextcloud with a host name and HTTPS, Jellyfin and Plex on your NAS share, Immich with uploads on a share, Paperless with office documents | Each checked, then deployed in order; each starts and answers; generated passwords never shown; deploying one twice into a stack refused |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
@@ -1134,7 +1167,7 @@ role matching the app's role) could come later.
 | **K4** | Exposing: the load-balancer controller (OVN), network pools beside uplink pools, web addresses through Traefik with uploaded certificates | medium |
 | **K5a** | StatefulSets (a volume per replica, stable names, spread over nodes) and a `local` StorageClass on a local LXD pool | medium |
 | **K5b** | The Volumes page: claims, growing, snapshots and restoring to a new claim | medium |
-| **K5c** | Network shares (NFS, SMB) as claims; other claims mounted too; twelve app templates (media ones on shares) | medium |
+| **K5c** | Network shares (NFS, SMB) as claims; other claims mounted too; twelve app templates (media ones on shares); shares defined once per cluster and added to stacks as used, a stack picker | medium |
 | **K5** | Later: Helm listing and install, Jobs and CronJobs, image update checks, add nodes, GPUs for transcoding, per-user kubeconfigs, container nodes in unrestricted projects | each small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each

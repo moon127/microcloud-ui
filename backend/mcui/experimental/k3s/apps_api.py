@@ -405,17 +405,7 @@ async def add_share(
 ) -> dict[str, str]:
     """A network share as a claim (cluster admins: it points the cluster at a server on
     the LAN, with credentials; K5c)."""
-    share = shares.Share(
-        name=body.name,
-        kind=body.kind,
-        server=body.server,
-        path=body.path,
-        read_only=body.read_only,
-        nfs_version=body.nfs_version,
-        uid=body.uid,
-        gid=body.gid,
-    )
-    creds = (body.username, body.password, body.domain) if body.kind == "smb" else None
+    share, creds = _share(body)
     await _do(k3s.stacks.add_share(project, stack, share, creds, session.user.username))
     return {"status": "added"}
 
@@ -432,6 +422,92 @@ async def set_share_credentials(
     creds = (body.username, body.password, body.domain)
     await _do(k3s.stacks.set_share_credentials(project, stack, claim, creds, session.user.username))
     return {"status": "set"}
+
+
+# --- the cluster's network shares (K5c part 3) -----------------------------------------
+
+ShareName = Annotated[str, Path(pattern=POD_NAME, max_length=63)]  # as ShareIn.name
+
+
+def _share(body: ShareIn) -> tuple[shares.Share, tuple[str, str, str] | None]:
+    share = shares.Share(
+        name=body.name,
+        kind=body.kind,
+        server=body.server,
+        path=body.path,
+        read_only=body.read_only,
+        nfs_version=body.nfs_version,
+        uid=body.uid,
+        gid=body.gid,
+    )
+    return share, (body.username, body.password, body.domain) if body.kind == "smb" else None
+
+
+@router.get("/shares")
+async def list_cluster_shares(
+    project: ProjectName, session: ProjectReadDep, k3s: K3sDep
+) -> list[dict[str, Any]]:
+    """The cluster's shares, each with the stacks that have it (None when the cluster
+    can't be asked); the SMB account's name for cluster admins only (review)."""
+    out = k3s.cluster_shares(project)
+    copies: dict[str, list[tuple[str, str]]] | None = None
+    if out:
+        try:
+            copies = await k3s.stacks.cluster_share_copies(project)
+        except (Problem, KubeError):
+            copies = None
+    for s in out:
+        s["stacks"] = None if copies is None else [st for st, _ in copies.get(s["name"], [])]
+        if not session.user.is_admin:
+            s["username"] = s["domain"] = ""
+    return out
+
+
+@router.post("/shares")
+async def add_cluster_share(
+    project: ProjectName, body: ShareIn, session: AdminDep, k3s: K3sDep
+) -> dict[str, str]:
+    """A share any stack of the cluster can use (cluster admins: it points the cluster at
+    a server on the LAN, with an account); nothing is mounted yet."""
+    share, creds = _share(body)
+    try:
+        k3s.add_cluster_share(project, share, creds, session.user.username)
+    except Problem as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"status": "added"}
+
+
+@router.put("/shares/{share}/credentials")
+async def set_cluster_share_credentials(
+    project: ProjectName, share: ShareName, body: CredentialsIn, session: AdminDep, k3s: K3sDep
+) -> dict[str, Any]:
+    """The account saved and given to every stack's copy; ``not_updated``: stacks that
+    couldn't be reached (setting it again tries them again)."""
+    creds = (body.username, body.password, body.domain)
+    missed = await _do(
+        k3s.set_cluster_share_credentials(project, share, creds, session.user.username)
+    )
+    return {"status": "set", "not_updated": missed}
+
+
+@router.delete("/shares/{share}")
+async def delete_cluster_share(
+    project: ProjectName, share: ShareName, session: AdminDep, k3s: K3sDep
+) -> dict[str, str]:
+    await _do(k3s.delete_cluster_share(project, share, session.user.username))
+    return {"status": "deleted"}
+
+
+@router.post("/shares/{share}/stacks/{stack}")
+async def use_cluster_share(
+    project: ProjectName, share: ShareName, stack: Stack, session: ProjectManageDep, k3s: K3sDep
+) -> dict[str, str]:
+    """The cluster's share as a claim of the stack (made if new): anyone managing the
+    project, as a cluster admin defined it (owner, 2026-12-06)."""
+    made = await _do(k3s.use_cluster_share(project, stack, share, session.user.username))
+    return {"status": "added" if made else "there"}
 
 
 @router.get("/storage")
@@ -692,9 +768,10 @@ async def list_templates(project: ProjectName, _: ProjectReadDep) -> list[dict[s
 
 async def _template_apps(
     k3s: K3s, project: str, template: str, body: TemplateIn
-) -> tuple[templates.Template, list[Deploy]]:
+) -> tuple[templates.Template, list[Deploy], list[str]]:
     """Its apps as deploy requests, each checked as the deploy form's are; nothing is
-    deployed unless every one passes."""
+    deployed unless every one passes. Also the cluster's shares it chose that the stack
+    hasn't got yet: added to it first (K5c part 3)."""
     t = templates.catalogue().get(template)
     if t is None:
         raise HTTPException(status_code=404, detail=f"no template {template}")
@@ -709,16 +786,29 @@ async def _template_apps(
         raise HTTPException(status_code=400, detail=str(e)) from e
     for b in bodies:
         await _address_ok(k3s, project, b)
-    # the claims it uses: there and free, before anything is deployed (review)
+    # the claims it uses: there and free, before anything is deployed (review); a share
+    # of the cluster's the stack hasn't got yet is added first (K5c part 3)
     claims = [m.claim for b in bodies for m in b.mounts]
     claims += [b.volume.claim for b in bodies if b.volume and b.volume.claim]
-    await _do(k3s.stacks.claims_ok(project, body.stack, claims))
+    chosen = {str(answers[q.id]) for q in t.questions if q.kind == "share" and answers.get(q.id)}
+    cluster = {s["name"] for s in k3s.cluster_shares(project)}
+    have = await _do(k3s.stacks.claim_origins(project, body.stack)) if chosen & cluster else {}
+    # the stack's own claim of that name isn't the cluster's share: said, never mounted
+    # instead (review)
+    if wrong := sorted(c for c in chosen & cluster if c in have and have[c] != c):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{body.stack} has its own claim {wrong[0]}, not the cluster's share "
+            f"{wrong[0]}: choose another stack",
+        )
+    to_add = sorted((chosen & cluster) - set(have))
+    await _do(k3s.stacks.claims_ok(project, body.stack, [c for c in claims if c not in to_add]))
     taken = {a["name"] for a in await _do(k3s.stacks.apps(project)) if a["stack"] == body.stack}
     if clash := sorted(taken & {b.name for b in bodies}):
         raise HTTPException(
             status_code=409, detail=f"{body.stack} has {', '.join(clash)} already: another stack?"
         )
-    return t, bodies
+    return t, bodies, to_add
 
 
 def _first(e: ValidationError) -> str:
@@ -731,8 +821,9 @@ async def preview_template(
     project: ProjectName, template: TemplateId, body: TemplateIn, _: ProjectManageDep, k3s: K3sDep
 ) -> dict[str, Any]:
     """What it would deploy, every check passed (nothing changed); secret values left out."""
-    t, bodies = await _template_apps(k3s, project, template, body)
+    t, bodies, to_add = await _template_apps(k3s, project, template, body)
     return {
+        "shares": to_add,
         "apps": [
             {
                 "name": b.name,
@@ -758,8 +849,17 @@ async def deploy_template(
 ) -> dict[str, Any]:
     """Its stack secrets (generated, where the stack hasn't them), then its apps in order;
     the first refusal stops it, saying which were deployed."""
-    t, bodies = await _template_apps(k3s, project, template, body)
+    t, bodies, to_add = await _template_apps(k3s, project, template, body)
     user = session.user.username
+    added: list[str] = []
+    for name in to_add:  # the cluster's shares it uses, as the stack's claims
+        try:
+            await _do(k3s.use_cluster_share(project, body.stack, name, user))
+        except HTTPException as e:  # those added before it said too (review)
+            if added:
+                e.detail = f"{', '.join(added)} added to {body.stack}; {name}: {e.detail}"
+            raise
+        added.append(name)
     if t.secrets:
         try:
             have = await k3s.stacks.stack_secret_keys(project, body.stack)
@@ -792,7 +892,7 @@ async def deploy_template(
             "failed": failed["app"] if failed else "",
         },
     )
-    return {"deployed": done, "failed": failed}
+    return {"deployed": done, "failed": failed, "shares": added}
 
 
 @router.post("/compose")

@@ -32,6 +32,7 @@ describe("k3s templates (D102, K5c)", () => {
       { name: "default", managed: false, claims: ["theirs"] },
     ]);
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: CLUSTER });
+    vi.spyOn(api, "fetchClusterShares").mockResolvedValue([]);
   });
 
   it("asks a template's questions, checks it, then deploys it", async () => {
@@ -56,7 +57,10 @@ describe("k3s templates (D102, K5c)", () => {
     const form = within(screen.getByRole("form", { name: "Deploy Jellyfin" }));
     expect(form.getByText("Add the media share first.")).toBeInTheDocument();
     expect(form.getByRole("button", { name: "Deploy" })).toBeDisabled(); // checked first
+    expect(form.getByLabelText("New stack's name")).toHaveValue("jellyfin"); // new, by default
+    await form.findByRole("option", { name: "media" });
     fireEvent.change(form.getByLabelText(/^Stack/), { target: { value: "media" } });
+    expect(form.queryByLabelText("New stack's name")).toBeNull();
     await form.findByRole("option", { name: "films" }); // the stack's claims
     fireEvent.change(form.getByLabelText(/^Media/), { target: { value: "films" } });
     expect(form.queryByRole("option", { name: "theirs" })).toBeNull();
@@ -86,7 +90,7 @@ describe("k3s templates (D102, K5c)", () => {
     renderAt(<TemplatesPage />, at);
     fireEvent.click(await screen.findByRole("button", { name: "Use Jellyfin" }));
     const form = within(screen.getByRole("form", { name: "Deploy Jellyfin" }));
-    expect(form.getByText(/The stack has no claims/)).toBeInTheDocument(); // a new stack
+    expect(form.getByText(/No network shares yet/)).toBeInTheDocument(); // a new stack
     fireEvent.click(form.getByRole("button", { name: "Check it" }));
     expect(await form.findByRole("alert")).toHaveTextContent("Media: needed");
     fireEvent.click(form.getByRole("button", { name: "Check it" }));
@@ -125,7 +129,8 @@ describe("k3s templates (D102, K5c)", () => {
     fireEvent.change(form.getByLabelText(/^Stack/), { target: { value: "media" } });
     await form.findByRole("option", { name: "films" });
     fireEvent.change(form.getByLabelText(/^Media/), { target: { value: "films" } });
-    fireEvent.change(form.getByLabelText(/^Stack/), { target: { value: "other" } });
+    fireEvent.change(form.getByLabelText(/^Stack/), { target: { value: "\u0000new" } });
+    fireEvent.change(form.getByLabelText("New stack's name"), { target: { value: "other" } });
     fireEvent.change(form.getByLabelText(/Host name/), { target: { value: "m.example.com" } });
     expect(form.queryByRole("option", { name: "None: plain http" })).toBeNull(); // HTTPS required
     fireEvent.click(form.getByRole("button", { name: "Check it" }));
@@ -141,5 +146,30 @@ describe("k3s templates (D102, K5c)", () => {
     view.unmount();
     renderAt(<TemplatesPage />, { ...at, s: session({ user: { username: "vic", role: "viewer" } }) });
     expect(await screen.findByText(/Deploying needs manage in lab/)).toBeInTheDocument();
+  });
+
+  it("offers the cluster's shares, kept when the stack changes, and says it adds them (K5c part 3)", async () => {
+    vi.spyOn(api, "fetchClusterShares").mockResolvedValue([
+      { name: "tv", kind: "nfs", server: "nas.example.com", path: "/tv", source: "nas.example.com:/tv", read_only: true, nfs_version: "4.1", uid: 1000, gid: 1000, username: "", domain: "", password_set: false, stacks: [] },
+      { name: "films", kind: "nfs", server: "nas.example.com", path: "/films", source: "nas.example.com:/films", read_only: true, nfs_version: "4.1", uid: 1000, gid: 1000, username: "", domain: "", password_set: false, stacks: ["media"] },
+    ]);
+    const preview = vi.spyOn(api, "previewTemplate").mockResolvedValue({ apps: [], secrets: [], shares: ["tv"] });
+    vi.spyOn(api, "deployTemplate").mockResolvedValue({ deployed: ["jellyfin"], failed: null, shares: ["tv"] });
+    renderAt(<TemplatesPage />, at);
+    fireEvent.click(await screen.findByRole("button", { name: "Use Jellyfin" }));
+    const form = within(screen.getByRole("form", { name: "Deploy Jellyfin" }));
+    const shares = within(await form.findByRole("group", { name: "The cluster's network shares" }));
+    expect(shares.getByRole("option", { name: "tv" })).toBeInTheDocument();
+    fireEvent.change(form.getByLabelText(/^Media/), { target: { value: "tv" } });
+    // into media: its copy of films is listed once, as the cluster's
+    fireEvent.change(form.getByLabelText(/^Stack/), { target: { value: "media" } });
+    expect(form.getByLabelText(/^Media/)).toHaveValue("tv"); // kept
+    expect(form.getAllByRole("option", { name: "films" })).toHaveLength(1);
+    expect(form.queryByRole("group", { name: "This stack's claims" })).toBeNull();
+    fireEvent.click(form.getByRole("button", { name: "Check it" }));
+    await waitFor(() => expect(preview).toHaveBeenCalled());
+    expect(await form.findByText(/the cluster's share tv added to media/)).toBeInTheDocument();
+    fireEvent.click(form.getByRole("button", { name: "Deploy" }));
+    expect(await screen.findByText(/Added to media: the cluster's share tv/)).toBeInTheDocument();
   });
 });

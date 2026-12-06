@@ -4,17 +4,24 @@ import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
+import StackPicker, { STACK_NAME } from "./StackPicker";
 import {
+  addClusterShare,
   addShare,
+  addShareToStack,
   deleteClaim,
+  deleteClusterShare,
   deleteSnapshot,
+  fetchClusterShares,
   fetchStacks,
   fetchVolumes,
   growClaim,
   restoreSnapshot,
+  setClusterShareCredentials,
   setShareCredentials,
   snapshotClaim,
   type ClaimRow,
+  type ClusterShare,
   type NewShare,
   type SnapshotRow,
 } from "./api";
@@ -46,7 +53,7 @@ export default function StoragePage() {
       {got.data && (
         <>
           <Claims project={project} claims={got.data.claims} manage={manage} snapshots={got.data.snapshots_supported} drivers={got.data.share_drivers ?? {}} />
-          {access.clusterAdmin && <AddShare project={project} />}
+          <Shares project={project} manage={manage} />
           <Snapshots project={project} snaps={got.data.snapshots} supported={got.data.snapshots_supported} manage={manage} />
         </>
       )}
@@ -107,6 +114,7 @@ function Claims({
                     {c.share ? (
                       <>
                         {c.share === "nfs" ? "NFS" : "SMB"} share {c.source}
+                        {c.cluster_share && <span className="muted"> (the cluster&apos;s share {c.cluster_share})</span>}
                         {drivers[c.share] === false && (
                           <span className="muted" role="status">
                             {" "}
@@ -158,7 +166,7 @@ function Claims({
                               Snapshot
                             </button>
                           )}
-                          {c.share === "smb" && clusterAdmin && (
+                          {c.share === "smb" && !c.cluster_share && clusterAdmin && (
                             <button
                               type="button"
                               aria-label={`Credentials of ${c.namespace}/${c.name}`}
@@ -170,7 +178,8 @@ function Claims({
                               Credentials
                             </button>
                           )}
-                          {c.used_by.length === 0 && (!c.share || clusterAdmin) && (
+                          {/* a copy of the cluster's share: whoever manages the stack */}
+                          {c.used_by.length === 0 && (!c.share || !!c.cluster_share || clusterAdmin) && (
                             <button type="button" className="danger" aria-label={`Delete ${c.namespace}/${c.name}`} onClick={() => setDoing({ what: "delete", c })}>
                               Delete
                             </button>
@@ -244,7 +253,10 @@ function Claims({
           }}
         >
           {doing.c.share ? (
-            <p>The share is no longer mounted in the cluster; its files on {doing.c.source} are left alone.</p>
+            <p>
+              The share is no longer mounted in {doing.c.namespace}; its files on {doing.c.source} are left alone
+              {doing.c.cluster_share ? ", and the cluster keeps the share for other stacks" : ""}.
+            </p>
           ) : (
             <p>The claim and its data go{doing.c.volume ? `, with LXD volume ${doing.c.volume}` : ""}. A claim with snapshots can&apos;t: delete them first.</p>
           )}
@@ -296,13 +308,166 @@ function Credentials({ value, onChange }: { value: Creds; onChange: (c: Creds) =
 
 const BLANK: NewShare = { name: "", kind: "nfs", server: "", path: "", read_only: true, nfs_version: "4.1", uid: 1000, gid: 1000, username: "", password: "", domain: "" };
 
-/** A network share as a claim in a stack (K5c; cluster admins): an NFS export or an SMB
- * share on the LAN, mounted by the node a pod runs on. */
-function AddShare({ project }: { project: string }) {
-  const { run } = useActions();
-  const stacks = useApi(`k3s:stacks:${project}`, () => fetchStacks(project));
+type ShareDoing = { what: "use" | "account" | "delete"; s: ClusterShare } | null;
+
+/** The cluster's network shares (K5c part 3): defined once by a cluster admin; any stack
+ * can use one (it gets its own claim of the same name), from here or a template. */
+function Shares({ project, manage }: { project: string; manage: boolean }) {
+  const { run, version } = useActions();
+  const clusterAdmin = useAccess().clusterAdmin;
+  const list = useApi(`k3s:shares:${project}:${version}`, () => fetchClusterShares(project), 15_000);
+  const stacks = useApi(`k3s:stacks:${project}:${version}`, () => fetchStacks(project));
   const ours = (stacks.data ?? []).filter((s) => s.managed && !s.terminating).map((s) => s.name);
+  const [doing, setDoing] = useState<ShareDoing>(null);
+  const [stack, setStack] = useState("");
+  const [creds, setCreds] = useState({ username: "", password: "", domain: "" });
+  const close = () => setDoing(null);
+  const rows = list.data ?? [];
+  return (
+    <section aria-label="Network shares">
+      <h2>Network shares</h2>
+      <p className="muted">
+        NFS exports and SMB shares on your network, defined once for the cluster. A stack that uses one (from here, or by choosing it in a
+        template) gets its own claim of it, which any number of its apps can mount. The node running an app mounts it, so the server must let
+        the cluster&apos;s nodes in. Nothing here ever deletes files on the server.
+      </p>
+      {list.error && <p role="alert">{list.error}</p>}
+      {rows.length === 0 ? (
+        <p className="muted">None yet{clusterAdmin ? "" : ": a cluster admin adds them"}.</p>
+      ) : (
+        <div className="scroll">
+          <table aria-label="The cluster's shares">
+            <thead>
+              <tr>
+                <th>Share</th>
+                <th>Source</th>
+                <th>Access</th>
+                <th>In stacks</th>
+                {manage && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((s) => (
+                <tr key={s.name}>
+                  <td>{s.name}</td>
+                  <td>
+                    {s.kind === "nfs" ? `NFS ${s.nfs_version}` : "SMB"} {s.source}
+                    {s.kind === "smb" && <span className="muted"> as {s.username}{s.domain ? `@${s.domain}` : ""}</span>}
+                  </td>
+                  <td>{s.read_only ? "read-only" : "read-write"}</td>
+                  <td>{s.stacks === null ? <span className="muted">unknown (the cluster can&apos;t be asked)</span> : s.stacks.length ? s.stacks.join(", ") : <span className="muted">none</span>}</td>
+                  {manage && (
+                    <td className="actions">
+                      <button
+                        type="button"
+                        aria-label={`Use ${s.name} in a stack`}
+                        onClick={() => {
+                          setStack(ours.find((x) => !s.stacks?.includes(x)) ?? "");
+                          setDoing({ what: "use", s });
+                        }}
+                      >
+                        Use in a stack
+                      </button>
+                      {clusterAdmin && s.kind === "smb" && (
+                        <button
+                          type="button"
+                          aria-label={`Account of ${s.name}`}
+                          onClick={() => {
+                            setCreds({ username: s.username, password: "", domain: s.domain });
+                            setDoing({ what: "account", s });
+                          }}
+                        >
+                          Account
+                        </button>
+                      )}
+                      {clusterAdmin && (
+                        <button
+                          type="button"
+                          className="danger"
+                          aria-label={`Delete ${s.name}`}
+                          disabled={!!s.stacks?.length}
+                          title={s.stacks?.length ? "Remove it from its stacks first (its claims above)" : undefined}
+                          onClick={() => setDoing({ what: "delete", s })}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {clusterAdmin && <AddShare project={project} stacks={ours} />}
+      {doing?.what === "use" && (
+        <Confirm
+          title={`Use ${doing.s.name} in a stack`}
+          confirmLabel="Add"
+          confirmDisabled={!new RegExp(`^${STACK_NAME}$`).test(stack)}
+          onCancel={close}
+          onConfirm={() => {
+            const { s } = doing;
+            close();
+            void run(`Add ${s.name} to ${stack}`, () => addShareToStack(project, s.name, stack).then(() => undefined));
+          }}
+        >
+          <StackPicker stacks={ours} value={stack} onChange={setStack} />
+          <p className="muted">
+            The stack gets a claim {doing.s.name} of {doing.s.source} ({doing.s.read_only ? "read-only" : "read-write"}): mount it in an app with
+            Also mount, or choose it as an app&apos;s volume. Templates add it themselves when you choose it there.
+          </p>
+        </Confirm>
+      )}
+      {doing?.what === "account" && (
+        <Confirm
+          title={`Account of ${doing.s.name}`}
+          confirmLabel="Set"
+          confirmDisabled={!creds.username || !creds.password}
+          onCancel={close}
+          onConfirm={() => {
+            const { s } = doing;
+            close();
+            void run(`Set ${s.name}'s account`, () =>
+              setClusterShareCredentials(project, s.name, creds).then((r) => {
+                if (r.not_updated.length) throw new Error(`saved, but not given to ${r.not_updated.join(", ")} (the cluster didn't answer): set it again to retry`);
+              }),
+            );
+          }}
+        >
+          <Credentials value={creds} onChange={setCreds} />
+          <p className="muted">
+            Saved for the cluster and given to every stack that has the share. Used the next time a node mounts it: scale the apps that use it to
+            none and back (a restart keeps the node&apos;s existing mount).
+          </p>
+        </Confirm>
+      )}
+      {doing?.what === "delete" && (
+        <Confirm
+          title={`Delete ${doing.s.name}`}
+          confirmLabel="Delete"
+          danger
+          onCancel={close}
+          onConfirm={() => {
+            const { s } = doing;
+            close();
+            void run(`Delete share ${s.name}`, () => deleteClusterShare(project, s.name).then(() => undefined));
+          }}
+        >
+          <p>The cluster forgets the share; its files on {doing.s.source} are left alone.</p>
+        </Confirm>
+      )}
+    </section>
+  );
+}
+
+/** A network share (cluster admins): for the cluster (the usual), or straight into one
+ * stack (K5c part 1's way, for a one-off). */
+function AddShare({ project, stacks: ours }: { project: string; stacks: string[] }) {
+  const { run } = useActions();
   const [open, setOpen] = useState(false);
+  const [where, setWhere] = useState<"cluster" | "stack">("cluster");
   const [stack, setStack] = useState("");
   const [f, setF] = useState<NewShare>(BLANK);
   const set = (patch: Partial<NewShare>) => setF({ ...f, ...patch });
@@ -310,110 +475,116 @@ function AddShare({ project }: { project: string }) {
   // the one chosen, while it's still there (it may have gone meanwhile; review)
   const into = ours.includes(stack) ? stack : ours[0];
   const ids = Number.isInteger(f.uid) && f.uid >= 0 && Number.isInteger(f.gid) && f.gid >= 0;
-  const ok = !!into && (!smb || ids) && new RegExp(`^${NAME}$`).test(f.name) && !!f.server.trim() && !!f.path.trim() && (!smb || (!!f.username && !!f.password));
-  return (
-    <section aria-label="Network shares">
-      <h2>Network shares</h2>
-      <p className="muted">
-        An NFS export or SMB share on your network, as a claim apps can use (several at once). The node running an app mounts it, so the
-        server must let the cluster&apos;s nodes in. Read-only unless you untick it; nothing here ever deletes files on the server.
-      </p>
-      {!open ? (
-        <p className="actions">
-          <button
-            type="button"
-            onClick={() => {
-              setF(BLANK);
-              setOpen(true);
-            }}
-          >
-            Add a network share
-          </button>
-        </p>
-      ) : (
-        <form
-          aria-label="Add a network share"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(`Add share ${f.name}`, () =>
-              // credentials only for SMB (review)
-              addShare(project, into, { ...f, server: f.server.trim(), path: f.path.trim(), ...(smb ? {} : { username: "", password: "", domain: "" }) }).then(() => {
-                setOpen(false);
-              }),
-            );
-          }}
-        >
-          {ours.length === 0 ? (
-            <p className="muted">No stack yet: a share goes in a stack, so deploy an app first.</p>
-          ) : (
-            <label className="field">
-              Stack
-              <select value={into} onChange={(e) => setStack(e.target.value)}>
-                {ours.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className="field">
-            Claim name
-            <input value={f.name} pattern={NAME} maxLength={63} placeholder="e.g. media" onChange={(e) => set({ name: e.target.value })} />
-          </label>
-          <label className="field">
-            Kind
-            <select value={f.kind} onChange={(e) => set({ kind: e.target.value as NewShare["kind"] })}>
-              <option value="nfs">NFS</option>
-              <option value="smb">SMB (Windows file sharing, Samba)</option>
-            </select>
-          </label>
-          <label className="field">
-            Server (host name or IPv4 address)
-            <input value={f.server} placeholder="e.g. nas.home.example.com" onChange={(e) => set({ server: e.target.value })} />
-          </label>
-          <label className="field">
-            {smb ? "Share (and folder, optionally)" : "Export path"}
-            <input value={f.path} placeholder={smb ? "e.g. media or media/films" : "e.g. /volume1/media"} onChange={(e) => set({ path: e.target.value })} />
-          </label>
-          {smb ? (
-            <>
-              <Credentials value={f} onChange={(c) => set(c)} />
-              <p className="actions">
-                <label>
-                  Files appear as user <input type="number" className="narrow" min={0} required value={Number.isNaN(f.uid) ? "" : f.uid} onChange={(e) => set({ uid: e.target.value === "" ? NaN : Number(e.target.value) })} />
-                </label>
-                <label>
-                  group <input type="number" className="narrow" min={0} required value={Number.isNaN(f.gid) ? "" : f.gid} onChange={(e) => set({ gid: e.target.value === "" ? NaN : Number(e.target.value) })} />
-                </label>
-              </p>
-              <p className="muted">
-                SMB has no Unix owners: give the user and group the app runs as. The password is kept in the cluster (anyone with its
-                kubeconfig can read it): an account just for this, read-only on the NAS, is best.
-              </p>
-            </>
-          ) : (
-            <label className="field">
-              NFS version
-              <select value={f.nfs_version} onChange={(e) => set({ nfs_version: e.target.value as NewShare["nfs_version"] })}>
-                {["4.2", "4.1", "4.0", "3"].map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label>
-            <input type="checkbox" checked={f.read_only} onChange={(e) => set({ read_only: e.target.checked })} /> Read-only
-          </label>
-          <p className="actions">
-            <button type="submit" className="primary" disabled={!ok}>
-              Add
-            </button>
-            <button type="button" onClick={() => setOpen(false)}>
-              Cancel
-            </button>
-          </p>
-        </form>
+  const ok =
+    (where === "cluster" || !!into) &&
+    (!smb || ids) &&
+    new RegExp(`^${NAME}$`).test(f.name) &&
+    !!f.server.trim() &&
+    !!f.path.trim() &&
+    (!smb || (!!f.username && !!f.password));
+  return !open ? (
+    <p className="actions">
+      <button
+        type="button"
+        onClick={() => {
+          setF(BLANK);
+          setWhere("cluster");
+          setOpen(true);
+        }}
+      >
+        Add a network share
+      </button>
+    </p>
+  ) : (
+    <form
+      aria-label="Add a network share"
+      onSubmit={(e) => {
+        e.preventDefault();
+        // credentials only for SMB (review)
+        const body = { ...f, server: f.server.trim(), path: f.path.trim(), ...(smb ? {} : { username: "", password: "", domain: "" }) };
+        void run(`Add share ${f.name}`, () =>
+          (where === "cluster" ? addClusterShare(project, body) : addShare(project, into, body)).then(() => {
+            setOpen(false);
+          }),
+        );
+      }}
+    >
+      <fieldset>
+        <legend>For</legend>
+        <label>
+          <input type="radio" name="share-where" checked={where === "cluster"} onChange={() => setWhere("cluster")} /> The cluster: any stack can use it
+        </label>
+        <label>
+          <input type="radio" name="share-where" checked={where === "stack"} disabled={ours.length === 0} onChange={() => setWhere("stack")} /> One stack only
+        </label>
+      </fieldset>
+      {where === "stack" && (
+        <label className="field">
+          Stack
+          <select value={into} onChange={(e) => setStack(e.target.value)}>
+            {ours.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
       )}
-    </section>
+      <label className="field">
+        Name
+        <input value={f.name} pattern={NAME} maxLength={63} placeholder="e.g. films" onChange={(e) => set({ name: e.target.value })} />
+      </label>
+      <label className="field">
+        Kind
+        <select value={f.kind} onChange={(e) => set({ kind: e.target.value as NewShare["kind"] })}>
+          <option value="nfs">NFS</option>
+          <option value="smb">SMB (Windows file sharing, Samba)</option>
+        </select>
+      </label>
+      <label className="field">
+        Server (host name or IPv4 address)
+        <input value={f.server} placeholder="e.g. nas.home.example.com" onChange={(e) => set({ server: e.target.value })} />
+      </label>
+      <label className="field">
+        {smb ? "Share (and folder, optionally)" : "Export path"}
+        <input value={f.path} placeholder={smb ? "e.g. media or media/films" : "e.g. /volume1/media"} onChange={(e) => set({ path: e.target.value })} />
+      </label>
+      {smb ? (
+        <>
+          <Credentials value={f} onChange={(c) => set(c)} />
+          <p className="actions">
+            <label>
+              Files appear as user <input type="number" className="narrow" min={0} required value={Number.isNaN(f.uid) ? "" : f.uid} onChange={(e) => set({ uid: e.target.value === "" ? NaN : Number(e.target.value) })} />
+            </label>
+            <label>
+              group <input type="number" className="narrow" min={0} required value={Number.isNaN(f.gid) ? "" : f.gid} onChange={(e) => set({ gid: e.target.value === "" ? NaN : Number(e.target.value) })} />
+            </label>
+          </p>
+          <p className="muted">
+            SMB has no Unix owners: give the user and group the app runs as. The password is kept by the app and in each stack that uses the share
+            (anyone with the cluster&apos;s kubeconfig can read it): an account just for this, read-only on the NAS, is best.
+          </p>
+        </>
+      ) : (
+        <label className="field">
+          NFS version
+          <select value={f.nfs_version} onChange={(e) => set({ nfs_version: e.target.value as NewShare["nfs_version"] })}>
+            {["4.2", "4.1", "4.0", "3"].map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label>
+        <input type="checkbox" checked={f.read_only} onChange={(e) => set({ read_only: e.target.checked })} /> Read-only
+      </label>
+      <p className="actions">
+        <button type="submit" className="primary" disabled={!ok}>
+          Add
+        </button>
+        <button type="button" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </p>
+    </form>
   );
 }
 
