@@ -7,7 +7,7 @@ Change tiers here; record the reason in `agents.md`.
 ## 1. What the stock UI at `https://<member>:8443/ui` actually is
 
 Findings from reading `canonical/lxd-ui` source (main @ c21a4e7, 2026-11-05)
-and the LXD REST spec (`docs/lxd-api-surface.md`):
+and the LXD REST spec (`docs/dev/LXD-API-SURFACE.md`):
 
 - **A static React SPA served by the LXD daemon itself** at `/ui`. It has no
   server-side component of its own: every action is a plain call to the same
@@ -26,7 +26,7 @@ and the LXD REST spec (`docs/lxd-api-surface.md`):
   there's no disk I/O, network, storage-pool, Ceph or OVN history. That is
   the gap we fill.
 - **About 50 LXD endpoints are used.** The full LXD API is 126 path templates
-  (`docs/lxd-api-surface.md`). Endpoints the stock UI does *not* use but we
+  (`docs/dev/LXD-API-SURFACE.md`). Endpoints the stock UI does *not* use but we
   want for monitoring: `/1.0/networks/{}/state` (interface counters),
   `/1.0/storage-pools/{}/resources` (capacity), `/1.0/projects/{}/state`
   (quota usage), `/1.0/network-acls/{}/log`, `/1.0/instances/{}/backups`.

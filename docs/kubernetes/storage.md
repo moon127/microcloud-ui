@@ -1,0 +1,176 @@
+# Storage
+
+Where apps keep their data: Ceph volumes, local disks, and shares on your NAS. Back to the
+[Kubernetes guide](../KUBERNETES.md).
+
+- [Storage classes](#storage-classes)
+- [Local storage](#local-storage)
+- [The Volumes page](#the-volumes-page)
+- [Snapshots](#snapshots)
+- [Network shares](#network-shares)
+
+## Storage classes
+
+When an app asks for disk space, Kubernetes makes a *claim* (you'll see it as a volume),
+and the
+[LXD CSI driver](https://github.com/canonical/lxd-csi-driver) turns it into an LXD custom
+volume named `csi-<id>` in the cluster's project. So apps' volumes are ordinary LXD
+volumes: they're on the MicroCloud's Volumes page, count against the project's limits,
+and no Ceph keys ever leave MicroCeph.
+
+| Class | What it is | Use it for |
+|---|---|---|
+| `ceph` (the default) | Ceph RBD. One writer at a time. | Most apps, and single databases |
+| `cephfs` | CephFS. Shared by many pods. | Several replicas sharing files |
+| `local` | A local LXD pool (ZFS, LVM, btrfs or dir), where a cluster admin sets one up | Databases that replicate themselves ([below](#local-storage)) |
+
+Not sure? Use `ceph`. `ceph` and `cephfs` exist when the MicroCloud has those pools.
+
+## Local storage
+
+A cluster admin can give a cluster a **local** class: on the cluster's page, **Storage →
+Set up local storage**, and pick a local LXD pool (Ceph pools are refused: they're
+replicated already).
+
+A local volume keeps **one copy, on the member running the pod's node**. There's no
+network in the write path and no three-fold copies, which suits databases that keep their
+own replicas (on `ceph`, with its usual three copies, a three-replica database stores
+everything nine times).
+
+What it costs (the form says this too):
+
+- **A pod on a local volume stays on its node,** and the node's VM can't leave its member
+  while the volume is attached. When that member is evacuated, the node and its pods stop
+  rather than move, until the member is back.
+- **If the member's disk or the node is lost, so is that copy.** The database must rebuild
+  it from its other replicas.
+- A StatefulSet's replicas on `local` are spread over the nodes, one per node when there
+  are enough. A Deployment on `local` has one replica, as on `ceph`.
+
+The class can move to another local pool only while nothing uses it, and can't be removed
+while claims use it.
+
+## The Volumes page
+
+The cluster page's **Storage** section links to the cluster's **Volumes** page. It lists
+every claim outside Kubernetes' own namespaces: its stack, size, class, the apps whose
+pods use it, and its LXD volume.
+
+![Volumes and snapshots](../screenshots/k3s-storage.png)
+
+Cluster admins can, in stacks microcloud-ui made:
+
+- **Grow** a claim, while it's in use: its LXD volume grows, then its filesystem. It counts
+  against the project's disk limit. If it fails (a full pool, the limit), its row says so;
+  try again at any larger size. Claims can't shrink.
+- **Snapshot** it ([below](#snapshots)).
+- **Delete** a claim no app uses that has no snapshots, with its LXD volume. An app scaled
+  to none still counts as using its claims.
+
+## Snapshots
+
+**Snapshot** on a claim's row takes an LXD snapshot of its volume, named after the claim
+and the time, or as you like.
+
+- It's taken as the disk is at that moment. **Stop or flush a database first,** otherwise
+  it restores as it would after a power cut.
+- On a `dir` pool a snapshot is a full copy.
+- In LXD it appears as the volume's snapshot `snapshot-<uuid>`, not the name given here.
+  A snapshot deleted in LXD directly stays listed here and can't be restored.
+
+**Restore to a new claim** makes a new claim in the same stack with the snapshot's data,
+and leaves the old one alone. To use it, **Edit** the app and choose it as an **existing
+claim**, or deploy a new app on it.
+- A StatefulSet's replicas can't switch claims: restore one of those with `kubectl`.
+- A snapshot of a `local` claim restores only on the same member.
+
+**Delete** a snapshot from its row. LXD deletes a volume's snapshots with it, so deleting
+an app without keeping its volume deletes its claims' snapshots too.
+
+These are snapshots of apps' data. To snapshot Kubernetes itself (its apps and settings),
+see [etcd snapshots](clusters.md#etcd-snapshots-and-restoring-one).
+
+## Network shares
+
+Apps can use an **NFS export** or an **SMB (Windows, Samba) share** from your NAS: a media
+library for Plex and Jellyfin, a photo folder for Immich, a scans folder for Paperless.
+The node running an app mounts the share itself, so nothing changes on the MicroCloud's
+members and the app can run on any node.
+
+![The cluster's network shares, and adding one](../screenshots/k3s-shares.png)
+
+### Add a share
+
+On the Volumes page, a cluster admin chooses **Add a network share**:
+
+- **NFS:** the server, the export's path (`/volume1/media`), and the NFS version (4.1 by
+  default).
+- **SMB:** the server, the share (and optionally a folder in it), a username and password,
+  and a domain if the server needs one.
+- **Read-only** is the default. Untick it for an app that writes (Immich's uploads, say).
+
+Usually you add it **for the cluster**: defined once (say `films`), then used by any
+number of stacks. Or add it **for one stack only**, for a one-off.
+
+### Use it in a stack
+
+A stack gets its own claim of a cluster share, with the same name. Either:
+- choose it in a [template](templates.md) (it's added to the stack when you deploy), or
+- **Use in a stack** on its row, then mount it in apps with **Also mount another claim**
+  or as an **existing claim**.
+
+Every stack's copy points at the same files. Removing a stack's copy leaves the share and
+its files alone.
+
+### Set up the NAS
+
+**NFS:**
+- The export must allow the cluster's nodes. On a **routed** OVN network (no NAT) the
+  server sees the nodes' own addresses; on a **NAT'd** one (MicroCloud's default: the
+  network's `ipv4.nat` is `true` on the **Networks** page), the network's address on the
+  uplink (its `volatile.network.ipv4.address`, shown there too). Allow TCP 2049 through
+  any firewall in between.
+- NFS has no user mapping: the user the app runs as must be allowed on the export.
+  `root_squash` turns an app running as root into `nobody`.
+- Linux NFS servers expect a privileged source port by default (`secure`). If mounts are
+  refused from a NAT'd network, the export may need `insecure`.
+- On a NAS, this is the NFS permission for the shared folder: allow the address above
+  (or a subnet), read-only or read/write as the apps need. In `/etc/exports` on a Linux
+  server it looks like `/srv/media 192.168.1.50(ro,no_subtree_check)`.
+- Allowing the nodes allows every pod in the cluster, so export only what the apps need.
+- Use NFS 4.1 or 4.2; version 3 may need locking set up on the server.
+
+**SMB:**
+- SMB 2 and 3 only. Allow TCP 445 from the cluster.
+- SMB has no Unix owners, so every file appears to belong to one user and group: give the
+  ones the app runs as (1000 by default). Every write reaches the NAS as the SMB account,
+  so what that account may do is what the app may do.
+- **Use an account just for the cluster,** read-only where you can. Anyone with a
+  cluster-admin kubeconfig can read the password from the cluster.
+- Put a domain in **Domain**, not as `DOMAIN\user`. Folder names can't have spaces.
+- **Account** on the share's row changes the account for every stack. The new one is used
+  the next time a node mounts the share: scale its apps to none and back (a restart isn't
+  enough, because the new pod reuses the node's mount).
+
+**Both:**
+- Use the NAS's DNS name or IPv4 address. Names resolve through the cluster's DNS servers,
+  so a `.local` (mDNS) name won't work.
+- **The first share needs the internet:** it installs the Kubernetes project's NFS or SMB
+  driver from GitHub and registry.k8s.io. Until then, the share's row says its driver is
+  being installed.
+
+### Good to know
+
+- A share has no size here and can't be grown or snapshotted: that's the NAS's job.
+- **Nothing here ever deletes files on the NAS.** Deleting a share or a stack's copy only
+  unmounts it.
+- A share's server, path, kind, read-only setting, user and group, and NFS version are
+  fixed once added. To change them, take it out of its stacks, delete it, and add it again
+  with the same name.
+- To delete a cluster share, remove it from every stack first (its row says which).
+- If a share won't mount, the app's page shows why in its events (`FailedMount`, with the
+  server's answer).
+
+---
+
+Next: [Monitoring](monitoring.md) · Back to [the Kubernetes guide](../KUBERNETES.md)

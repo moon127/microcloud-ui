@@ -5,10 +5,10 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
 
 ## Read first
 
-1. [`agents.md`](agents.md): the ground rules, the **design-decision log (D1–D107)** and
+1. [`agents.md`](agents.md): the ground rules, the **design-decision log (D1–D108)** and
    **Status** (what's built and what's next), plus working conventions and test-cloud facts.
    Read Status and the latest decisions before changing anything.
-2. `docs/REQUIREMENTS.md` (requirement IDs), `docs/PLAN.md` (phases).
+2. `docs/dev/REQUIREMENTS.md` (requirement IDs), `docs/dev/PLAN.md` (phases).
 3. Before touching an area, read its doc:
 
    | Area | Doc |
@@ -21,11 +21,16 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
    | Host metrics | `docs/HOST-METRICS.md` |
    | Ceph metrics | `docs/CEPH-METRICS.md` |
    | Production (bundle, systemd, container) | `docs/DEPLOY.md` |
-   | Releases and edge builds (GHCR image + GitHub Release) | `docs/RELEASING.md` |
-   | Checks only the owner can run | `docs/LIVE-TESTS.md` |
-   | Code review by two agents (every change) | `docs/REVIEW.md` |
-| Experimental features (flags, layout, removal) | `docs/EXPERIMENTAL.md` |
-| Kubernetes (beta): clusters, apps, the Settings switch | `docs/KUBERNETES.md` |
+   | Releases and edge builds (GHCR image + GitHub Release) | `docs/dev/RELEASING.md` |
+   | Checks only the owner can run | `docs/dev/LIVE-TESTS.md` |
+   | Code review by two agents (every change) | `docs/dev/REVIEW.md` |
+   | Experimental features (flags, layout, removal) | `docs/dev/EXPERIMENTAL.md` |
+   | Kubernetes (beta): the user guide (front page, then a page per task) | `docs/KUBERNETES.md`, `docs/kubernetes/*.md` |
+   | Kubernetes: design notes, the spike, phases K1–K5m | `docs/dev/KUBERNETES-DESIGN.md` |
+   | Development setup, live tests and fixtures, a new machine | `docs/dev/DEVELOPMENT.md` |
+
+   `docs/README.md` indexes everything: **user docs in `docs/`, developer docs in
+   `docs/dev/`**.
 
 ## Rules that must hold
 
@@ -40,7 +45,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
 - **Tests in the same commit** as every change. Coverage must stay **≥90%** for backend and
   frontend (currently about 99.7% and 98%).
 - **Two-agent code review before every commit of code (owner, 2026-11-27; D90):** run the
-  two review agents of `docs/REVIEW.md` in parallel on the change, check every finding
+  two review agents of `docs/dev/REVIEW.md` in parallel on the change, check every finding
   yourself (code, a reproducing test, live in the sandbox or LXD's source), fix what's
   confirmed with a test, and say in the commit message that it was reviewed and what
   changed. Docs-only and version-bump commits are exempt.
@@ -50,12 +55,39 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
   update its Status section, in the same commit. Keep the docs in sync with the code.
 - **User docs for every feature (owner, 2026-11-13):** anything a user can see or do gets
   written up for users before the step or phase counts as done, not only in `agents.md`,
-  `docs/PLAN.md` or LIVE-TESTS:
-  - how to use it, in `docs/WORKFLOWS.md` (or the area's doc, e.g. `docs/USERS.md`), with
-    its limits and LXD's own quirks;
+  `docs/dev/PLAN.md` or LIVE-TESTS:
+  - how to use it, in `docs/WORKFLOWS.md` (or the area's doc, e.g. `docs/USERS.md`, or
+    the right page of `docs/kubernetes/`), with its limits and LXD's own quirks;
   - a demo screenshot of its page or dialog (`make screenshots`; add the shot to
     `frontend/screenshots/shoot.ts` and the data to `demo.ts`);
   - a line in the README's feature list and links to the guide.
+- **How user docs are written (owner, 2026-12-07: "keep documentation style like this
+  going forward"):** for someone who found the project and wants to use it, not for us:
+  - task-first headings ("Deploy an app"), second person, a short intro saying what the
+    page covers; limits and troubleshooting at the end or on their own page;
+  - **no phase or decision IDs** (K5m, D99, Phase 6) and no release tags on headings
+    ("(0.5.0)"): design history goes in `agents.md` or `docs/dev/` (a note under
+    "Upgrading" when a version matters to the reader);
+  - nothing about the owner's Mac, the test cloud or "the session": that's
+    `docs/dev/`;
+  - the README sells and points onward: a short feature list, the Kubernetes section,
+    get started, links. No status or phase lists there;
+  - say what's needed first, with real commands ("Before you start"), what success looks
+    like, and the usual failures; give a default for the unsure ("Not sure? Use `ceph`")
+    and put the deep parts under an **Advanced** heading;
+  - installed paths and ports (`/etc/mcui`, `/var/lib/mcui`, 8843, `sudo mcui …`), both for
+    the bundle and the container; dev paths (`~/.config/mcui`, port 8000) only in
+    `docs/dev/DEVELOPMENT.md`;
+  - new terms go in `docs/GLOSSARY.md`; every page ends with a footer back to the docs
+    index (Kubernetes pages: Next and back to the guide);
+  - notes about older releases go in DEPLOY.md's "Upgrading from older releases", not in
+    the guides;
+  - home-network examples may use `192.168.1.0/24` (a generic home LAN, never the owner's);
+    everything else keeps to the documentation ranges below.
+- **Docs review (owner, 2026-12-07):** a docs change gets two review agents in parallel,
+  like code: **an IT engineer** who knows Linux and Kubernetes but not MicroCloud, and
+  **a newcomer** to all of it who found the project and is trying to get started. Put
+  their findings to the owner as a proposal and wait for a +1 before applying them.
 - **No real IPs, hostnames or screenshots of the real cluster** in new docs, fixtures or
   screenshots. Use 192.0.2.x, 198.51.100.x and 2001:db8::. Screenshots come only from the
   invented demo cluster (`make screenshots`, D59). Recorded fixtures are scrubbed (D26).
@@ -73,7 +105,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
     OVN networks, e.g. `legacy-infra`; delete them after the run.
   - Never touch OVN uplinks or Ceph pools.
   - Cluster-wide actions (evacuate, restore, warnings, project create or delete) are
-    fixture-tested only; the owner runs them (`docs/LIVE-TESTS.md`).
+    fixture-tested only; the owner runs them (`docs/dev/LIVE-TESTS.md`).
 - **Throwaway VMs are allowed in `mcui-test`** for our work (owner, 2026-11-12):
   - Its limits are normally 0 VMs, 1 GiB, 6 GiB disk, 2 CPU. Raise only what the run needs,
     record the originals, and restore them afterwards.
@@ -87,7 +119,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
   and has a guard that cancels it above 87.5% (ceiling 88%). Image-heavy and three-node
   runs need the owner's say-so. Live-run scripts live in the session scratchpad; never
   import one from another (they run on import).
-- **Phase 5 (MicroCloud 3.4 LTS support, `docs/PLAN.md`)** is done (2026-11-13); the test
+- **Phase 5 (MicroCloud 3.4 LTS support, `docs/dev/PLAN.md`)** is done (2026-11-13); the test
   cloud runs 3.4 (MicroOVN 26.03 `flow-restore-wait` gotcha: `docs/DEPLOY.md`). **Phase 6**
   (users and project access, D81) is done and released (0.2.0). **Phase 7** (backups,
   project moves, ISO upload, restriction keys; D83) is done, towards release 0.3.0.

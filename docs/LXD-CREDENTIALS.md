@@ -4,25 +4,32 @@ microcloud-ui talks to LXD over mutual TLS. Both sides prove who they are:
 
 | File | What it is | Where it comes from | Secret? |
 |---|---|---|---|
-| `client.crt` / `client.key` | microcloud-ui's identity for the **management API** (instances, networks, storage…) | You generate it on your Mac | key: **yes** |
-| `metrics.crt` / `metrics.key` | identity that can **only** read `/1.0/metrics` | You generate it on your Mac | key: **yes** |
+| `client.crt` / `client.key` | microcloud-ui's identity for the **management API** (instances, networks, storage…) | You make it where microcloud-ui runs | key: **yes** |
+| `metrics.crt` / `metrics.key` | identity that can **only** read `/1.0/metrics` | You make it where microcloud-ui runs | key: **yes** |
 | `lxd-cluster.crt` | the certificate LXD presents, used to **verify** the cluster (pinning) | Copied from the cluster | no (public) |
 
-Only the `.crt` files ever leave your Mac. The `.key` files stay where
+Only the `.crt` files ever leave that machine. The `.key` files stay where
 microcloud-ui runs.
+
+The commands below are for an installed microcloud-ui, with its files in `/etc/mcui/certs`
+owned by the `mcui` user. **With the container,** run them as root and then hand the files
+to the container's user (`sudo chown 8843:8843 /etc/mcui/certs/*`), as in
+[getting started](GETTING-STARTED.md#3-let-microcloud-ui-into-lxd). (A development copy
+keeps them in `~/.config/mcui/certs`: [DEVELOPMENT.md](dev/DEVELOPMENT.md).)
 
 All `lxc` commands below run **once, on any one cluster member**. The trust
 store is shared across the whole cluster.
 
 ---
 
-## 1. Generate the two client key pairs (on your Mac)
+## 1. Generate the two client key pairs
 
-These commands work with both macOS's bundled LibreSSL and OpenSSL 1.1+/3.x.
+On the machine that runs microcloud-ui (these work with OpenSSL 1.1+/3.x and macOS's
+LibreSSL):
 
 ```bash
-mkdir -p ~/.config/mcui/certs && chmod 700 ~/.config/mcui/certs
-cd ~/.config/mcui/certs
+sudo -u mcui bash        # a shell as the mcui user
+cd /etc/mcui/certs
 
 # management identity
 openssl ecparam -name secp384r1 -genkey -noout -out client.key
@@ -35,6 +42,7 @@ openssl req -new -x509 -sha384 -days 3650 -key metrics.key \
   -subj "/CN=microcloud-ui-metrics" -out metrics.crt
 
 chmod 600 *.key
+exit
 ```
 
 (The LXD docs' one-liner `openssl req -x509 -newkey ec -pkeyopt …` does the
@@ -43,7 +51,8 @@ same thing, but `-pkeyopt` can fail on macOS LibreSSL.)
 ## 2. Copy the public certificates to a cluster member
 
 ```bash
-scp ~/.config/mcui/certs/client.crt ~/.config/mcui/certs/metrics.crt <user>@<member-ip>:/tmp/
+sudo cp /etc/mcui/certs/client.crt /etc/mcui/certs/metrics.crt /tmp/ && sudo chmod 644 /tmp/*.crt
+scp /tmp/client.crt /tmp/metrics.crt <user>@<member-ip>:/tmp/
 ```
 
 ## 3. Trust them in LXD (on that member)
@@ -55,7 +64,7 @@ lxc config trust add /tmp/metrics.crt --type=metrics --name microcloud-ui-metric
 
 Then choose **one** option for the management certificate.
 
-**Option A: full access (recommended for the test cloud).**
+**Option A: full access (recommended).**
 A plain client certificate gets full admin rights, which microcloud-ui needs
 to manage networks, storage pools and cluster members.
 
@@ -64,8 +73,9 @@ lxc config trust add /tmp/client.crt --name microcloud-ui
 ```
 
 **Option B: fine-grained identity (LXD 5.21+).**
-Same end result as A, but managed through LXD's group-based permissions.
-Useful if you want to start read-only and upgrade later.
+Managed through LXD's group-based permissions. With `admin` it's the same as A. With
+`viewer`, microcloud-ui is read-only: its pages show everything, and every change fails
+with LXD's permission error. Useful to try it out read-only, then grant `admin` later.
 
 ```bash
 lxc auth group create mcui
@@ -93,15 +103,15 @@ In a cluster, every member answers on 8443 with the **same shared certificate**,
 
 On the member:
 ```bash
-sudo cat /var/snap/lxd/common/lxd/cluster.crt     # copy to your Mac as lxd-cluster.crt
+sudo cat /var/snap/lxd/common/lxd/cluster.crt     # save as /etc/mcui/certs/lxd-cluster.crt where microcloud-ui runs
 sudo openssl x509 -noout -fingerprint -sha256 -in /var/snap/lxd/common/lxd/cluster.crt
 ```
 
-Or from your Mac, then compare the fingerprint with the one above:
+Or from the microcloud-ui machine, then compare the fingerprint with the one above:
 ```bash
-cd ~/.config/mcui/certs
 openssl s_client -connect <member-ip>:8443 </dev/null 2>/dev/null | openssl x509 -out lxd-cluster.crt
 openssl x509 -noout -fingerprint -sha256 -in lxd-cluster.crt
+sudo install -m 0644 lxd-cluster.crt /etc/mcui/certs/lxd-cluster.crt
 ```
 
 Check which names the certificate is valid for:
@@ -114,7 +124,7 @@ The connection is still fully verified against the pinned cert.
 
 ## 5. Optional: dedicated metrics port (LXD side)
 
-**Current setup: not used.** Metrics are scraped on the normal API port 8443.
+Not needed: by default metrics are read on the normal API port 8443.
 
 A dedicated metrics listener serves **only** `/1.0/metrics`, so you can open
 it to a monitoring host without exposing the full API. `core.metrics_address`
@@ -136,7 +146,7 @@ To bind to one address instead of all, use e.g. `"10.0.0.11:8444"` per member.
 Allow TCP 8444 from wherever microcloud-ui runs (host firewall or any ACLs in
 between).
 
-Check from your Mac which certificate the new port presents. Normally it's the
+Check from the microcloud-ui machine which certificate the new port presents. Normally it's the
 same cluster certificate, so the fingerprint should match step 4:
 
 ```bash
@@ -154,10 +164,11 @@ done
 Then switch microcloud-ui over by setting `[metrics] port = 8444`. See
 "Metrics port (tool side)" in `docs/CONFIGURATION.md`.
 
-## 6. Quick test from your Mac (before microcloud-ui exists)
+## 6. Quick test with curl (optional)
 
 ```bash
-cd ~/.config/mcui/certs
+sudo -u mcui bash
+cd /etc/mcui/certs
 IP=<member-ip>; SNI=<name-from-SAN>     # SNI only if step 4 said you need it
 
 # management API: should return your identity, with "auth": "trusted"
@@ -170,12 +181,6 @@ curl -s --cacert lxd-cluster.crt --cert metrics.crt --key metrics.key \
 ```
 (Use port 8443 for metrics if you skipped step 5. If the SAN already contains the IP, drop `--resolve` and use `https://$IP:8443`.)
 
-## 7. What to send me
-
-- The member IPs, plus the `server_name` from step 4 if you needed one.
-- Whether you used option A or B, and whether you set the 8444 metrics port.
-- The three files `client.crt`, `metrics.crt` and `lxd-cluster.crt`. For live testing from this session I also need `client.key` and `metrics.key`. Treat those as passwords: use a throwaway test-cloud pair and revoke it afterwards with `lxc config trust remove <fingerprint>` (or `lxc auth identity delete tls/microcloud-ui`).
-
 ## Revoking
 
 ```bash
@@ -183,3 +188,7 @@ lxc config trust list                       # find fingerprints
 lxc config trust remove <fingerprint>
 lxc auth identity delete tls/microcloud-ui  # if you used option B
 ```
+
+---
+
+Back to [the docs](README.md) · [Glossary](GLOSSARY.md)

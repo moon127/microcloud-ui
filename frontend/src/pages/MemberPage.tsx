@@ -309,7 +309,7 @@ async function memberCpus(names: string[]): Promise<Record<string, string>> {
 
 const names = (xs: { name: string }[]) => xs.map((x) => x.name).join(", ");
 
-/** Why evacuating ``name`` now could hurt (docs/LIVE-TESTS.md C1, C2a). */
+/** Why evacuating ``name`` now could hurt (docs/dev/LIVE-TESTS.md C1, C2a). */
 function EvacuationWarnings({ name, members, instances, cpus, mode }: {
   name: string;
   members: Member[];

@@ -3,14 +3,14 @@
 microcloud-ui checks the cluster every 30 seconds and raises an alert when something
 needs attention: a Ceph OSD nearly full, a storage pool or host disk filling up, a member
 offline, a network running out of addresses. Alerts show on every page and are recorded,
-so you can see what happened while you weren't looking. (Phase 8a, D91.) They can also be
+so you can see what happened while you weren't looking. They can also be
 sent to chat, Telegram, ntfy, email or a webhook ([below](#sending-alerts-out)).
 
 ![The Alerts page, with a critical alert in the banner](screenshots/alerts.png)
 
 ## Seeing them
 
-Alerts are **critical**, **warning** or **info**. Info (D103) is worth knowing with
+Alerts are **critical**, **warning** or **info**. Info is worth knowing with
 nothing wrong, such as a new release to upgrade to: blue, no banner, and sent out only
 to channels that ask for it.
 
@@ -55,10 +55,10 @@ only cluster roles see them afterwards.
 | Network addresses | IPv4 addresses in use in a bridge or OVN network's subnet ≥ 80% (95%): instances' leases and static addresses, and forwards or load balancers that use the subnet | LXD |
 | Certificates | the LXD cluster certificate, the app's client, metrics and HTTPS certificates expire within 30 days (7) | the files |
 | Collection | collecting Ceph, host or LXD metrics keeps failing | the app |
-| The break-glass account | it signed in (critical, for an hour; each sign-in its own alert). Can't be switched off ([`USERS.md`](USERS.md#the-break-glass-account-041-d99)) | the audit log |
+| The break-glass account | it signed in (critical, for an hour; each sign-in its own alert). Can't be switched off ([`USERS.md`](USERS.md#the-break-glass-account)) | the audit log |
 | Wrong two-factor codes | 3 or more wrong codes for an account after its right password, in an hour: someone may know the password | the audit log |
-| Experimental features | whatever a feature switched on reports, such as a newer release of something it runs (info); see each feature's guide ([`EXPERIMENTAL.md`](EXPERIMENTAL.md)) | the feature |
-| Kubernetes | with Kubernetes (beta) switched on: a newer k3s release for a cluster and newer images for its apps (info), an upgrade stopped part-way (warning); see [`KUBERNETES.md`](KUBERNETES.md). Before 0.6.0 these came under Experimental features | the cluster |
+| Experimental features | whatever a feature switched on reports, such as a newer release of something it runs (info); see the feature's guide | the feature |
+| Kubernetes | with Kubernetes (beta) switched on: a newer k3s release for a cluster and newer images for its apps (info), an upgrade stopped part-way (warning); see [`KUBERNETES.md`](KUBERNETES.md) | the cluster |
 
 The Ceph mgr gives only a check's name, not Ceph's detail (`ceph health detail` on a
 member has that). For `MON_DISK_LOW` and `MON_DISK_CRIT` the alert names the monitors
@@ -109,7 +109,7 @@ Every change and every acknowledgement is in the audit log.
 
 Alerts can also go to chat (Slack, Mattermost, Discord, Microsoft Teams), Telegram, a
 phone through ntfy, email (with a password, or OAuth2 for Microsoft 365, Google and
-others), or any URL as JSON (Phase 8b, D94–D96).
+others), or any URL as JSON.
 
 ![Notification channels on Settings](screenshots/notifications.png)
 
@@ -136,7 +136,7 @@ doesn't send ten. Links in messages lead back to the app if `[server] public_url
 ([`CONFIGURATION.md`](CONFIGURATION.md)); without it messages carry no links.
 
 **Which cloud it's about:** every message starts with the name of this copy of the app,
-set on **Settings → General → Name of this instance** (D100): `[London DC] 🔴 CRITICAL: …`
+set on **Settings → General → Name of this instance**: `[London DC] 🔴 CRITICAL: …`
 in chat, Telegram and email subjects (on Telegram's first line, so a phone's preview
 shows it), `[London DC] CRITICAL: …` as the ntfy title, the From name in email, and an `instance` field in webhook JSON. Unnamed, it's
 `[microcloud-ui]`, so messages in a channel shared with other bots still say where they're
@@ -273,7 +273,7 @@ Providers:
 #### Email with OAuth2
 
 Instead of a password, an email channel can sign in with OAuth2 (**Sign-in** in the
-form; D96). The app gets a short-lived access token and gives it to the mail server
+form). The app gets a short-lived access token and gives it to the mail server
 (SASL XOAUTH2); the mailbox is the **Mailbox** field, usually the From address too.
 OAuth2 always needs STARTTLS or TLS. Tokens are kept in memory until shortly before they
 expire; a refused one is fetched again for the next message. A project's channel may use
@@ -367,7 +367,7 @@ one that doesn't is refused rather than sent to without a sign-in.
 ```
 
 `event` is `fired`, `escalated` (a warning turned critical), `resolved` or `reminder`.
-`alert.severity` is `critical`, `warning` or `info` (D103; info only if the channel is
+`alert.severity` is `critical`, `warning` or `info` (info only if the channel is
 set to send it).
 With a **signing secret**, each request carries `X-MCUI-Signature: sha256=<hex>`, the
 HMAC-SHA256 of the request body with the secret. To check it in Python:
@@ -382,3 +382,7 @@ The signature covers the body, `sent_at` included, but there's no separate times
 to refuse a replayed request, also refuse one whose `sent_at` is more than a few minutes
 old. Any 2xx answer counts as delivered; a redirect counts as a failure (it isn't
 followed).
+
+---
+
+Back to [the docs](README.md) · [Glossary](GLOSSARY.md)

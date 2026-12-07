@@ -1,5 +1,5 @@
 // What can go wrong when evacuating or restoring a member, from the test cloud (LXD 6.10,
-// docs/LIVE-TESTS.md C1, C2, C2a): LXD doesn't always refuse a second evacuation, and a
+// docs/dev/LIVE-TESTS.md C1, C2, C2a): LXD doesn't always refuse a second evacuation, and a
 // VM live-migrated to a newer CPU can't live-migrate back.
 import type { EvacuationMode, Instance, Member } from "../api";
 

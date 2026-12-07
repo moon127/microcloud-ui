@@ -5,8 +5,8 @@ covers the day-to-day functionality of the stock LXD/MicroCloud UI **and** adds
 the missing observability: per-instance CPU/memory/disk/network history, Ceph
 and local storage capacity/performance, and OVN network internals.
 
-See `agents.md` for the design-decision log, `docs/REQUIREMENTS.md` for requirement
-IDs/tiers, and `docs/lxd-api-surface.md` for the LXD REST reference.
+See `agents.md` for the design-decision log, `docs/dev/REQUIREMENTS.md` for requirement
+IDs/tiers, and `docs/dev/LXD-API-SURFACE.md` for the LXD REST reference.
 
 ## 1. What the research found
 
@@ -57,7 +57,7 @@ Its only metrics are **live**: it polls `/1.0/metrics` every 15s and keeps
 the last 6 samples (~90s) in browser memory (instance CPU/memory/root FS,
 member CPU/memory). It keeps no history and has no disk-I/O, network,
 storage, Ceph or OVN stats. We will not fork it (GPL-3.0, and we want a
-Python backend); see `docs/REQUIREMENTS.md` §1.
+Python backend); see `docs/dev/REQUIREMENTS.md` §1.
 
 ### MicroCeph
 `ceph mgr module enable prometheus` → metrics on each mgr host `:9283`
@@ -114,7 +114,7 @@ mgr_endpoints = ["http://10.0.0.11:9283", "http://10.0.0.12:9283"]
 
 ## 3. Phased delivery
 
-Requirement IDs refer to `docs/REQUIREMENTS.md`. Every phase ships tests in
+Requirement IDs refer to `docs/dev/REQUIREMENTS.md`. Every phase ships tests in
 the same commit with coverage ≥90% (backend and frontend), and updates
 agents.md with any decision.
 
@@ -136,7 +136,7 @@ store with rollups, query API with rate maths (MO-2). Cluster overview,
 instance and member graphs, top-N (CL-1/2, MO-3/4/5). Storage pool capacity
 history (MO-6), network counters (MO-8).
 
-**Phase 3: Instances, profiles, images, projects. ✅ Built 2026-11-05** (owner live checks: `docs/LIVE-TESTS.md`). IN-1…12 (incl. VGA console IN-9 and file browser IN-11),
+**Phase 3: Instances, profiles, images, projects. ✅ Built 2026-11-05** (owner live checks: `docs/dev/LIVE-TESTS.md`). IN-1…12 (incl. VGA console IN-9 and file browser IN-11),
 PR-1, IM-1/2, PJ-1, operations/warnings/events (CL-7/8), evacuate/restore (CL-3).
 Every mutation: admin role + CSRF, audited with the LXD operation id (AU-3).
 Sub-phases, one commit each (approved 2026-11-05):
@@ -155,7 +155,7 @@ Sub-phases, one commit each (approved 2026-11-05):
 - **3f Profiles (PR-1), images (IM-1/2), projects (PJ-1).**
 Live tests that change things run only inside the `mcui-test` sandbox project (D41).
 
-**Phase 4: Networking & storage management + Ceph/OVN views. ✅ Built 2026-11-11** (owner live checks: `docs/LIVE-TESTS.md`). Includes local pool support verified against recorded zfs/dir/lvm/btrfs fixtures (the test cloud is Ceph-only). NW-1/2/4/5,
+**Phase 4: Networking & storage management + Ceph/OVN views. ✅ Built 2026-11-11** (owner live checks: `docs/dev/LIVE-TESTS.md`). Includes local pool support verified against recorded zfs/dir/lvm/btrfs fixtures (the test cloud is Ceph-only). NW-1/2/4/5,
 ST-1/2/3, Ceph dashboard (MO-7) incl. OSD latency + per-RBD-image I/O built against fixtures (MO-7a), OVN view from LXD API (MO-9).
 Sub-phases, one commit each (approved 2026-11-11):
 - **4a Networks (NW-1/2):** list/detail per member, used-by, leases, allocations; create/edit/delete bridge, OVN, physical, macvlan.
@@ -260,7 +260,7 @@ fixtures, so record a full set **before** the upgrade (5.0).
     - The cause is mixed CPUs. Members 1 and 2 are Xeon D-1518 (Broadwell); member 3 is
       Xeon D-2123IT (Skylake, AVX-512). QEMU logged "Failed to set XSAVE: Invalid
       argument". The workaround is `cluster.evacuate=migrate` on stateful VMs
-      (`docs/LIVE-TESTS.md` C1/C2).
+      (`docs/dev/LIVE-TESTS.md` C1/C2).
     - Possible later feature: warn in the evacuate dialog when stateful VMs would
       live-migrate between members with different CPU models. The members' resources
       already give the models.
@@ -268,7 +268,7 @@ fixtures, so record a full set **before** the upgrade (5.0).
   - **The quorum refusal (C2a):** LXD 6.10 did **not** refuse evacuating a second
     member of three. The first one's demotion left two voters, and LXD counts one of two
     as a majority. All instances ended up on one member, and the restore failed on the
-    CPU difference until the VMs were stopped. Full account: `docs/LIVE-TESTS.md`.
+    CPU difference until the VMs were stopped. Full account: `docs/dev/LIVE-TESTS.md`.
     - ✅ **Follow-up (5c, D75):**
       - The evacuate dialog warns when another member is out, and when VMs would
         live-migrate between different CPUs.
@@ -277,7 +277,7 @@ fixtures, so record a full set **before** the upgrade (5.0).
         go.
       - Fixture-tested; live check C2b. LXD's progress metadata key is assumed to end in
         `progress`, as LXD's other progress keys do; C2b confirms it.
-- **After:** `mcui check`, the integration tests, and `docs/LIVE-TESTS.md`. This is
+- **After:** `mcui check`, the integration tests, and `docs/dev/LIVE-TESTS.md`. This is
   "verify the current code still works"; anything that fails feeds 5a.
 
 **5.1 Seeded from a "MicroCloud 3.4 in a box" VM. ✅ 2026-11-12 (D74).** A throwaway Ubuntu
@@ -400,8 +400,8 @@ status) or leave them to those tools.
 
 *Exit:* every page and action works against the upgraded 3.4 test cloud (`LIVE-TESTS.md`
 updated and run), the recorded-fixture suites pass for both LTS releases, the 5b items
-agreed with the owner are built (✅ 0.1.4), and README, DEPLOY.md and CEPH-METRICS.md say
-which MicroCloud releases are supported (✅ 2026-11-12, DEPLOY.md "Supported releases").
+agreed with the owner are built (✅ 0.1.4), and README, ../DEPLOY.md and ../CEPH-METRICS.md say
+which MicroCloud releases are supported (✅ 2026-11-12, ../DEPLOY.md "Supported releases").
 
 *Decided 2026-11-12:* keep supporting MicroCloud 2.x; the 5b scope above; 5.21 fixtures
 recorded. The owner moves the members to Ubuntu 26.04 (`do-release-upgrade`, one member at a
@@ -585,7 +585,7 @@ each route in the code):
     - The Overview no longer shows them LXD's endpoint.
   - **Cleanup:** the test container deleted and `mcui-test` restored exactly.
 
-  Steps to repeat: `docs/LIVE-TESTS.md` P1–P6.
+  Steps to repeat: `docs/dev/LIVE-TESTS.md` P1–P6.
 - ✅ **6e, docs** (2026-11-13):
   - **`docs/USERS.md`:** roles and project roles, preparing a restricted project (and
     keeping its own storage volumes), what project users see, managing users from the
@@ -613,7 +613,7 @@ turned out to need.
 - **A restricted project refuses snapshots and backups by default.** LXD answered
   "does not allow for snapshot creation" (and "backup creation") until
   `restricted.snapshots=allow` and `restricted.backups=allow` were set. So in a default
-  restricted project, Phase 6's operator snapshot right does nothing; USERS.md didn't say so.
+  restricted project, Phase 6's operator snapshot right does nothing; ../USERS.md didn't say so.
 - A custom volume's backup exports as a tarball and imports as a new volume under another
   name (`X-LXD-name`), snapshots included.
 - An ISO uploads as a custom volume (`X-LXD-type: iso`, `content_type: iso`).
@@ -650,8 +650,8 @@ turned out to need.
   from the create wizard.
 - ✅ 2026-11-13 **7e, restrictions (PJ-2, the part needed now):** the project page edits the
   `restricted.*` keys as a form, snapshots and backups first, so a cluster admin can allow
-  them. USERS.md corrected: operator snapshots and backups need them allowed.
-- ✅ 2026-11-13 **7f:** README, USERS.md, LIVE-TESTS.md, screenshots; then release 0.3.0.
+  them. ../USERS.md corrected: operator snapshots and backups need them allowed.
+- ✅ 2026-11-13 **7f:** README, ../USERS.md, LIVE-TESTS.md, screenshots; then release 0.3.0.
 
 *Found in 7a (live, LXD 6.10.1):* importing a backup into any project with `limits.*` or
 `restricted` is refused: LXD counts the backup's own `volatile.*` keys as low-level options.
@@ -663,7 +663,7 @@ restricted one; a privileged instance is refused on the move.
 *Watch:* backups live on the member that holds the instance, under its
 `storage.backups_volume` (unset on the test cloud, so the member's root disk). Large backups
 and ISOs stream through microcloud-ui without being held in memory, but the export and import
-both need room on that member. DEPLOY.md says so.
+both need room on that member. ../DEPLOY.md says so.
 
 **Phase 8: Metric store evaluation** (was Phase 7, before that 6 and 5; MO-14): benchmark SQLite against
 Prometheus, VictoriaMetrics and others (e.g. TimescaleDB, InfluxDB, ClickHouse)
@@ -897,7 +897,7 @@ Let's Encrypt), StatefulSets and local storage, NAS shares, jobs, image update c
 per-user kubeconfigs, worker nodes and one server to three, node use and room for pods,
 etcd snapshots and restore. Adopted into the app in 0.6.0: an admin switch on Settings
 (off by default), the beta badge, its own alert rule and tables. Guide:
-`docs/KUBERNETES.md`; live checks: `docs/LIVE-TESTS.md` (K0–K33, several waiting on the
+`docs/KUBERNETES.md`; live checks: `docs/dev/LIVE-TESTS.md` (K0–K33, several waiting on the
 test cloud's Ceph headroom). Parked: GPUs (no member has one); dropped: container nodes
 (the owner prefers VM isolation).
 
@@ -916,9 +916,9 @@ on the MicroCloud itself as an LXD instance (NF-6).
   on the test cloud.
 - 8b (was 7b) ✅ 2026-11-12: OCI image (`deploy/container/Containerfile`, `make image`/`image-save`),
   Podman Quadlet (recommended, host network) and Compose (not on members), databases 0600
-  regardless of umask; DEPLOY.md §9 (D64). Verified in an Ubuntu 24.04 VM with Podman 4.9 and
+  regardless of umask; ../DEPLOY.md §9 (D64). Verified in an Ubuntu 24.04 VM with Podman 4.9 and
   Docker 29. Published to ghcr.io (multi-arch) with releases and edge builds (D67, D68).
-- 8c (was 7c) ✅ 2026-11-12: behind a reverse proxy (DEPLOY.md §10: NGINX Proxy Manager, Cosmos,
+- 8c (was 7c) ✅ 2026-11-12: behind a reverse proxy (../DEPLOY.md §10: NGINX Proxy Manager, Cosmos,
   Caddy, nginx); `[server] public_url` and `forwarded_allow_ips` (D65). Tested live in an
   Ubuntu 24.04 VM against NPM 2.17.0, Cosmos and Caddy 2.6.2.
 - 8d ✅ 2026-11-12: Ubuntu 26.04 bundles and image (D72).
@@ -930,7 +930,7 @@ A UI that runs on the cloud it manages can go down with it in a partial outage. 
 placements, both from the same app and backups:
 
 - **Off the cloud** (recommended first): a small separate machine (a NUC, a Pi) with the
-  bundle (DEPLOY.md). It survives cloud trouble as long as that machine does; nothing
+  bundle (../DEPLOY.md). It survives cloud trouble as long as that machine does; nothing
   new to build.
 - **On the cloud's own k3s, HA** (an experimental feature later, in steps):
   1. *One replica, fast failover:* a 1-replica Deployment in a dedicated, cluster-admin-only
@@ -963,6 +963,6 @@ change.
   remaining caveats in agents.md "Known gaps".
 
 ## 5. What I need from you
-See open questions in `docs/REQUIREMENTS.md` §7, then the test-cloud IPs and certs:
+See open questions in `docs/dev/REQUIREMENTS.md` §7, then the test-cloud IPs and certs:
 member IPs/ports, a trusted client cert+key, a `--type=metrics` cert+key, the cluster
 `server.crt`, and Ceph mgr hosts if the prometheus module is enabled.

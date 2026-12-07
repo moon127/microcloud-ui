@@ -244,7 +244,7 @@ describe("member evacuate and restore", () => {
     expect(rs).toHaveBeenCalledWith("m1");
   });
 
-  // the test cloud on 2026-11-13 (docs/LIVE-TESTS.md C2a): mixed CPUs, stateful VMs
+  // the test cloud on 2026-11-13 (docs/dev/LIVE-TESTS.md C2a): mixed CPUs, stateful VMs
   function cluster(m1: string, others: api.Member[], instances: api.Instance[]) {
     vi.spyOn(api, "fetchServer").mockResolvedValue({
       version: "6.10.1", clustered: true, server_name: "m1", auth: "trusted", auth_method: "tls", endpoint: "", features: {},

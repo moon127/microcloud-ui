@@ -1,7 +1,7 @@
 # Users and project access
 
-microcloud-ui has its own users (stored in the config's `data_dir`). Since 0.2.0 a user
-can be limited to some LXD projects, with a role in each (D81, Phase 6). The app still
+microcloud-ui has its own users (stored in the config's `data_dir`). A user can be
+limited to some LXD projects, with a role in each. The app still
 talks to LXD as one admin; it decides what each user may see and do, and LXD's project
 restrictions guard the host.
 
@@ -18,7 +18,7 @@ authorization (identities, groups, OIDC). What follows from that:
 - **The app is the boundary between users.** A project user is kept out of other
   projects by microcloud-ui's checks alone, not by LXD. A bug in those checks could let
   them see or change another project. Every API route declares a policy, and the tests
-  and live checks (`docs/LIVE-TESTS.md` P1–P6) exist because of this.
+  check each one, because of this.
 - **LXD still guards the host, but only in restricted projects.** In a
   `restricted=true` project, LXD refuses privileged instances, host disks and similar
   even from the admin connection. That's why operator and admin grants need one.
@@ -37,7 +37,7 @@ authorization (identities, groups, OIDC). What follows from that:
   here, and the other way round.
 
 Using LXD's own identities, so LXD enforces each user's rights itself (for example
-through OIDC), would remove most of this. It's planned for a later phase (AU-4, AC-2).
+through OIDC), would remove most of this. It may come in a later release.
 Until then, treat microcloud-ui as an admin tool that can safely *delegate* parts of
 LXD to other people, not as a substitute for LXD's own access control.
 
@@ -61,7 +61,7 @@ A project user has a **grant** per project:
 
 Files, consoles and backup downloads need operator because they can expose secrets.
 
-**Instance backups are imported by cluster admins only** (0.3.4). A backup names its own
+**Instance backups are imported by cluster admins only.** A backup names its own
 devices, which the app can't check as the file streams through, so a project admin could
 otherwise bring in host paths or USB devices. LXD 6.10 refuses imports into restricted
 projects anyway; the way round is below (import, then move).
@@ -83,12 +83,12 @@ project's instances ([how](WORKFLOWS.md#attach-host-paths-and-usb-devices)). Wit
 it, the app refuses adding or changing any such device, whether through the **Host
 devices** tab, the YAML editor, the create wizard or a profile. They may still edit an
 instance that keeps the host devices a cluster admin gave it, and may remove them from
-its configuration. The same check covers what arrives from elsewhere (0.3.4): copying an
+its configuration. The same check covers what arrives from elsewhere: copying an
 instance, moving one into another project, and restoring a snapshot that brings back a
 device removed since. "Host devices" means USB, PCI, GPU, unix, InfiniBand and proxy
 devices, NICs on a host interface (not a managed network), and disks that aren't pool
 volumes: host paths and Ceph sources (`ceph:`/`cephfs:`, which could name any RBD image or
-CephFS share in the cluster). Checked live on LXD 6.10.1 on 2026-11-27.
+CephFS share in the cluster). (As of LXD 6.10.)
 
 **LXD still has to allow them in the project.** The right is the app's check; the
 project's restrictions are LXD's, and both apply:
@@ -101,12 +101,12 @@ project's restrictions are LXD's, and both apply:
 
 **Hidden folders (the app's check):** a project admin with the right still can't see or
 attach anything in the folders a cluster admin hides, nor a folder that contains one (`/`,
-`/var`; 0.3.4), under **Settings** (or
+`/var`), under **Settings** (or
 `[host_devices] hidden_paths`). The built-in list covers personal files, host config,
 snap state with LXD's, MicroCeph's and MicroOVN's keys, `/run` with the LXD socket, logs,
 kernel and device folders, programs and libraries, and cron's spool. It covers disks,
 unix devices and a proxy's unix sockets. Project admins can add a `shift`ed path only
-read-only: writable, the container's root would write there as the host's root (0.3.5).
+read-only: writable, the container's root would write there as the host's root.
 Both the app's check and LXD's `restricted.devices.disk.paths` are on the path as typed,
 not following symlinks, so allow folders instances can't write to, or attach read-only.
 
@@ -121,7 +121,7 @@ you trust the project's admins with the hardware.
 refuses them otherwise. A restricted project makes LXD itself refuse privileged
 containers, disks from host paths, `raw.lxc`, nesting, unix devices and similar, even
 from the app's admin connection, when an instance or a profile is created or changed.
-Checked on LXD 6.10 on 2026-11-13. Without it, an operator or admin of the project could
+(As of LXD 6.10.) Without it, an operator or admin of the project could
 reach the host. Viewer grants work on any project.
 
 Create a project for users from **Projects → Create project** with **Restricted**
@@ -133,7 +133,7 @@ lxc project create web -c restricted=true -c features.storage.volumes=true
 
 **Allow snapshots and backups if operators should make them.** A restricted project
 refuses both by default, even from the app, until `restricted.snapshots=allow` and
-`restricted.backups=allow` are set. Checked on LXD 6.10 on 2026-11-13. Set them with
+`restricted.backups=allow` are set. Set them with
 `lxc project set web restricted.snapshots=allow restricted.backups=allow`, or on the
 project's page under **Restrictions**. **Create project** allows both when Restricted is
 ticked, unless you untick it.
@@ -149,8 +149,7 @@ devices, the app additionally limits them to cluster admins and admins with the
 [host-devices right](#the-host-devices-right). Other keys (networks, idmaps) are in the
 YAML editor.
 
-**Importing a backup into a restricted project doesn't work** on LXD 6.10.1 (checked
-2026-11-13). LXD counts the backup's own `volatile.*` keys as low-level options and
+**Importing a backup into a restricted project doesn't work** on LXD 6.10. LXD counts the backup's own `volatile.*` keys as low-level options and
 refuses them in any project with `restricted` or `limits.*` set. Only
 `restricted.containers.lowlevel=allow` lets the import through. Don't set that on a
 restricted project: it also lets the project's users set `raw.lxc` and similar, which
@@ -162,7 +161,6 @@ import dialog warns when a project is affected.
 `limits.*` (one kept for the purpose, for example), then moves the instance into the
 restricted project (**Move** → To project, with it stopped). The move checks the target's
 restrictions without the `volatile.*` keys, and still refuses a privileged instance.
-Checked on LXD 6.10.1 on 2026-11-13.
 
 **Moving between projects:** a project admin can move a stopped instance to another
 project where they're also an admin. Its snapshots go with it only if the target allows
@@ -173,7 +171,7 @@ Keep **own storage volumes** (`features.storage.volumes=true`, LXD's default for
 projects). LXD answers queries on a project without them with `default`'s volumes, so
 project users would see those. A project without its own networks, profiles or images
 shares `default`'s: project users can see them and use them when creating an instance,
-but not change them. The app refuses their writes there (0.3.5): without the feature, LXD
+but not change them. The app refuses their writes there: without the feature, LXD
 would apply a project's profile change to `default`'s profile and check restrictions
 against `default`, which has none. Give projects for users their own profiles, images
 and volumes (`features.profiles`, `features.images`, `features.storage.volumes`, LXD's
@@ -190,21 +188,21 @@ can't, for example, choose which member an instance runs on.
 
 ## Sign-in and sessions
 
-- **Failed sign-ins are throttled** (0.3.5): after 5 failures for a username, or 30 from
+- **Failed sign-ins are throttled:** after 5 failures for a username, or 30 from
   one address, within 5 minutes, sign-in answers "too many failed sign-ins" (HTTP 429)
   until the oldest failure is 5 minutes old. A success clears that username's count. The
   count is in memory, so a restart clears it. Behind a reverse proxy, set
   `forwarded_allow_ips` so the address is the client's, not the proxy's.
 - **Failed sign-ins with an unknown username are audited without it**: people sometimes
   type a password there.
-- **Open connections follow access changes** (0.3.5): a terminal or console re-checks the
+- **Open connections follow access changes:** a terminal or console re-checks the
   operate right when (re)attached and belongs to the login session that started it, so it
   ends with a logout, a removed grant or a deleted user. The live event stream re-reads
   its session every 30 seconds.
 - **Grants go with their project**: renaming a project moves its grants, deleting it
   removes them, so a later project with the old name starts with none.
 
-## Two-factor sign-in (0.5.0, D99)
+## Two-factor sign-in
 
 Local accounts can sign in with a code from an authenticator app as well as their
 password: Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Aegis, or
@@ -241,7 +239,7 @@ is confirmed), **New recovery codes** (the old ones stop working), **Turn two-fa
 one; it signs you out everywhere). **Copy them** needs the page on https (or localhost);
 otherwise write the codes down.
 
-**Security keys and passkeys** (0.5.0): a YubiKey or other FIDO2 key, Windows Hello,
+**Security keys and passkeys:** a YubiKey or other FIDO2 key, Windows Hello,
 Touch ID, or a passkey on your phone, instead of (or as well as) an authenticator app.
 On **Your account → Security keys and passkeys → Add a security key or passkey**, give it
 a name and touch the key (or unlock) when the browser asks. If it's your first second
@@ -278,7 +276,7 @@ it's required). Resetting someone's two-factor or setting their password asks fo
 admin's own password, and code if they have two-factor, first. On the host, `mcui user
 reset-2fa NAME` does the same, for when no admin can sign in.
 
-## Single sign-on with OpenID Connect (0.5.0, D98)
+## Single sign-on with OpenID Connect
 
 People can sign in with their organisation's account instead of a password here: Google
 Workspace, Microsoft Entra ID, or any OpenID Connect provider. This is signing in to the
@@ -341,9 +339,8 @@ break-glass account and the local accounts named there signing in with a passwor
 sign-in is tied to the browser that started it (a link to the provider sent to someone
 else doesn't finish in their browser); the ID token's signature against the provider's
 published keys, its issuer (Entra: your tenant's), audience, expiry and nonce. Tested in
-CI against a real provider (Dex) on every build; Google Workspace, Entra, Keycloak and
-Authelia are on the owner's checklist (LIVE-TESTS O1–O5); the others are standards-based
-and should work.
+CI against a real provider (Dex) on every build; Google Workspace, Entra ID, Keycloak and
+Authelia haven't been tried with it yet, but follow the same standard and should work.
 
 **Changing a provider** (switching it off, editing its rules or issuer) signs its people
 out: they sign in again under the new settings. Pointing it at another issuer doesn't
@@ -361,7 +358,7 @@ lasts `session_hours`). Deleting someone on Users signs them out, but they can s
 again as a new, empty account while the provider lets them: block them at the provider
 (or by the rule here).
 
-## The break-glass account (0.5.0, D99)
+## The break-glass account
 
 The first cluster admin, the one made on the host with `mcui user add NAME --role admin`
 when the app is set up, is the **break-glass account**: the local admin for when other
@@ -382,7 +379,8 @@ There's exactly one.
 - Locked out of it: on the host, `mcui user passwd NAME` and `mcui user reset-2fa NAME`.
   Whoever can run those is root on the machine anyway.
 
-Upgrading from 0.4.0 or earlier, the oldest cluster admin becomes the break-glass account.
+When there's no break-glass account yet (an install from before 0.5.0), the oldest
+cluster admin becomes it.
 
 ## What a project user sees
 
@@ -430,7 +428,7 @@ mcui user revoke pat web
 mcui user list                        # role and grants
 mcui user passwd pat
 mcui user delete pat
-mcui user reset-2fa pat               # two-factor off for pat (they set it up again; D99)
+mcui user reset-2fa pat               # two-factor off for pat (they set it up again)
 mcui user break-glass alice           # alice, a cluster admin, is now the break-glass account
 ```
 
@@ -474,9 +472,9 @@ with `{"ticket", "code"}` signs in.
 - **LXD's `restricted=true` is the second line:** whatever the app sends, LXD keeps
   project users' instances away from the host.
 
-## Upgrading to 0.2.0
+## Upgrading from 0.1.x
 
-The user store is migrated automatically the first time 0.2.0 starts: existing `admin`
+The user store is migrated automatically the first time 0.2.0 or later starts: existing `admin`
 and `viewer` users become cluster admins and cluster viewers, so nothing changes for them.
 Two things do change:
 - **Files and the console log** now need operate, so cluster viewers no longer see an
@@ -484,5 +482,8 @@ Two things do change:
 - **Grants in a backup:** a backup of `data_dir` taken before the upgrade lacks the new
   grants table, which is recreated empty if restored.
 
-Not yet (later phases): OIDC or other sign-in providers, groups, users managed by project
-admins, and per-user LXD identities.
+Not yet: groups, users managed by project admins, and per-user LXD identities.
+
+---
+
+Back to [the docs](README.md) · [Glossary](GLOSSARY.md)

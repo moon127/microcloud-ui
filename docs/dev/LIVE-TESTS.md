@@ -202,7 +202,7 @@ is checked against recorded request formats. These need your accounts:
 | N6 | Break a channel (revoke the Slack webhook) and wait ~35 minutes with an alert firing | Log shows the retries; "Notifications to … are failing" on Alerts; Send test after fixing it clears it |
 | N7 | Email: a channel to your mail server or provider (STARTTLS on 587 with a sign-in; Gmail with an app password if you have one) → Send test | "Sent"; the email arrives with a plain and an HTML part, From "microcloud-ui", links to the app; a wrong password shows the server's "535 …" in the Log |
 | N8 | Email: a cluster channel to a relay on your network with Security None (port 25), if you have one | Sent without a sign-in; a project admin isn't offered None, and needs a username and password |
-| N9 | Email with **Microsoft 365** OAuth2 (an app registration, ALERTS.md steps) → Send test | "Sent"; a wrong secret shows "sign-in: HTTP 401: invalid_client" in the Log |
+| N9 | Email with **Microsoft 365** OAuth2 (an app registration, ../ALERTS.md steps) → Send test | "Sent"; a wrong secret shows "sign-in: HTTP 401: invalid_client" in the Log |
 | N10 | Email with **Google** OAuth2: an OAuth client with the redirect URI the form shows → Save → Sign in → Send test | Google's consent page, back to the channel list without "(not signed in)"; the email arrives; another user can't finish the same sign-in |
 
 **Two-factor sign-in (D99).** Checked with the RFC 6238 test vectors and the app's own
@@ -232,7 +232,7 @@ real providers:
 
 ## Kubernetes (beta, D102, D105)
 
-Switch it on (Settings, as [`KUBERNETES.md`](KUBERNETES.md) says), in an unrestricted project with room for the VMs. The session ran K1's create and delete jobs against `mcui-test` (one node, an API load balancer, the API reached through it); the UI itself is yours to try.
+Switch it on (Settings, as [`../KUBERNETES.md`](../KUBERNETES.md) says), in an unrestricted project with room for the VMs. The session ran K1's create and delete jobs against `mcui-test` (one node, an API load balancer, the API reached through it); the UI itself is yours to try.
 
 | # | Steps | Expect |
 |---|---|---|
@@ -250,7 +250,7 @@ Switch it on (Settings, as [`KUBERNETES.md`](KUBERNETES.md) says), in an unrestr
 | K13 | Switch the web address on with a CA domain; deploy an app with a host name and HTTPS from the cluster's CA, one with plain http, one with a certificate of mine; trust the CA on a laptop | Traefik on an address; each answers by its name (http to https where it's on); the browser trusts the CA's; with the cluster's CA, a name outside its domain is refused |
 | K14 | A routed OVN network with DHCP ranges leaving room: add an API pool and a Services pool inside it; make a cluster on it with the API on the next free address; an app on a MicroCloud address | The API and the app on the network's own addresses, reached from the LAN; a pool overlapping DHCP refused |
 | K15 | Let's Encrypt **staging**, HTTP-01: a public name pointing at your public address, port 80 (and 443) forwarded to the web address; an app with that host name and Let's Encrypt | Its certificate issued (staging: untrusted issuer "(STAGING)"); renewals left to cert-manager |
-| K16 | Let's Encrypt **staging**, DNS-01: the bind9 zone and key as [`KUBERNETES.md`](KUBERNETES.md) shows ("A zone for DNS-01 with bind9"); an app with a name in the zone, LAN-only | The TXT record written and removed by cert-manager; the certificate issued with no port open |
+| K16 | Let's Encrypt **staging**, DNS-01: the bind9 zone and key as [the guide](../kubernetes/networking.md#example-a-zone-for-dns-01-with-bind9) shows; an app with a name in the zone, LAN-only | The TXT record written and removed by cert-manager; the certificate issued with no port open |
 | K17 | Switch to **production** for one name | A trusted certificate |
 | K18 | The MicroCloud's zone for clusters; a cluster on it with a wildcard: its key's lines added to bind9; an app on the cluster's wildcard | `*.<cluster>.<zone>` issued by DNS-01 with the cluster's own key; the app served with it, no certificate of its own |
 | K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |

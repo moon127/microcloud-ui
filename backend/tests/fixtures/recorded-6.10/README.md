@@ -1,7 +1,7 @@
 # LXD 6.10 / MicroCloud 3.4 components (recorded 2026-11-12)
 
 Recorded with `mcui record-fixtures` from a throwaway VM in the `mcui-test` sandbox
-(Phase 5, `docs/PLAN.md`): Ubuntu 26.04.1 with the MicroCloud 3.4 component snaps,
+(Phase 5, `docs/dev/PLAN.md`): Ubuntu 26.04.1 with the MicroCloud 3.4 component snaps,
 **LXD 6.10.1** (`6/stable`) as a one-member cluster, **MicroCeph 20.2.1 Tentacle** with
 three loop-file OSDs, the mgr `prometheus` module and RBD stats, **MicroOVN 26.03**
 (OVN NB 7.18), and node_exporter 1.10.2 from Ubuntu 26.04. Set up by hand as MicroCloud

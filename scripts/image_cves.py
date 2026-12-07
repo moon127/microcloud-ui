@@ -45,7 +45,7 @@ def body(rows: list[dict[str, str]], image: str) -> str:
         (
             f"The weekly scan found {len(rows)} fixable HIGH or CRITICAL vulnerabilities in "
             f"`{image}`. A patch release rebuilds the image and bundles with the fixed "
-            'versions (docs/RELEASING.md, "Security updates").'
+            'versions (docs/dev/RELEASING.md, "Security updates").'
         ),
         "",
         "| Vulnerability | Severity | Package | Installed | Fixed in | Where |",

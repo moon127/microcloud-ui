@@ -1,4 +1,4 @@
-# MicroCeph metrics setup for microcloud-ui
+# Ceph metrics
 
 microcloud-ui shows these on its **Ceph** page (`/ceph`): health, monitors, OSDs, pools,
 latency history and the busiest instance disks/volumes (from the per-RBD-image stats below).
@@ -36,7 +36,7 @@ The mgr doesn't export CRUSH weights, so they aren't shown (`ceph osd df` has th
 microcloud-ui only reads Ceph; it doesn't change weights or balancer settings.
 
 **The balancer.** Ceph's balancer module evens out placement groups between OSDs,
-moving a few at a time. On our MicroCloud test cloud it was on, in `upmap` mode;
+moving a few at a time. On a test MicroCloud it was on, in `upmap` mode;
 check yours:
 
 ```bash
@@ -47,7 +47,7 @@ sudo ceph osd df               # %USE, VAR and PGS per OSD
 It balances placement-group *counts*, not bytes, and is content once every OSD is within
 `upmap_max_deviation` placement groups of its share in each pool (default 5; the page's
 hover counts all pools together). On a small OSD, five
-extra placement groups is a lot: on the test cloud a 112 GiB OSD sharing a host with a
+extra placement groups is a lot: on a test cluster a 112 GiB OSD sharing a host with a
 250 GiB one had 65 placement groups against a share of 60, about 7 GiB more, and sat at
 84% (VAR 1.26) while the balancer reported "no optimization needed". Tightening it lets
 the balancer move those few:
@@ -82,27 +82,12 @@ If it isn't enabled:
 sudo microceph.ceph mgr module enable prometheus
 ```
 
-## 2. Recommended settings (enabled on the test cloud since 2026-11-05)
+## 2. Recommended settings
 
-> **Status (2026-11-05):** both settings are enabled on the test cloud and kept
-> on after the MO-7a checkpoint (D23). The UI views that use them are **not built yet**: they
-> come in Phase 4 and will be built against the fixture recorded below.
-> microcloud-ui must **support but not require** the settings: detect whether
-> `ceph_osd_apply_latency_ms` / `ceph_rbd_*` series exist and show "not enabled,
-> see docs/CEPH-METRICS.md" instead of empty graphs.
->
-> **Observed with both on (Ceph 19.2.3 squid, 3 mgr hosts):** the active mgr
-> (node-1) returns 267 KiB, 2,784 samples in 656 families, in
-> ~35 ms; the standbys return HTTP 200 with an empty body. OSD latency is present
-> (`ceph_osd_apply/commit_latency_ms`, `ceph_osd_op_r/w_latency_sum/count`, 6
-> OSDs) and per-image RBD counters cover 34 images in `lxd_remote` (labels
-> `pool`, `namespace`, `image`). LXD image names map to objects as
-> `container_<name>`, `virtual-machine_<name>`, `image_<fingerprint>…` (cached
-> images) and `lxd_lxd` (LXD's own volume). BlueStore counters are the biggest
-> addition (858 samples). Scrubbed sample:
-> `backend/tests/fixtures/recorded/ceph_mgr_active_perf_rbd_on.txt`.
-> The owner chose to keep them on; §4 shows how to check the mgr cost on other clusters.
-
+microcloud-ui works without these, but with them the Ceph page shows OSD latency and the
+busiest instance disks. The cost is small: on a three-host cluster the active mgr
+answered with about 270 KiB of metrics in 35 ms ([§4](#4-measuring-the-mgr-cost) shows how
+to check yours). The standby mgrs answer with nothing, which is expected.
 
 | Setting | Why |
 |---|---|
@@ -140,8 +125,8 @@ sudo microceph.ceph config dump | grep mgr/prometheus
 
 Ceph Tentacle's mgr leaves the OSD performance counters out by default
 (`exclude_perf_counters` is `true`); upstream now reads them with a separate
-`ceph-exporter` daemon, which **MicroCeph doesn't run** (checked 2026-11-12). Measured on
-MicroCeph Tentacle 20.2.1 in a test VM:
+`ceph-exporter` daemon, which **MicroCeph doesn't run**. Measured on
+MicroCeph Tentacle 20.2.1:
 
 | Series | Tentacle default | `exclude_perf_counters false` + mgr restart |
 |---|---|---|
@@ -151,8 +136,7 @@ MicroCeph Tentacle 20.2.1 in a test VM:
 
 Without them, the Ceph page hides OSD used/size and the per-op latency graphs and shows
 these two commands. The setting is kept in Ceph's configuration database, so a cluster
-that had it on Squid (step 2) keeps it through the upgrade (seen on the test cloud,
-2026-11-13: the series were there with no change); check with
+that had it on Squid (step 2) keeps it through the upgrade (the series were there with no change); check with
 `sudo microceph.ceph config get mgr mgr/prometheus/exclude_perf_counters`. Changing it
 needs the mgr daemon restarted (`sudo snap restart microceph.mgr`): disabling and
 re-enabling the module wasn't enough in the test.
@@ -187,3 +171,7 @@ sudo microceph.ceph config rm mgr mgr/prometheus/exclude_perf_counters
 sudo microceph.ceph config rm mgr mgr/prometheus/rbd_stats_pools
 sudo microceph.ceph mgr module disable prometheus && sudo microceph.ceph mgr module enable prometheus
 ```
+
+---
+
+Back to [the docs](README.md) · [Glossary](GLOSSARY.md)

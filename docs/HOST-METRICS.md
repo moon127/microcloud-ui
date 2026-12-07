@@ -14,7 +14,7 @@ such. Each host is handled on its own, so installing it on some hosts is fine.
 
 mcui reads `https://<member address>:9100/metrics` from each host every 15 s.
 Each member's address comes from its LXD cluster address. History keeps only
-what the graphs use, as listed in decision D58 in `agents.md`.
+what the graphs use.
 
 ## Install (Ubuntu 24.04/26.04)
 
@@ -93,20 +93,26 @@ machine.
 
 ### 3. On the mcui machine
 
-1. Copy `node.crt` to `~/.config/mcui/certs/node-exporter.crt`.
-2. Put the plain password in `~/.config/mcui/node-exporter.pass` and run
-   `chmod 600` on it. mcui refuses a password file other users can read.
-3. Add this to `config.toml`:
+1. Copy `node.crt` to `/etc/mcui/certs/node-exporter.crt`.
+2. Put the plain password in `/etc/mcui/node-exporter.pass`, owned by the `mcui` user (uid
+   8843 with the container) with mode 600: microcloud-ui refuses a password file other
+   users can read.
+   ```bash
+   sudo install -o mcui -g mcui -m 600 /dev/null /etc/mcui/node-exporter.pass
+   sudo nano /etc/mcui/node-exporter.pass          # the password, on one line
+   ```
+3. Add this to `/etc/mcui/config.toml`:
    ```toml
    [node_exporter]
-   ca = "~/.config/mcui/certs/node-exporter.crt"
+   ca = "/etc/mcui/certs/node-exporter.crt"
    username = "mcui"
-   password_file = "~/.config/mcui/node-exporter.pass"
+   password_file = "/etc/mcui/node-exporter.pass"
    ```
-4. Check:
+4. Check, and restart:
    ```bash
-   curl --cacert ~/.config/mcui/certs/node-exporter.crt -u mcui https://192.0.2.11:9100/metrics | head
-   mcui -c ~/.config/mcui/config.toml check     # "Host metrics (node_exporter ...)" section
+   curl --cacert /etc/mcui/certs/node-exporter.crt -u mcui https://192.0.2.11:9100/metrics | head
+   sudo mcui check                                 # the "Host metrics (node_exporter ...)" section
+   sudo systemctl restart mcui
    ```
 
 `mcui check` reports each host as one of:
@@ -126,3 +132,7 @@ bind node_exporter to the management address and keep that network private.
 
 See `docs/CONFIGURATION.md`, section `[node_exporter]`. Set `enabled = false` to
 stop mcui trying port 9100 at all.
+
+---
+
+Back to [the docs](README.md) · [Glossary](GLOSSARY.md)

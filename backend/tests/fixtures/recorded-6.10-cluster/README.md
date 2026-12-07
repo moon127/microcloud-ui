@@ -1,7 +1,7 @@
 # LXD 6.10 on the test cloud (recorded 2026-11-13)
 
 Recorded with `mcui record-fixtures` from the test cloud after its upgrade from
-MicroCloud 2.1 LTS to 3.4 LTS (Phase 5, `docs/PLAN.md`): three members on Ubuntu 26.04
+MicroCloud 2.1 LTS to 3.4 LTS (Phase 5, `docs/dev/PLAN.md`): three members on Ubuntu 26.04
 with **LXD 6.10.1**, **MicroCeph 20.2.1 Tentacle**, **MicroOVN 26.03** and MicroCloud
 3.4.1, node_exporter on every member (D58). The same cluster as `../recorded-5.21`, so
 the two sets compare directly; `../recorded-6.10` is the one-member VM with the new

@@ -8,7 +8,7 @@ const m = (name: string, status: string, roles: string[]): Member => ({
 const vm = (name: string, location: string, over: Partial<Instance> = {}): Instance => ({
   project: "default", name, type: "virtual-machine", status: "Running", location, description: "", nics: {}, stateful: true, ...over,
 });
-// the test cloud on 2026-11-13 (docs/LIVE-TESTS.md C2a): node-1 evacuated and demoted
+// the test cloud on 2026-11-13 (docs/dev/LIVE-TESTS.md C2a): node-1 evacuated and demoted
 const members = [m("node-1", "Evacuated", []), m("node-2", "Online", ["database-voter"]), m("node-3", "Online", ["database-leader"])];
 const cpus = { "node-1": "Xeon D-1518", "node-2": "Xeon D-1518", "node-3": "Xeon D-2123IT" };
 

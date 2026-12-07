@@ -13,13 +13,13 @@ There are two supported ways to run it. Both use the same config file and the sa
 | Tested on | Ubuntu 26.04 and 24.04 VMs | Ubuntu 26.04 VM: Podman 5.7 Quadlet; Ubuntu 24.04 VM: Podman 4.9 Quadlet, Docker 29 Compose |
 
 The bundle installs microcloud-ui as a systemd service on Ubuntu 26.04 or 24.04 (22.04 was
-dropped in 0.1.9; use the container image there). It is an
+isn't supported; use the container image there). It is an
 **offline bundle**: one tarball with the program, the web UI and every Python
 dependency. The target machine needs only `python3`, `python3-venv` and `openssl`
-from Ubuntu, and never contacts PyPI. Design notes: D63 (bundle) and D64 (containers) in
-`agents.md`.
+from Ubuntu, and never contacts PyPI.
 
-For development on a Mac, see the README instead.
+For a development setup, see [DEVELOPMENT.md](dev/DEVELOPMENT.md) instead. New to it?
+[Getting started](GETTING-STARTED.md) is the short version of this guide.
 
 > **Before you deploy:** microcloud-ui uses **one LXD certificate with full cluster admin
 > rights** for every user and enforces its users' rights itself. That makes the machine
@@ -48,7 +48,7 @@ It needs to reach:
 - the Ceph mgr on **9283** and node_exporter on **9100**, if you use them
 
 Browsers reach it on **8843** (HTTPS) by default. The history grows to roughly
-0.5–0.7 GB a year for three members (D36).
+0.5–0.7 GB a year for three members.
 
 ### Supported releases
 
@@ -57,7 +57,8 @@ Browsers reach it on **8843** (HTTPS) by default. The history grows to roughly
 | LXD | 5.21 LTS (supported to June 2029) | 6.10 LTS (supported to June 2031) |
 | Ceph | MicroCeph Squid (19.2) | MicroCeph Tentacle (20.2) |
 | OVN | MicroOVN 24.03 | MicroOVN 26.03 |
-| Tested | live on the test cloud until its upgrade (2026-11-12); since then against its recorded responses (`recorded-5.21`) in every test run | live on the three-member test cloud (2026-11-13) and in a 3.4 VM |
+| Kubernetes (beta) | no (needs LXD 6.6) | yes |
+| Tested | live on a three-member cluster, and against its recorded API answers in every test run | live on a three-member cluster and in a single-machine VM |
 
 Both are fully supported. The app reads each server's API extensions and shows only what
 it supports, so MicroCloud 2.x gets everything except the LXD 6 additions:
@@ -67,44 +68,33 @@ it supports, so MicroCloud 2.x gets everything except the LXD 6 additions:
 - multi-volume snapshots
 - nested child operations
 - a forced evacuation when LXD refuses one for quorum
+- OVN DHCP ranges (6.6)
+- Kubernetes clusters (6.6: the volumes need LXD's guest API for storage)
 
-**Evacuating members, two cautions from the test cloud** (`docs/LIVE-TESTS.md` C1, C2,
-C2a):
+`mcui check` lists anything hidden ("Unavailable") and warns about LXD releases missing the
+October 2026 TLS security fix (update to 5.21.9 or 6.10.1).
+
+**Evacuating members, two cautions** (seen on a three-member cluster):
 - **Never evacuate a second member while one is out.** LXD 6.10 doesn't always refuse:
   on three members it let the second go, and every instance ran on one host.
 - **On members with different CPUs, set `cluster.evacuate=migrate` on stateful VMs**
   (`migration.stateful=true`). A VM live-migrated to a newer CPU can't come back, and the
   restore then fails.
-- OVN DHCP ranges (6.6) `mcui check` lists
-anything hidden ("Unavailable") and warns about LXD releases missing the October 2026
-TLS security fix (update to 5.21.9 or 6.10.1).
 
 On **Ceph Tentacle** the mgr leaves out OSD performance counters by default, so the Ceph
 page hides OSD used/size and per-operation latency until they're turned on
 ([CEPH-METRICS.md](CEPH-METRICS.md#ceph-tentacle-microcloud-34-lts)).
 
-On **MicroOVN 26.03**, a member that reboots (for example during `do-release-upgrade`) can
-come back with OVS stuck in `flow-restore-wait`. ovn-controller is meant to clear it and
-sometimes doesn't. OVS then forwards nothing: instances on OVN networks get no DHCP
-address, can't ping their gateway even with a static IP, and no chassis claims the
-gateway ports. The OVN page shows each network as having "no active gateway chassis"
-(`ovn-sbctl: no row "" in table Chassis`). Check and clear it on each member:
+## 2. Get the bundle
 
-```
-sudo microovn.ovs-vsctl get open . other_config:flow-restore-wait   # "true" = stuck
-sudo snap restart microovn.chassis                                  # try this first
-sudo microovn.ovs-vsctl set open . other_config:flow-restore-wait=false
-```
+Each [release](https://github.com/moon127/microcloud-ui/releases/latest) has four bundles
+attached: Ubuntu 26.04 (`py3.14`) and 24.04 (`py3.12`), each for `x86_64` and `aarch64`
+(check with `uname -m`). Pick the one whose Python matches the server's `python3`, and
+download it on the server ([getting started](GETTING-STARTED.md#the-ubuntu-bundle-a-systemd-service)
+has the command). The pre-release **edge** has the same four, built from the latest
+development version (`X.Y.Z.devN`), for trying what's next.
 
-Seen on the test cloud after its 26.04 upgrade; clearing it on all three members brought
-DHCP, gateways and external traffic back.
-
-## 2. Build the bundle (on your dev machine)
-
-Each GitHub Release has four bundles attached: Ubuntu 26.04 (py3.14) and 24.04 (py3.12),
-each for x86_64 and aarch64 (docs/RELEASING.md). Pick the one whose
-Python matches the server's `python3`. The pre-release **edge** has the same four, built from the
-tip of `main` (version `X.Y.Z.devN`). Download one, or build your own:
+**Or build your own,** from a copy of the repository with Python and Node installed:
 
 ```bash
 make install          # once: venv + npm packages
@@ -121,7 +111,7 @@ This writes `dist/mcui-<version>-py3.12-x86_64.tar.gz`, about 11 MB. It holds:
 
 The bundle fixes the exact dependency versions. Rebuild it to pick up updates.
 
-Copy it to the server:
+Copy a bundle you built to the server:
 ```bash
 scp dist/mcui-*-py3.12-x86_64.tar.gz <user>@<server>:/tmp/
 ```
@@ -211,7 +201,7 @@ sign in.
 ## 6. Who can reach it
 
 Anyone who signs in as an admin can manage the whole cluster. The server holds a
-certificate with full LXD access (D4, D21), so treat the machine like LXD itself:
+certificate with full LXD access, so treat the machine like LXD itself:
 
 - Bind to the management network: set `host` to that address, not `0.0.0.0`, when the
   machine has other networks.
@@ -223,7 +213,7 @@ certificate with full LXD access (D4, D21), so treat the machine like LXD itself
 
 Every response carries a content security policy (own scripts only, no framing,
 websockets only to the same host), `X-Content-Type-Options: nosniff`,
-`X-Frame-Options: DENY` and `Referrer-Policy: same-origin`, and HSTS over HTTPS (0.3.5).
+`X-Frame-Options: DENY` and `Referrer-Policy: same-origin`, and HSTS over HTTPS.
 A reverse proxy needn't add them; if it does, keep its CSP at least as strict. The CSP
 allows websockets to the `Host` the request arrived with; a proxy that rewrites `Host`
 is fine, as `'self'` covers the browser's own origin.
@@ -251,17 +241,17 @@ sudoedit /etc/mcui/config.toml && sudo systemctl restart mcui
 A config error stops the service with exit code 2 and doesn't restart it in a
 loop. The reason is in `journalctl -u mcui`, for example a key readable by others: run `chmod 600`.
 
-**Upgrade:** build a new bundle, copy it over, unpack it and run `sudo ./install.sh`.
-The new version goes into a new directory, and `current` is switched over.
+**Upgrade:** download the new bundle, unpack it and run `sudo ./install.sh`. The new version
+goes into a new directory, and `current` is switched over. Read the release notes, and
+[upgrading from older releases](#upgrading-from-older-releases) if you're skipping some.
 
 **Roll back:** `install.sh` prints the previous directory, and the last three installs are kept:
 ```bash
 ls /opt/mcui
 sudo ln -sfn /opt/mcui/<previous> /opt/mcui/current && sudo systemctl restart mcui
 ```
-A newer version may have changed the databases, so back up before upgrading (below).
-**From 0.6.0** the database can't be opened by 0.5.x or older (Kubernetes' tables moved
-into the app, D105): going back needs the backup taken before the upgrade.
+A newer version may have changed the databases, so back up before upgrading (below): going
+back past such a change needs that backup.
 
 **Upgrading Ubuntu under the bundle** (for example 24.04 → 26.04 with
 `do-release-upgrade`): the bundle is built for one Python, and the release upgrade
@@ -269,8 +259,8 @@ replaces it (3.12 → 3.14). After the reboot the service fails in a loop with
 `ModuleNotFoundError: No module named 'mcui'`. Install the bundle for the new Python,
 the py3.14 one for 26.04, with `sudo ./install.sh`; users, data, config and the
 self-signed certificate are kept. Directories kept for rollback from before the upgrade
-won't run any more, so roll back only to an install made after it. Tested 2026-11-12:
-24.04.5 → 26.04.1 in a VM, 0.1.2 py3.12 → py3.14 (D72).
+won't run any more, so roll back only to an install made after it. (Tested from 24.04.5 to
+26.04.1 in a VM.)
 
 **Backup:** copy `/etc/mcui` (config and keys) and `/var/lib/mcui`.
 
@@ -310,6 +300,45 @@ size and long enough timeouts (§10).
 | "LXD is not configured" | `[lxd]` is still commented out in the config |
 | `mcui check`: certificate not trusted | `client.crt` isn't trusted in LXD yet ([LXD-CREDENTIALS.md](LXD-CREDENTIALS.md) §3) |
 
+### After a reboot, instances on OVN get no network (MicroOVN 26.03)
+
+On MicroOVN 26.03, a member that reboots (for example during `do-release-upgrade`) can
+come back with OVS stuck in `flow-restore-wait`. ovn-controller is meant to clear it and
+sometimes doesn't. OVS then forwards nothing: instances on OVN networks get no DHCP
+address, can't ping their gateway even with a static IP, and no chassis claims the
+gateway ports. The OVN page shows each network as having "no active gateway chassis"
+(`ovn-sbctl: no row "" in table Chassis`). Check and clear it on each member:
+
+```
+sudo microovn.ovs-vsctl get open . other_config:flow-restore-wait   # "true" = stuck
+sudo snap restart microovn.chassis                                  # try this first
+sudo microovn.ovs-vsctl set open . other_config:flow-restore-wait=false
+```
+
+Seen after an upgrade to Ubuntu 26.04; clearing it on all three members brought DHCP,
+gateways and external traffic back.
+
+## Upgrading from older releases
+
+Upgrading from the previous release needs nothing beyond the usual steps. Skipping
+releases, note:
+
+- **To 0.6.0 or later from 0.5.x or older:** the database moves on (Kubernetes' tables
+  join the app's own), and older versions can't open it afterwards. Back up first.
+  Kubernetes, if you used it as an experimental feature (`[experimental] features =
+  ["k3s"]` in the config, or any clusters), is switched on once at the first start; after
+  that the line is ignored and can be removed. Its alerts move from the rule
+  *Experimental features* to *Kubernetes*: a config file that switches off
+  `experimental` under `[alerts] disabled` should name `kubernetes` too (a warning at
+  start says so).
+- **Kubernetes clusters made before 0.5.5:** their workers joined with the cluster's
+  server token, kept on each worker, so root on such a worker could join a server. Newer
+  clusters give workers a token of their own. To change an older cluster, make it again.
+- **To 0.3.3 or later, container installs:** older versions showed `mcui.service` as
+  **failed** after a stop or restart (harmless). Don't add `PodmanArgs=--init`.
+- **To 0.2.0 or later from 0.1.x:** users are migrated to the new roles
+  ([users](USERS.md#upgrading-from-01x)).
+
 ## 9. Containers (Podman Quadlet, Docker, Compose)
 
 The image (`deploy/container/Containerfile`) is built in three stages: the web UI with
@@ -326,7 +355,7 @@ with only `python3`, `openssl` and `ca-certificates` added.
 ### 9.1 Get the image
 
 Releases are published to the GitHub Container Registry for amd64 and arm64
-(docs/RELEASING.md):
+(the same releases as the bundles):
 ```bash
 sudo podman pull ghcr.io/moon127/microcloud-ui:latest     # or :X.Y.Z
 sudo podman tag ghcr.io/moon127/microcloud-ui:latest mcui:latest
@@ -443,7 +472,6 @@ stalls HTTPS to LXD. Set the MTU to 1442, using the commented block at the end o
 | Key refused (`chmod 600`) | Keys must be mode 0600 and owned by 8843. Docker or Kubernetes secrets mounted 0444/0644 won't do: mount the file instead |
 | Builds or LXD connections hang inside an LXD instance | The bridge MTU is larger than the host's (§9.1, §9.3) |
 | Switching between the bundle and the container | Both use uid 8843 and the same `/etc/mcui` and `/var/lib/mcui`, and both are `mcui.service`: the bundle's unit in `/etc/systemd/system` hides the Quadlet's. To the container: `sudo ./install.sh --uninstall` (keeps config and data), install the Quadlet, `daemon-reload`, start. Back: remove `/etc/containers/systemd/mcui.container`, `daemon-reload`, run `install.sh`. `install.sh` resets the config's group and the owner of `certs/` on every run |
-| Up to 0.3.2: after `systemctl stop` or `restart`, `mcui.service` shows **failed** (exit 1) with a `PermissionError` traceback after "Application shutdown complete" | The server runs as PID 1 and couldn't re-send itself the stop signal. Harmless: it had already shut down cleanly. Fixed in 0.3.3, which exits 0. Don't add `PodmanArgs=--init`: under Podman's init the server didn't get SIGTERM and was killed after 10 s |
 | `podman run` shows no health status | The image was built in OCI format. `make image` uses `--format docker` with Podman |
 
 ## 10. Behind a reverse proxy (NGINX Proxy Manager, Cosmos, Caddy, nginx)
@@ -563,8 +591,8 @@ volumes. It refuses to start if `/etc/letsencrypt` isn't mounted.
 - **Spoof hostname:** leave it **off**. With it on, Cosmos sends mcui's own address as
   `Host` and consoles are refused, unless you set `public_url` (tested both ways).
 - **Authentication required:** Cosmos's own login in front of mcui works, but you then sign
-  in twice. mcui doesn't yet accept the proxy's login as its own; that's for the login
-  options work in Phase 7 (AU-4).
+  in twice. mcui doesn't yet accept the proxy's login as its own; that may come in a
+  later release.
 
 Cosmos adds HSTS and `frame-ancestors 'self'` headers; mcui is fine with both. Set
 `forwarded_allow_ips` to Cosmos's address. With Cosmos on the host network, that's its
@@ -601,6 +629,9 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         client_max_body_size 0;                    # large uploads
+        proxy_request_buffering off;               # stream uploads (backups, ISOs)
+        proxy_buffering off;                       # and downloads, without temp files
+        proxy_read_timeout 3600s;                  # slow answers, e.g. big backup imports
     }
 }
 ```
@@ -617,3 +648,7 @@ server {
 | Sign-in does nothing | The browser reaches the proxy over plain HTTP. Use HTTPS. Keep `secure_cookies = true` |
 | Every log line shows the proxy's IP | Set `forwarded_allow_ips` to the proxy's address |
 | 502 or connection refused from the proxy | mcui listens on `127.0.0.1` but the proxy is elsewhere or in a container. Set `host` to an address the proxy can reach |
+
+---
+
+Back to [the docs](README.md) · [Glossary](GLOSSARY.md)

@@ -185,8 +185,8 @@ next time. Settings lists each helper with the build it was made from and its ag
 **Rebuild helpers** deletes them all and their image now, so each is made from the image
 server's newest build on its next use (which needs the server to be reachable); one in use
 at that moment is made again once it stops. A weekly check in the project's CI scans
-that build for known vulnerabilities and watches Alpine's releases
-([`RELEASING.md`](RELEASING.md#security-updates)). The same settings are in the config file
+that build for known vulnerabilities and watches Alpine's releases, so a new release of
+microcloud-ui moves the default on when needed. The same settings are in the config file
 ([`CONFIGURATION.md`](CONFIGURATION.md)); a value saved in the app wins.
 
 ![Settings: hidden folders and the folder browser](screenshots/settings.png)
@@ -248,3 +248,7 @@ each choice means and a warning on those that reach the host. See
 - **ACL logs:** LXD reads them from MicroOVN's chassis journal, which has no ACL entries
   on MicroCloud, so there's no log viewer.
 - **SR-IOV networks:** not built yet (no hardware to test on).
+
+---
+
+Back to [the docs](README.md) · [Glossary](GLOSSARY.md)

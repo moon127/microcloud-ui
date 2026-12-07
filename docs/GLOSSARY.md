@@ -1,0 +1,80 @@
+# Glossary
+
+The words these docs use, in one or two lines each. Back to [the docs](README.md).
+
+## MicroCloud and LXD
+
+| Term | Meaning |
+|---|---|
+| **MicroCloud** | Canonical's small private cloud: three or more Ubuntu machines clustered together, running LXD, MicroCeph and MicroOVN. [Its documentation](https://documentation.ubuntu.com/microcloud/) |
+| **Member** | One of the machines in the MicroCloud (LXD calls it a cluster member). Sometimes called a host |
+| **LXD** | The part of MicroCloud that runs virtual machines and containers. You talk to it with the `lxc` command on a member, or through microcloud-ui |
+| **Instance** | One virtual machine (VM) or system container in LXD. A **VM** has its own kernel; a **container** shares the member's kernel and is lighter |
+| **Project** | A group of instances, volumes, networks and images in LXD, kept apart from other projects, with its own limits (CPU, memory, disk) |
+| **Restricted project** | A project LXD stops from doing anything that could reach the member itself (privileged containers, host folders, low-level VM options). Users of microcloud-ui who manage instances need one. Kubernetes clusters need an **unrestricted** project of their own |
+| **Evacuate** | Move every instance off a member (for maintenance), then **restore** them when it's back |
+| **Profile** | A named set of settings and devices applied to instances |
+| **Image** | The starting point an instance is made from, such as Ubuntu 24.04 |
+
+## Storage
+
+| Term | Meaning |
+|---|---|
+| **Ceph, MicroCeph** | Storage spread over the members' disks, kept in three copies, so a disk or member can fail without losing data. MicroCeph is Canonical's packaging of Ceph |
+| **OSD** | One disk in Ceph |
+| **Storage pool** | Where LXD keeps instances' disks: on Ceph (shared by all members) or on one member's local disks (ZFS, LVM, btrfs or a folder) |
+| **Volume** | A disk in a storage pool. A **custom volume** is one you make yourself and attach to instances |
+| **Snapshot** | A copy of an instance or volume as it was at a moment, to go back to |
+
+## Networking
+
+| Term | Meaning |
+|---|---|
+| **OVN, MicroOVN** | Software networking across the members: instances on an OVN network can talk to each other whichever member they're on. MicroOVN is Canonical's packaging of OVN |
+| **Uplink** | The network an OVN network uses to reach the outside world: usually your LAN. MicroCloud calls it `UPLINK` |
+| **`ipv4.routes`** (on the uplink) | The address ranges on your LAN that LXD may hand out for load balancers and forwards. Empty by default |
+| **NAT** | An OVN network with NAT (`ipv4.nat=true`, MicroCloud's default) hides its instances behind one address on the uplink. Without NAT (a *routed* network) your router must know how to reach it |
+| **BGP** | A way for LXD to tell your router about addresses it uses, so they can be outside your LAN's own range. Most home labs don't need it |
+| **Load balancer** | An address on your LAN that forwards ports to one or more instances: think of a port-forward from your LAN into the cluster |
+| **ACL, forward, peer** | Firewall rules for OVN networks; single addresses forwarded to an instance; two OVN networks joined directly |
+
+## microcloud-ui
+
+| Term | Meaning |
+|---|---|
+| **Cluster admin, cluster viewer** | microcloud-ui roles for the whole MicroCloud: change anything, or see everything. Not the same as Kubernetes' `cluster-admin` |
+| **Project user** | Someone limited to some projects, as a viewer, operator or admin of each ([users](USERS.md#roles)) |
+| **The name of this installation** | Set on Settings, it heads alerts and the browser tab, so you can tell two microcloud-ui installations apart |
+| **Edge** | Builds of the latest development version, for trying what's next; releases are the stable ones |
+
+## Kubernetes
+
+| Term | Meaning |
+|---|---|
+| **Kubernetes** | Software that runs apps as containers across several machines, restarts them if they fail, and gives them storage and addresses |
+| **k3s** | A small, complete Kubernetes, which microcloud-ui installs in LXD VMs |
+| **Kubernetes cluster** | One Kubernetes installation: a few VMs (its **nodes**) working together. Not the MicroCloud cluster it runs on |
+| **Server, worker** | Nodes that run Kubernetes itself (its API and database) as well as apps, and nodes that only run apps |
+| **Pod** | One running copy of an app (one or more containers together) |
+| **Stack** | A group of apps that belong together, like a Docker Compose project. Kubernetes calls it a namespace |
+| **Claim** | An app's request for disk space, which becomes a volume |
+| **CSI driver** | The plug-in that gives Kubernetes its volumes: here, from LXD |
+| **etcd** | The database where Kubernetes keeps everything it knows |
+| **kubectl, kubeconfig** | Kubernetes' command-line tool, and the file that tells it where a cluster is and who you are |
+| **Helm, chart** | A package manager for Kubernetes apps, and one of its packages |
+| **Traefik** | The web server k3s includes, which sends each host name to the right app |
+| **cert-manager** | The add-on that gets and renews HTTPS certificates in the cluster |
+
+## Certificates and DNS
+
+| Term | Meaning |
+|---|---|
+| **TLS certificate** | What proves a website (or LXD) is who it says it is, and makes the connection encrypted: the padlock in the browser |
+| **CA** (certificate authority) | Something that signs certificates. Browsers trust public CAs such as Let's Encrypt; a private CA, like a cluster's own, must be trusted on each device once |
+| **Let's Encrypt** | A free public CA. It checks you control a name before signing, by HTTP (**HTTP-01**) or by a DNS record (**DNS-01**) |
+| **DNS zone** | The names one DNS server is in charge of, such as everything under `home.example.com` |
+| **TSIG key, RFC 2136** | A shared secret that lets a program change records in a DNS zone (bind9 and similar servers), and the standard for doing so |
+
+---
+
+Back to [the docs](README.md)

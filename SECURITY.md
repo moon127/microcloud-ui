@@ -16,4 +16,4 @@ hours.
 ## Supported versions
 
 Only the latest release gets fixes. Fixes ship as a new patch release, built with current
-dependencies (docs/RELEASING.md, "Security updates").
+dependencies (docs/dev/RELEASING.md, "Security updates").

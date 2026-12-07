@@ -6,7 +6,7 @@
 #   dry-run  run by hand (Actions > Release > Run workflow): CI and every build, nothing
 #            pushed or released
 # Images build natively for linux/amd64 and linux/arm64, each pushed by digest; the
-# merge job tags both as one. Steps: docs/RELEASING.md.
+# merge job tags both as one. Steps: docs/dev/RELEASING.md.
 name: Release
 on:
   push:

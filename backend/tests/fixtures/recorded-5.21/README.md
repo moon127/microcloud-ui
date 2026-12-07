@@ -1,7 +1,7 @@
 # LXD 5.21 baseline (recorded 2026-11-12)
 
 Recorded with `mcui record-fixtures` from the test cloud just before its upgrade from
-MicroCloud 2.1 LTS to 3.4 LTS (Phase 5.0, `docs/PLAN.md`): three members on LXD 5.21
+MicroCloud 2.1 LTS to 3.4 LTS (Phase 5.0, `docs/dev/PLAN.md`): three members on LXD 5.21
 (5.21.8 on member 1, 5.21.9 on members 2 and 3), MicroCeph Squid with the mgr
 `prometheus` module, perf counters and RBD stats on (D23), MicroOVN 24.03, node_exporter
 on every member (D58).

@@ -1,44 +1,51 @@
 # microcloud-ui configuration
 
-Implemented in Phase 1 (`backend/mcui/config.py`). Keep this file in sync with
-the code (agents.md rule).
+Everything microcloud-ui reads from its config file, and the settings kept on the
+**Settings** page instead.
 
-Config is TOML (`config.toml`). `mcui` reads `--config <file>`, else `MCUI_CONFIG`, else
-`~/.config/mcui/config.toml` if it exists (for development), else nothing: built-in
-defaults, no cluster, data in `./data` (D71). `mcui serve` logs which on start. Any key
+Config is TOML. An installed microcloud-ui (the bundle or the container) reads
+`/etc/mcui/config.toml`, and `sudo mcui …` commands use the same file. (In general `mcui`
+reads `--config <file>`, else `MCUI_CONFIG`, else `~/.config/mcui/config.toml` for
+development, else nothing: built-in defaults, no cluster, data in `./data`.) `mcui serve` logs which on start. Any key
 can be overridden with an env var `MCUI_<SECTION>__<KEY>`, e.g.
 `MCUI_METRICS__PORT=8444`. Env vars win over the file. Unknown keys are errors.
 `~` is expanded in paths.
 
-## Example (matches the test cloud)
+## Example
+
+Every section, with the values an installed microcloud-ui uses (keys left out take their
+defaults).
 
 ```toml
 [server]
-data_dir = "~/.local/share/mcui"   # SQLite DB (users, project grants, sessions, audit); default ./data
-secure_cookies = true              # session cookie only over HTTPS; set false for http://localhost dev
+data_dir = "/var/lib/mcui"         # users, grants, sessions, audit (mcui.db) and history (metrics.db)
+secure_cookies = true              # session cookie only over HTTPS
 session_hours = 12
-host = "127.0.0.1"                 # where `mcui serve` listens (--host/--port override)
-port = 8000                        # production: 8843, see docs/DEPLOY.md
-# tls_cert = "/etc/mcui/certs/ui.crt"   # serve HTTPS directly; set both or neither
-# tls_key  = "/etc/mcui/certs/ui.key"   # key: chmod 600
+host = "0.0.0.0"                   # where it listens; 127.0.0.1 behind a proxy on the same machine
+port = 8843
+tls_cert = "/var/lib/mcui/tls/ui.crt"   # serve HTTPS directly; set both or neither
+tls_key  = "/var/lib/mcui/tls/ui.key"   # key: chmod 600
+# max_upload_bytes = 68719476736   # largest upload (images, ISOs, backups, instance files);
+#                                  # 0: no limit
 # public_url = "https://mcui.example.org"   # behind a proxy that rewrites Host or drops its port:
 #                                          # also accepted as the websocket Origin (DEPLOY.md §10),
 #                                          # the links in notifications (ALERTS.md), the
 #                                          # name security keys are tied to (USERS.md), and
-#                                          # the Google sign-in redirect (ALERTS.md)
+#                                          # the redirect for single sign-on (USERS.md) and
+#                                          # for sending email through Google (ALERTS.md)
 # forwarded_allow_ips = "192.0.2.20"        # proxies trusted for X-Forwarded-For (IPs/CIDRs, "*")
 
 [lxd]
 endpoints   = ["https://<member1-ip>:8443", "https://<member2-ip>:8443"]  # any members; used for failover
-server_cert = "~/.config/mcui/certs/lxd-cluster.crt"   # pinned shared cluster cert
-server_name = "node-1"                    # SAN name; we connect by IP
-client_cert = "~/.config/mcui/certs/client.crt"
-client_key  = "~/.config/mcui/certs/client.key"
+server_cert = "/etc/mcui/certs/lxd-cluster.crt"   # pinned shared cluster cert
+server_name = "member-1"                    # SAN name; we connect by IP
+client_cert = "/etc/mcui/certs/client.crt"
+client_key  = "/etc/mcui/certs/client.key"
 timeout_seconds = 10
 
 [metrics]
-cert = "~/.config/mcui/certs/metrics.crt"   # --type=metrics cert; defaults to client cert if omitted
-key  = "~/.config/mcui/certs/metrics.key"
+cert = "/etc/mcui/certs/metrics.crt"   # --type=metrics cert; defaults to client cert if omitted
+key  = "/etc/mcui/certs/metrics.key"
 port = 8443                                 # see "Metrics port" below
 interval_seconds = 15                       # min 10 (LXD caches metrics ~8s)
 store = "sqlite"
@@ -58,15 +65,12 @@ timeout_seconds = 10
 enabled = true                              # false: never try port 9100
 scheme = "https"                            # "http" only on a private lab network
 port = 9100
-ca = "~/.config/mcui/certs/node-exporter.crt"   # empty: system trust store
+ca = "/etc/mcui/certs/node-exporter.crt"   # empty: system trust store
 # server_name = "node-exporter"             # name to check in the cert instead of the IP
 username = "mcui"                           # basic auth; set both or neither
-password_file = "~/.config/mcui/node-exporter.pass"   # chmod 600
+password_file = "/etc/mcui/node-exporter.pass"   # chmod 600
 member_overrides = {}                       # e.g. { "gw-1" = "https://10.0.0.1:9100" }
 timeout_seconds = 5
-
-# [server] max_upload_bytes = 68719476736   # largest upload (images, ISOs, backups,
-#                                           # instance files); 0: no limit (D90)
 
 [alerts]                                    # see below and docs/ALERTS.md
 enabled = true
@@ -95,12 +99,11 @@ critical]` in percent: `ceph_raw` (75, 85), `ceph_pool` (80, 90), `local_pool` (
 `host_fs`, `host_memory`, `host_clock`, `member_status`, `lxd_security`, `instance_oom`,
 `instance_rootfs`, `project_limits`, `ovn_uplink`, `network_addresses`, `cert_expiry`,
 `collection`, `notify_failing`, `wrong_codes`, `experimental`, `kubernetes` (`break_glass`
-can't be switched off). Kubernetes' alerts had the rule `experimental` before 0.6.0: a
-file that switches that off should name `kubernetes` too (a warning at start says so).
+can't be switched off).
 A cluster admin can change both on **Settings → Alerts**; values saved there
 win.
 
-### `[experimental]`: features still being tried (D101)
+### `[experimental]`: features still being tried
 
 ```toml
 [experimental]
@@ -109,26 +112,24 @@ features = []   # names of experimental features to switch on; none by default
 
 An experimental feature may change or be removed, its data with it. Switched off (the
 default), its pages and API don't exist. Unknown names stop the app at start; a feature
-since removed is skipped with a warning. Kubernetes (`k3s`) is part of the app from 0.6.0
-(beta), switched on or off on the **Settings** page: an install that had
-`features = ["k3s"]` (or clusters) has it switched on once, at its first start with 0.6.0;
-after that the line is ignored and can go (a warning says so). What there
-is, and how features are added, adopted or removed: [`EXPERIMENTAL.md`](EXPERIMENTAL.md).
+since removed is skipped with a warning. There are none at the moment. Kubernetes, once
+experimental, is now switched on or off on the **Settings** page
+([upgrading](DEPLOY.md#upgrading-from-older-releases)).
 
-### Set only on Settings: the instance's name (D100)
+### Set only on Settings: this installation's name
 
-**Settings → General → Name of this instance** (cluster admins): one line, up to 60
+**Settings → General → Name of this instance** (the name of this microcloud-ui installation, not an LXD instance) (cluster admins): one line, up to 60
 characters, e.g. `London DC`. It starts every alert sent out, and shows in the header,
 on the sign-in page (so anyone who can reach the sign-in page sees it), in the browser
 tab and in new authenticator-app entries. Empty goes back to `microcloud-ui`. It's kept in
 the app's database, not the config file; see [`ALERTS.md`](ALERTS.md).
 
-### `[host_devices]`: what project admins can find and attach (D87)
+### `[host_devices]`: what project admins can find and attach
 
 A cluster admin can set both of these in the app too, on **Settings**. A value saved there
 wins over the file, and **Use the config file** goes back to it, so either way works.
 
-- **`hidden_paths`**: folders that project admins with the host-devices right (D86) can't
+- **`hidden_paths`**: folders that project admins with the host-devices right can't
   see in the folder browser or the mounted-filesystem list, and can't attach a path inside.
   Cluster admins aren't limited. Unset, the built-in list hides `/home`, `/root`, `/etc`,
   `/snap`, `/var/snap` (LXD, MicroCeph and MicroOVN keys), `/run` and `/var/run` (the LXD
@@ -150,7 +151,7 @@ wins over the file, and **Use the config file** goes back to it, so either way w
   here (at the next start), deletes the helpers, their image and the project. The app
   never touches a project of that name without its marker. See
   [`WORKFLOWS.md`](WORKFLOWS.md#find-a-path-on-the-member).
-- **`browse_image`** and **`browse_refresh_days`** (D97): helpers have no network and
+- **`browse_image`** and **`browse_refresh_days`**: helpers have no network and
   aren't updated in place. A stopped helper made more than `browse_refresh_days` ago (7),
   or from another image than `browse_image`, is made again when next used, and images no
   helper uses are deleted. LXD makes it from its copy of the image, which it refreshes
@@ -162,8 +163,8 @@ wins over the file, and **Use the config file** goes back to it, so either way w
   default only.
 
 History lives in `<data_dir>/metrics.db`. Expect roughly 0.5–0.7 GB a year
-for a three-member cluster with ~10 instances and Ceph at the defaults; see
-D36 in agents.md. `GET /api/metrics/status` shows each collection job's last
+for a three-member cluster with ~10 instances and Ceph at the defaults.
+`GET /api/metrics/status` shows each collection job's last
 run, error and sample count, and the store size.
 
 ## Validation (CF-1)
@@ -199,7 +200,7 @@ metrics URL is built from that member's address plus the metrics port:
 
 | Setting | Meaning |
 |---|---|
-| `port = 8443` (default) | Scrape `/1.0/metrics` on the normal API port. Works with no LXD changes. **Current test cloud setting.** |
+| `port = 8443` (default) | Scrape `/1.0/metrics` on the normal API port. Works with no LXD changes. |
 | `port = 8444` | Scrape the dedicated listener created with `core.metrics_address` (see `docs/LXD-CREDENTIALS.md` §5). Must be enabled on **every** member. |
 | `[metrics.member_overrides]` | Optional per-member URL, for members that differ, e.g. `node-2 = "https://10.0.0.12:9444"` |
 | `fallback_to_api_port = true` | If the metrics port refuses connections, retry on 8443 and raise a UI warning (default `false`) |
@@ -210,6 +211,10 @@ certificate matched, and whether the metrics cert was accepted.
 
 ### Switching from 8443 to 8444
 1. Enable `core.metrics_address` on every member (LXD-CREDENTIALS §5).
-2. Run `curl … --resolve "node-1:8444:<ip>" https://node-1:8444/1.0/metrics` for each member.
+2. Run `curl … --resolve "member-1:8444:<ip>" https://member-1:8444/1.0/metrics` for each member.
 3. Set `port = 8444` (or `MCUI_METRICS__PORT=8444`) and restart microcloud-ui.
 4. Run `mcui check`; all members should show `metrics: ok (8444)`.
+
+---
+
+Back to [the docs](README.md) · [Glossary](GLOSSARY.md)
