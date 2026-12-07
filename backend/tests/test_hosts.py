@@ -106,8 +106,10 @@ async def test_hosts(services):
         side_effect=[httpx.Response(200, text=text), httpx.Response(200, text=later(text))]
     )
     respx.get("https://192.0.2.2:9100/metrics").mock(side_effect=httpx.ConnectError("refused"))
+    # one clock read: two could straddle a second, 31 s apart instead of 30 (a CI flake)
+    now = int(time.time())
     await services.metrics.write(
-        int(time.time()) - 60,
+        now - 60,
         [
             Sample(
                 "mcui_host_network_receive_bytes_total",
@@ -118,7 +120,7 @@ async def test_hosts(services):
         ],
     )
     await services.metrics.write(
-        int(time.time()) - 30,
+        now - 30,
         [
             Sample(
                 "mcui_host_network_receive_bytes_total",
