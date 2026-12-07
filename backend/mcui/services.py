@@ -58,6 +58,8 @@ class Services:
     )
     # experimental features' own state, by feature name (D101)
     experimental: dict[str, Any] = field(default_factory=dict)
+    # Kubernetes clusters (D102, D105): its service when it's on, else None
+    kubernetes: Any = None
     _housekeeping: asyncio.Task[None] | None = None
     _alerting: asyncio.Task[None] | None = None
 

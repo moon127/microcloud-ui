@@ -80,7 +80,8 @@ def routes(tmp_path):
     # every experimental feature on: their routes need a policy like the rest (D101 review)
     settings = Settings(
         server={"data_dir": str(tmp_path), "secure_cookies": False},
-        experimental={"features": list(experimental.FEATURES)},
+        # Kubernetes too (D105), until it has its own switch
+        experimental={"features": [*experimental.FEATURES, "k3s"]},
     )
     app = create_app(
         services=build_services(settings, store=fast_store(), clients=lxd_pair()), static_dir=None

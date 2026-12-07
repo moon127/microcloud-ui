@@ -106,7 +106,9 @@ features = []   # names of experimental features to switch on; none by default
 
 An experimental feature may change or be removed, its data with it. Switched off (the
 default), its pages and API don't exist. Unknown names stop the app at start; a feature
-since removed or made part of the app is skipped with a warning. What there
+since removed is skipped with a warning. Kubernetes (`k3s`) is part of the app from 0.6.0
+(beta); until its Settings switch arrives (0.6.0.dev2), `features = ["k3s"]` still
+switches it on. What there
 is, and how features are added, adopted or removed: [`EXPERIMENTAL.md`](EXPERIMENTAL.md).
 
 ### Set only on Settings: the instance's name (D100)

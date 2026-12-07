@@ -126,8 +126,11 @@ def test_a_retired_feature_in_the_config_still_starts(monkeypatch, caplog):
     monkeypatch.setattr(experimental, "WITHDRAWN", ["oldone"])
     monkeypatch.setattr(experimental, "ADOPTED", ["grownup"])
     s = Settings(experimental={"features": ["oldone", "grownup"]})
-    assert s.experimental.features == []
-    assert "oldone, grownup no longer experimental" in caplog.text
+    # an adopted one's name kept, for the app to carry its switch over once (D105)
+    assert s.experimental.features == ["grownup"]
+    assert experimental.enabled(s.experimental.features) == []  # never mounted as one
+    assert "oldone no longer experimental" in caplog.text
+    assert "grownup" not in caplog.text  # still its switch until it has its own (review)
     with pytest.raises(ValueError, match="unknown experimental features: neverwas"):
         Settings(experimental={"features": ["oldone", "neverwas"]})
 
@@ -209,6 +212,13 @@ def test_remove_takes_it_out_whole(tmp_path):
     assert (root / "docs/CONFIGURATION.md").read_text() == "a\nc\n"
     assert script.features(root) == ["zzfixturex"]
     script.remove("zzfixture", root)  # again: nothing left, named once
+    # one adopted into the app is never withdrawn (its tables would be dropped: review)
+    registry = root / "backend/mcui/experimental/__init__.py"
+    registry.write_text(registry.read_text() + 'ADOPTED: list[str] = ["zzkept"]  # x\n')
+    assert script.adopted(root) == ["zzkept"]
+    with pytest.raises(ValueError, match="part of the app"):
+        script.remove("zzkept", root)
+    assert script.adopted() == ["k3s"]
     assert (root / "backend/mcui/experimental/__init__.py").read_text().count('"zzfixture",') == 1
     with pytest.raises(ValueError):
         script.remove("../x", root)

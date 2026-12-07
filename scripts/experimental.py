@@ -69,10 +69,18 @@ def _files(root: Path) -> list[Path]:
     return out
 
 
+def adopted(root: Path = ROOT) -> list[str]:
+    """The features now part of the app (the registry's ``ADOPTED`` list)."""
+    m = re.search(r"^ADOPTED\b[^=]*=\s*\[([^\]]*)\]", (root / REGISTRY).read_text(), re.MULTILINE)
+    return re.findall(r'"([a-z0-9]+)"', m.group(1)) if m else []
+
+
 def remove(name: str, root: Path = ROOT) -> list[str]:
     """Take ``name`` out; returns what changed (paths relative to ``root``)."""
     if not NAME.fullmatch(name):
         raise ValueError(f"not a feature name: {name}")
+    if name in adopted(root):  # part of the app: withdrawing it would drop its tables
+        raise ValueError(f"{name} is part of the app now (ADOPTED), not an experiment")
     changed = []
     for folder in (
         f"backend/mcui/experimental/{name}",

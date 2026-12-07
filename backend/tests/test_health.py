@@ -29,6 +29,7 @@ async def test_health_ok(services):
         "lxd_configured": False,
         "name": "microcloud-ui",
         "experimental": [],
+        "kubernetes": False,
     }
 
 

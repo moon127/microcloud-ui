@@ -1,14 +1,15 @@
-# Kubernetes clusters with k3s (experimental)
+# Kubernetes clusters with k3s (beta)
 
-*Agreed with the owner (D102, 2026-11-28). K1 (clusters), K2 (upgrades) and K3 (apps, stacks, editing, Compose files) are built; K4 (exposing apps) next. Experimental feature `k3s` (D101): switched off unless the
-config's `[experimental]` table has `features = ["k3s"]`.*
+*Agreed with the owner (D102, 2026-11-28). K1 (clusters), K2 (upgrades) and K3 (apps, stacks, editing, Compose files) are built; K4 (exposing apps) next. Part of the app from 0.6.0, as a beta (D105; experimental
+feature `k3s` before, D101): switched off unless the config's `[experimental]` table has
+`features = ["k3s"]`, until its Settings switch arrives (0.6.0.dev2).*
 
 ## Using it (K1)
 
 ![A k3s cluster's page](../screenshots/k3s-cluster.png)
 
 **Switch it on:** add this to the config file (two lines; TOML wants the table header on
-its own line), then restart. A **Kubernetes** link (badged experimental) appears in the menu.
+its own line), then restart. A **Kubernetes** link (badged beta) appears in the menu.
 
 ```toml
 [experimental]
@@ -537,7 +538,7 @@ real NAS's SMB share as a cluster share (the owner, 2026-12-06): it works.
 ![Deploying a template](../screenshots/k3s-template.png)
 
 **Writing a template:** a template is a YAML file in
-`backend/mcui/experimental/k3s/templates/`, named after its `id`; the module
+`backend/mcui/kubernetes/templates/`, named after its `id`; the module
 `templates.py` describes the format, and the twelve files are examples. In short:
 `questions` (kinds `text`, `password`, `host`, `size`, `share`, `bool`, `address`;
 `default`, `required`, `help`, `when` naming a tick question), `secrets` (stack secrets
@@ -1383,7 +1384,7 @@ stacks for the rest, revocable, following role changes within a minute.
 
 ## How it's built (D101)
 
-- **Backend:** `backend/mcui/experimental/k3s/`, routes under `/api/experimental/k3s/…`.
+- **Backend:** `backend/mcui/kubernetes/` (until 0.6.0, `backend/mcui/experimental/k3s/`), routes under `/api/kubernetes/…`.
   - It talks to each cluster's Kubernetes API over HTTPS with its admin certificate,
     pinned to the cluster's CA, with a small client of our own over `httpx`, no
     Kubernetes SDK.
@@ -1393,8 +1394,8 @@ stacks for the rest, revocable, following role changes within a minute.
     VMs, versions, its write-only token and credentials, and the load balancers it made.
   - The load-balancer controller and the upgrade check run in the app's existing
     background loop.
-- **Frontend:** `frontend/src/experimental/k3s/`: a **Kubernetes** tab on the project page,
-  plus a **Kubernetes** link in the menu, badged experimental.
+- **Frontend:** `frontend/src/pages/kubernetes/`: a **Kubernetes** tab on the project page,
+  plus a **Kubernetes** link in the menu, badged beta.
 - **Tests:** fixtures recorded from a real k3s cluster (scrubbed, D26), and a CI job with
   k3s itself (it runs in a GitHub runner in a minute) for the app part.
 

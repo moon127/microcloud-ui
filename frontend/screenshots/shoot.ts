@@ -25,6 +25,8 @@ export const PAGES: {
   user?: string;
   /** experimental features switched on for this shot only (D101) */
   experimental?: string[];
+  /** Kubernetes (beta) switched on for this shot only (D105) */
+  kubernetes?: boolean;
   prepare?: (p: Page) => Promise<void>;
 }[] = [
   { file: "overview.png", path: "/?range=86400", wait: "Hosts", full: true },
@@ -228,22 +230,22 @@ export const PAGES: {
   // users and project access (D81)
   { file: "users.png", path: "/users", wait: "ops-oncall" },
   { file: "audit.png", path: "/audit", wait: "before-upgrade" },
-  { file: "k3s-cluster.png", path: "/kubernetes/lab", wait: "apps-3", full: true, experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-letsencrypt.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("button", { name: "Change Let's Encrypt" }).click(); await t.getByRole("region", { name: "Web address" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-restore.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByText("etcd snapshots and restoring one").click(); await t.getByRole("table", { name: "etcd snapshots" }).getByRole("button", { name: "Restore" }).nth(1).click(); await t.getByRole("dialog").waitFor(); }, experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-capacity.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("region", { name: "Capacity" }).getByText("Insufficient memory", { exact: false }).waitFor(); await t.getByRole("region", { name: "Capacity" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-clusters.png", path: "/kubernetes", wait: "203.0.113.65", full: true, experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-app.png", path: "/kubernetes/lab/apps/shop/web", wait: "listening on :8080", experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-job.png", path: "/kubernetes/lab/apps/shop/backup", wait: "wrote /backups", experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-helm.png", path: "/kubernetes/lab/helm", wait: "podinfo", prepare: async (t) => { await t.getByRole("button", { name: "hello" }).click(); await t.getByText("Happy Helming!", { exact: false }).waitFor(); }, experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-deploy.png", path: "/kubernetes/lab/deploy", wait: "Add a variable", prepare: async (t) => { await t.getByRole("button", { name: "Add a port" }).click(); await t.getByLabel("Port 1", { exact: true }).fill("8080"); await t.getByLabel("Port 1 on a MicroCloud address").check(); await t.getByText(/The address/).waitFor(); }, experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-statefulset.png", path: "/kubernetes/lab/deploy", wait: "Add a variable", prepare: async (t) => { await t.getByLabel("Name", { exact: true }).fill("pg"); await t.getByLabel("Image", { exact: true }).fill("postgres:17"); await t.getByLabel(/Keep data on a volume/).check(); await t.getByRole("combobox", { name: "On" }).selectOption("local"); await t.getByLabel(/A volume for each replica/).check(); await t.getByLabel("Replicas", { exact: true }).fill("3"); await t.getByLabel("Name", { exact: true }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-storage.png", path: "/kubernetes/lab/storage", wait: "wiki-data-before-upgrade", experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-shares.png", path: "/kubernetes/lab/storage", wait: "wiki-data-before-upgrade", prepare: async (t) => { await t.getByRole("button", { name: "Add a network share" }).click(); const f = t.getByRole("form", { name: "Add a network share" }); await f.getByLabel("Name", { exact: true }).fill("tv"); await f.getByLabel("Kind").selectOption("smb"); await f.getByLabel(/^Server/).fill("nas.home.example.com"); await f.getByLabel(/^Share/).fill("media/tv"); await f.getByLabel("Username").fill("k3s-media"); await t.getByRole("region", { name: "Network shares" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-templates.png", path: "/kubernetes/lab/templates", wait: "Paperless-ngx", experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-template.png", path: "/kubernetes/lab/templates", wait: "Paperless-ngx", prepare: async (t) => { await t.getByRole("button", { name: "Use Jellyfin" }).click(); const f = t.getByRole("form", { name: "Deploy Jellyfin" }); await f.getByRole("option", { name: "films" }).waitFor({ state: "attached" }); await f.getByLabel(/^Stack/).selectOption("media"); await f.getByLabel(/^Media/).selectOption("films"); await f.getByLabel(/^Host name/).fill("media.apps.k3s.example.com"); await f.getByLabel(/^HTTPS/).selectOption("default"); }, experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-edit.png", path: "/kubernetes/lab/apps/shop/web/edit", wait: "Add a file", experimental: ["k3s"] }, // experimental: k3s
-  { file: "k3s-compose.png", path: "/kubernetes/lab/compose", wait: "Read it", prepare: async (t) => { await t.getByRole("textbox", { name: "Compose file" }).fill("services:\n  db:\n    image: mariadb:11\n  wordpress:\n    image: wordpress:6.7\n"); await t.getByRole("button", { name: "Read it" }).click(); await t.getByLabel(/Into the stack/).fill("blog"); await t.getByText("After db.").waitFor(); }, experimental: ["k3s"] }, // experimental: k3s
+  { file: "k3s-cluster.png", path: "/kubernetes/lab", wait: "apps-3", full: true, kubernetes: true },
+  { file: "k3s-letsencrypt.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("button", { name: "Change Let's Encrypt" }).click(); await t.getByRole("region", { name: "Web address" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
+  { file: "k3s-restore.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByText("etcd snapshots and restoring one").click(); await t.getByRole("table", { name: "etcd snapshots" }).getByRole("button", { name: "Restore" }).nth(1).click(); await t.getByRole("dialog").waitFor(); }, kubernetes: true },
+  { file: "k3s-capacity.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("region", { name: "Capacity" }).getByText("Insufficient memory", { exact: false }).waitFor(); await t.getByRole("region", { name: "Capacity" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
+  { file: "k3s-clusters.png", path: "/kubernetes", wait: "203.0.113.65", full: true, kubernetes: true },
+  { file: "k3s-app.png", path: "/kubernetes/lab/apps/shop/web", wait: "listening on :8080", kubernetes: true },
+  { file: "k3s-job.png", path: "/kubernetes/lab/apps/shop/backup", wait: "wrote /backups", kubernetes: true },
+  { file: "k3s-helm.png", path: "/kubernetes/lab/helm", wait: "podinfo", prepare: async (t) => { await t.getByRole("button", { name: "hello" }).click(); await t.getByText("Happy Helming!", { exact: false }).waitFor(); }, kubernetes: true },
+  { file: "k3s-deploy.png", path: "/kubernetes/lab/deploy", wait: "Add a variable", prepare: async (t) => { await t.getByRole("button", { name: "Add a port" }).click(); await t.getByLabel("Port 1", { exact: true }).fill("8080"); await t.getByLabel("Port 1 on a MicroCloud address").check(); await t.getByText(/The address/).waitFor(); }, kubernetes: true },
+  { file: "k3s-statefulset.png", path: "/kubernetes/lab/deploy", wait: "Add a variable", prepare: async (t) => { await t.getByLabel("Name", { exact: true }).fill("pg"); await t.getByLabel("Image", { exact: true }).fill("postgres:17"); await t.getByLabel(/Keep data on a volume/).check(); await t.getByRole("combobox", { name: "On" }).selectOption("local"); await t.getByLabel(/A volume for each replica/).check(); await t.getByLabel("Replicas", { exact: true }).fill("3"); await t.getByLabel("Name", { exact: true }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
+  { file: "k3s-storage.png", path: "/kubernetes/lab/storage", wait: "wiki-data-before-upgrade", kubernetes: true },
+  { file: "k3s-shares.png", path: "/kubernetes/lab/storage", wait: "wiki-data-before-upgrade", prepare: async (t) => { await t.getByRole("button", { name: "Add a network share" }).click(); const f = t.getByRole("form", { name: "Add a network share" }); await f.getByLabel("Name", { exact: true }).fill("tv"); await f.getByLabel("Kind").selectOption("smb"); await f.getByLabel(/^Server/).fill("nas.home.example.com"); await f.getByLabel(/^Share/).fill("media/tv"); await f.getByLabel("Username").fill("k3s-media"); await t.getByRole("region", { name: "Network shares" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
+  { file: "k3s-templates.png", path: "/kubernetes/lab/templates", wait: "Paperless-ngx", kubernetes: true },
+  { file: "k3s-template.png", path: "/kubernetes/lab/templates", wait: "Paperless-ngx", prepare: async (t) => { await t.getByRole("button", { name: "Use Jellyfin" }).click(); const f = t.getByRole("form", { name: "Deploy Jellyfin" }); await f.getByRole("option", { name: "films" }).waitFor({ state: "attached" }); await f.getByLabel(/^Stack/).selectOption("media"); await f.getByLabel(/^Media/).selectOption("films"); await f.getByLabel(/^Host name/).fill("media.apps.k3s.example.com"); await f.getByLabel(/^HTTPS/).selectOption("default"); }, kubernetes: true },
+  { file: "k3s-edit.png", path: "/kubernetes/lab/apps/shop/web/edit", wait: "Add a file", kubernetes: true },
+  { file: "k3s-compose.png", path: "/kubernetes/lab/compose", wait: "Read it", prepare: async (t) => { await t.getByRole("textbox", { name: "Compose file" }).fill("services:\n  db:\n    image: mariadb:11\n  wordpress:\n    image: wordpress:6.7\n"); await t.getByRole("button", { name: "Read it" }).click(); await t.getByLabel(/Into the stack/).fill("blog"); await t.getByText("After db.").waitFor(); }, kubernetes: true },
   // what a project user sees: ops-oncall, operator in web and lab
   { file: "project-user.png", path: "/?range=86400", wait: "web-1", full: true, user: "ops-oncall" },
   { file: "project-user-instance.png", path: "/instances/web/web-1?range=86400", wait: "Console", user: "ops-oncall" },
@@ -257,6 +259,7 @@ async function main() {
   const missing = new Set<string>();
   let anonymous = false;
   let experimental: string[] = [];
+  let kubernetes = false;
   try {
     const ctx = await browser.newContext({ viewport: { width: 1680, height: 1000 }, colorScheme: LIGHT ? "light" : "dark", timezoneId: "UTC", locale: "en-GB" });
     await ctx.addInitScript(`{ const t = ${NOW * 1000}; Date.now = () => t; }`);
@@ -265,7 +268,7 @@ async function main() {
       if (anonymous && new URL(req.url()).pathname === "/api/auth/me")
         return route.fulfill({ status: 401, json: { detail: "not logged in" } });
       let body = answer(req.method(), new URL(req.url()));
-      if (new URL(req.url()).pathname === "/api/health") body = { ...(body as object), experimental };
+      if (new URL(req.url()).pathname === "/api/health") body = { ...(body as object), experimental, kubernetes };
       if (body === undefined) {
         missing.add(new URL(req.url()).pathname);
         return route.fulfill({ status: 404, json: { detail: "not in the demo" } });
@@ -279,6 +282,7 @@ async function main() {
       signIn(page.user ?? "admin");
       anonymous = page.anonymous ?? false;
       experimental = page.experimental ?? [];
+      kubernetes = !!page.kubernetes;
       const tab = await ctx.newPage();
       await tab.goto(base.replace(/\/$/, "") + page.path, { waitUntil: "networkidle" });
       if (page.wait) await tab.getByText(page.wait).first().waitFor();

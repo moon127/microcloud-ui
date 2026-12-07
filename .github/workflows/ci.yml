@@ -58,16 +58,16 @@ jobs:
           DEX_ISSUER: https://localhost:5556/dex
           DEX_CA: /tmp/dex/dex.crt
         run: cd backend && ../.venv/bin/pytest -q tests/test_oidc_dex.py
-  k3s:  # stacks and apps against a real k3s on the runner (D102, K3a)  # experimental: k3s
-    runs-on: ubuntu-latest  # experimental: k3s
-    steps:  # experimental: k3s
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1  # experimental: k3s
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0  # experimental: k3s
-        with:  # experimental: k3s
-          python-version: "3.14"  # experimental: k3s
-      - run: make install-backend  # experimental: k3s
-      - run: backend/tests/experimental/k3s/ci_k3s.sh /tmp/k3s.yaml  # experimental: k3s
-      - run: cd backend && MCUI_K3S_KUBECONFIG=/tmp/k3s.yaml ../.venv/bin/pytest -q tests/experimental/k3s/test_k3s_real.py  # experimental: k3s
+  k3s:  # stacks and apps against a real k3s on the runner (D102, K3a; D105)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: make install-backend
+      - run: backend/tests/kubernetes/ci_k3s.sh /tmp/k3s.yaml
+      - run: cd backend && MCUI_K3S_KUBECONFIG=/tmp/k3s.yaml ../.venv/bin/pytest -q tests/kubernetes/test_k3s_real.py
   without-experimental:  # every experimental feature taken out: still builds and passes (D101)
     runs-on: ubuntu-latest
     steps:

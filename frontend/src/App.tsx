@@ -6,7 +6,8 @@ import { featuresOn } from "./experimental";
 import Layout from "./Layout";
 import LoadBoundary from "./LoadBoundary";
 import Login from "./Login";
-import { useExperimental } from "./serverInfo";
+import { useExperimental, useKubernetes } from "./serverInfo";
+import { KUBERNETES_ROUTES } from "./pages/kubernetes";
 import CephPage from "./pages/CephPage";
 import CreateInstancePage from "./pages/create/CreateInstancePage";
 import InstancePage from "./pages/instance/InstancePage";
@@ -52,6 +53,8 @@ type State =
 
 export function AppRoutes() {
   const trying = featuresOn(useExperimental()); // switched on in the config (D101)
+  // Kubernetes (beta, D105): its pages when it's on, loaded as they're opened
+  const kube = useKubernetes() ? [{ name: "kubernetes", routes: KUBERNETES_ROUTES }] : [];
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -86,7 +89,7 @@ export function AppRoutes() {
         <Route path="audit" element={<AuditPage />} />
         <Route path="oauth/callback" element={<OAuthCallbackPage />} />
         <Route path="account" element={<AccountPage />} />
-        {trying.flatMap((f) =>
+        {[...trying, ...kube].flatMap((f) =>
           f.routes.map(({ path, page: Page }) => (
             <Route
               key={`${f.name}:${path}`}

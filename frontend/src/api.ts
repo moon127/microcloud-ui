@@ -6,6 +6,8 @@ export interface Health {
   name?: string;
   /** the experimental features switched on (D101) */
   experimental?: string[];
+  /** Kubernetes (beta) switched on (D105) */
+  kubernetes?: boolean;
 }
 
 /** Global role; "project": none, access only through ``grants`` (D81). */

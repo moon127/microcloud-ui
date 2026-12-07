@@ -169,3 +169,4 @@ ul.codes {
   display: grid;
   gap: 0.5rem;
 }
+.beta-badge { font-size: 0.7rem; padding: 0 0.3rem; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); }

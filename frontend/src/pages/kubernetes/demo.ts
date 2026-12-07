@@ -1,0 +1,491 @@
+import type { AppDetail, AppSummary, Cluster, Uplink } from "./api";
+
+/** The invented demo cluster's k3s pages, for the screenshots (D59): documentation
+ * addresses only. Here so that removing the feature removes them too (D101). */
+const LAB: Cluster = {
+  project: "lab",
+  name: "apps",
+  nodes: 3,
+  cpu: 4,
+  memory_gib: 8,
+  disk_gib: 50,
+  pool: "remote",
+  network: "default",
+  version: "v1.37.2+k3s1",
+  dns: [],
+  api_address: "198.51.100.20",
+  upgrades: ["v1.37.4+k3s1", "v1.38.2+k3s1"],
+  web: 1,
+  web_address: "",
+  ca_domain: "lab.internal",
+  web_step: "",
+  web_error: "",
+  web_ready: true,
+  acme_email: "ops@example.com",
+  acme_server: "production",
+  acme_http: 1,
+  dns_server: "192.0.2.53:53",
+  dns_zone: "apps.k3s.example.com",
+  dns_key_name: "k3s-apps",
+  dns_shared: 1,
+  acme_wildcard: 1,
+  local_pool: "local",
+  dns_shared_zone: "apps.k3s.example.com",
+  default_zone: "apps.k3s.example.com",
+  dns_key_alg: "hmac-sha256",
+  dns_key_secret_set: true,
+  acme_state: "",
+  state: "ready",
+  step: "",
+  error: "",
+  note: "",
+  kubeconfig_set: true,
+  created_by: "admin",
+  created_at: 1_762_800_000,
+  // three servers and a worker (K5g)
+  nodes_live: [1, 2, 3, 4].map((i) => ({
+    name: `apps-${i}`,
+    status: "Running",
+    location: `node-${i === 4 ? 1 : i}`,
+    address: `192.0.2.${40 + i}`,
+    ready: "yes" as const,
+    version: "v1.37.2+k3s1",
+    roles: i === 4 ? "" : "control-plane,etcd",
+  })),
+  agent_names: ["apps-4"],
+};
+
+const pool = (id: number, first: string, last: string, use: "api" | "services", project: string, next: string) => ({
+  id,
+  uplink: "UPLINK",
+  first,
+  last,
+  use,
+  project,
+  created_by: "admin",
+  next,
+  error: "",
+});
+
+const UPLINK: Uplink = {
+  name: "UPLINK",
+  missing: false,
+  error: "",
+  gateway: "198.51.100.1",
+  subnet: "198.51.100.0/24",
+  ovn_ranges: "198.51.100.50-198.51.100.254",
+  routes: "198.51.100.0/24, 203.0.113.0/24",
+  bgp: true,
+  pools: [
+    pool(1, "198.51.100.11", "198.51.100.49", "api", "", "198.51.100.21"),
+    pool(2, "203.0.113.1", "203.0.113.62", "services", "", "203.0.113.1"),
+    pool(3, "203.0.113.65", "203.0.113.126", "services", "lab", "203.0.113.65"),
+  ],
+};
+
+const app = (stack: string, name: string, image: string, replicas: number, ready = replicas): AppSummary => ({
+  kind: "Deployment",
+  stack,
+  name,
+  images: [image],
+  ports: name === "db" ? [5432] : [8080],
+  replicas,
+  ready,
+  updated: replicas,
+  managed: true,
+});
+const APPS: AppSummary[] = [
+  { ...app("shop", "db", "postgres:17", 3), kind: "StatefulSet" },
+  app("shop", "web", "ghcr.io/example/shop:2.3", 2),
+  app("wiki", "wiki", "ghcr.io/example/wiki:1.9", 1),
+  // a scheduled job (K5d): the shop's nightly database dump
+  {
+    ...app("shop", "backup", "postgres:17", 1, 0),
+    kind: "CronJob",
+    ports: [],
+    state: "scheduled",
+    schedule: "30 2 * * *",
+    time_zone: "Europe/London",
+    last_run: "2026-11-11T02:30:00Z",
+    last_success: "2026-11-11T02:30:00Z",
+  },
+  { ...app("default", "whoami", "traefik/whoami:v1.10", 1), managed: false },
+];
+
+const pod = (name: string, node: string) => ({
+  name,
+  phase: "Running",
+  reason: "",
+  ready: true,
+  restarts: 0,
+  node,
+  containers: ["web"],
+  started: "2026-11-11T09:00:00Z",
+});
+const WEB: AppDetail = {
+  ...APPS[1],
+  form: {
+    name: "web",
+    image: "ghcr.io/example/shop:2.3",
+    replicas: 2,
+    env: [
+      { name: "DB_HOST", value: "db:5432", from_secret: "" },
+      { name: "DB_PASSWORD", value: "", from_secret: "db-password" },
+    ],
+    secret_env: ["STRIPE_KEY"],
+    ports: [
+      { port: 8080, protocol: "TCP", name: "", public: true },
+      { port: 8081, protocol: "TCP", name: "", host: "shop.lab.internal" },
+    ],
+    tls: "cluster",
+    volume: { size_gib: 5, mount_path: "/srv/uploads", storage_class: "cephfs", claim: "" },
+    files: [{ path: "/etc/shop/shop.toml", content: "currency = \"GBP\"\n" }],
+    pull: "",
+    registry: "",
+    cpu: "500m",
+    memory: "256Mi",
+    command: [],
+    args: [],
+    check: { kind: "http", port: 8080, path: "/healthz" },
+  },
+  secret_keys_set: ["STRIPE_KEY"],
+  public: { service: "web-public", address: "203.0.113.65", ports: ["8080/TCP"], error: "" },
+  web: [{ host: "shop.lab.internal", port: 8081, https: true }],
+  pods: [pod("web-5c9f8d7b6d-q4xzt", "apps-1"), pod("web-5c9f8d7b6d-w7rkm", "apps-3")],
+  events: [
+    { time: "2026-11-11T09:00:02Z", type: "Normal", reason: "Pulled", object: "web-5c9f8d7b6d-q4xzt", message: 'Container image "ghcr.io/example/shop:2.3" already present on machine', count: 1 },
+    { time: "2026-11-11T09:00:03Z", type: "Normal", reason: "Started", object: "web-5c9f8d7b6d-q4xzt", message: "Started container web", count: 1 },
+    { time: "2026-11-11T09:00:05Z", type: "Normal", reason: "Started", object: "web-5c9f8d7b6d-w7rkm", message: "Started container web", count: 1 },
+  ],
+};
+const BACKUP: AppDetail = {
+  ...APPS[3],
+  form: {
+    name: "backup",
+    image: "postgres:17",
+    replicas: 1,
+    kind: "cronjob",
+    schedule: "30 2 * * *",
+    time_zone: "Europe/London",
+    concurrency: "forbid",
+    suspend: false,
+    retries: 1,
+    timeout_minutes: 60,
+    env: [
+      { name: "PGHOST", value: "db", from_secret: "" },
+      { name: "PGPASSWORD", value: "", from_secret: "db-password" },
+    ],
+    secret_env: [],
+    ports: [],
+    volume: null,
+    mounts: [{ claim: "backups", mount_path: "/backups", read_only: false }],
+    cpu: "",
+    memory: "",
+    command: ["sh", "-c", "pg_dump -U shop shop | gzip > /backups/shop-$(date +%F).sql.gz"],
+    args: [],
+    check: null,
+  },
+  secret_keys_set: [],
+  runs: [
+    { name: "backup-29380350", state: "succeeded", reason: "", started: "2026-11-11T02:30:00Z", finished: "2026-11-11T02:31:12Z", manual: false, failed_pods: 0 },
+    { name: "backup-now-k8x2z", state: "succeeded", reason: "", started: "2026-11-10T16:04:51Z", finished: "2026-11-10T16:05:58Z", manual: true, failed_pods: 0 },
+    {
+      name: "backup-29378910",
+      state: "failed",
+      reason: "BackoffLimitExceeded: Job has reached the specified backoff limit",
+      started: "2026-11-10T02:30:00Z",
+      finished: "2026-11-10T02:33:40Z",
+      manual: false,
+      failed_pods: 2,
+    },
+  ],
+  pods: [
+    { ...pod("backup-29380350-v6m2t", "apps-2"), phase: "Succeeded", ready: false, reason: "Completed", containers: ["backup"], job: "backup-29380350" },
+    { ...pod("backup-now-k8x2z-q9t4d", "apps-1"), phase: "Succeeded", ready: false, reason: "Completed", containers: ["backup"], job: "backup-now-k8x2z" },
+  ],
+  events: [],
+  update: null,
+};
+const HELMCHART = { name: "hello", namespace: "kube-system", stack: "tools", chart: "podinfo", repo: "https://stefanprodan.github.io/podinfo", version: "6.9.2", mine: true, job: "helm-install-hello", deleting: false };
+const LOG = [
+  "2026-11-11T09:00:03.120Z connecting to db:5432",
+  "2026-11-11T09:00:03.402Z migrations: up to date (42)",
+  "2026-11-11T09:00:03.415Z listening on :8080",
+  "2026-11-11T09:01:17.880Z GET /healthz 200 0.4ms",
+  "2026-11-11T09:02:41.006Z POST /cart 201 12.9ms",
+].join("\n");
+
+const COMPOSE_FORM = {
+  replicas: 1,
+  secret_env: {},
+  files: [],
+  cpu: "",
+  memory: "",
+  command: [],
+  args: [],
+  check: null,
+  pull: "" as const,
+  registry: "",
+};
+const COMPOSE = {
+  services: [
+    {
+      service: "db",
+      name: "db",
+      form: {
+        ...COMPOSE_FORM,
+        name: "db",
+        image: "mariadb:11",
+        env: [
+          { name: "MARIADB_ROOT_PASSWORD", value: "", from_secret: "" },
+          { name: "MARIADB_DATABASE", value: "wordpress", from_secret: "" },
+        ],
+        ports: [{ port: 3306, protocol: "TCP", name: "" }],
+        volume: { size_gib: 5, mount_path: "/var/lib/mysql", storage_class: "ceph", claim: "" },
+      },
+      notes: [
+        "its health check isn't taken: add one in the form if you want one",
+        "${DB_ROOT_PASSWORD} isn't set here: give its value",
+        "MARIADB_ROOT_PASSWORD looks secret: made secret values (write-only)",
+        "volume db becomes 5 GiB on Ceph: set its size",
+      ],
+      refused: "",
+      after: [],
+      secret_like: ["MARIADB_ROOT_PASSWORD"],
+      unset: ["MARIADB_ROOT_PASSWORD"],
+    },
+    {
+      service: "wordpress",
+      name: "wordpress",
+      form: {
+        ...COMPOSE_FORM,
+        name: "wordpress",
+        image: "wordpress:6.7",
+        env: [
+          { name: "WORDPRESS_DB_HOST", value: "db:3306", from_secret: "" },
+          { name: "WORDPRESS_DB_NAME", value: "wordpress", from_secret: "" },
+        ],
+        ports: [{ port: 80, protocol: "TCP", name: "", public: true }],
+        volume: { size_gib: 5, mount_path: "/var/www/html", storage_class: "ceph", claim: "" },
+        files: [{ path: "/usr/local/etc/php/conf.d/uploads.ini", content: "upload_max_filesize = 64M" }],
+      },
+      notes: ["published (8080): starts on a MicroCloud address at the container's port (80/TCP), from the cluster's services pool; untick it to keep it inside"],
+      refused: "",
+      after: ["db"],
+      secret_like: [],
+      unset: [],
+    },
+  ],
+};
+
+export const K3S_DEMO: Record<string, unknown> = {
+  "/api/kubernetes/clusters": [LAB],
+  "/api/kubernetes/uplinks": [UPLINK],
+  "/api/kubernetes/dns": { dns: { server: "192.0.2.53:53", zone: "k3s.example.com", alg: "hmac-sha256" } },
+  "/api/kubernetes/networks": [
+    {
+      project: "default",
+      name: "default",
+      error: "",
+      subnet: "192.0.2.0/24",
+      router: "192.0.2.1",
+      nat: false,
+      dhcp: true,
+      dhcp_ranges: "192.0.2.100-192.0.2.199",
+      uplink: "UPLINK",
+      suggest: "192.0.2.2",
+      pools: [pool(4, "192.0.2.20", "192.0.2.39", "services", "lab", "192.0.2.20")],
+    },
+  ],
+  "/api/kubernetes/projects/lab/apps": APPS,
+  "/api/kubernetes/projects/lab/stacks": [
+    { name: "shop", managed: true, claims: ["db-data", "web-data"] },
+    { name: "wiki", managed: true, claims: [] },
+    { name: "media", managed: true, claims: ["films", "music"] },
+    { name: "default", managed: false, claims: [] },
+  ],
+  "/api/kubernetes/projects/lab/stacks/shop/secrets": { keys: ["db-password"] },
+  "/api/kubernetes/projects/lab/apps/shop/web": {
+    ...WEB,
+    // its image's last check (K5d)
+    update: { image: "ghcr.io/example/shop:2.3", state: "current", running: [], latest: "", newer: "2.4", newer_major: "", error: "", kind: "deployment", pulls_always: false },
+  },
+  "/api/kubernetes/projects/lab/apps/shop/backup": BACKUP,
+  "/api/kubernetes/projects/lab/apps/shop/backup/pods/backup-29380350-v6m2t/logs": [
+    "2026-11-11T02:30:04.211Z pg_dump: dumping shop",
+    "2026-11-11T02:31:11.930Z wrote /backups/shop-2026-11-11.sql.gz (184 MiB)",
+  ].join("\n"),
+  // Helm (K5e): k3s's own, cert-manager, and a chart installed here
+  "/api/kubernetes/projects/lab/helm": {
+    releases: [
+      { name: "cert-manager", namespace: "cert-manager", revision: 1, status: "deployed", chart: "cert-manager", chart_version: "v1.19.1", app_version: "v1.19.1", updated: "2026-11-10T08:12:40Z", description: "Install complete", helmchart: { name: "cert-manager", namespace: "kube-system", stack: "cert-manager", chart: "cert-manager", repo: "https://charts.jetstack.io", version: "v1.19.1", mine: false, job: "helm-install-cert-manager", deleting: false } },
+      { name: "traefik", namespace: "kube-system", revision: 1, status: "deployed", chart: "traefik", chart_version: "37.1.1", app_version: "v3.5.1", updated: "2026-11-10T08:03:02Z", description: "Install complete", helmchart: { name: "traefik", namespace: "kube-system", stack: "", chart: "traefik", repo: "", version: "", mine: false, job: "helm-install-traefik", deleting: false } },
+      { name: "hello", namespace: "tools", revision: 2, status: "deployed", chart: "podinfo", chart_version: "6.9.2", app_version: "6.9.2", updated: "2026-11-11T14:20:09Z", description: "Upgrade complete", helmchart: HELMCHART },
+    ],
+  },
+  "/api/kubernetes/projects/lab/helm/hello": {
+    ...HELMCHART,
+    values: "replicaCount: 2\nui:\n  message: Hello from the lab\n",
+    state: "succeeded",
+    reason: "",
+    log: [
+      "Upgrading hello",
+      "+ helm_v3 upgrade --namespace tools --version 6.9.2 hello podinfo/podinfo --values /config/values-01_HelmChart.yaml",
+      "Release \"hello\" has been upgraded. Happy Helming!",
+      "STATUS: deployed",
+      "REVISION: 2",
+    ].join("\n"),
+  },
+  // per-user kubeconfigs (K5f)
+  "/api/kubernetes/projects/lab/cluster/kubeconfigs": {
+    role: "cluster-admin",
+    kubeconfigs: [
+      { username: "admin", role: "cluster-admin", issued_at: 1762840800, expires_at: 1765432800 },
+      { username: "dana", role: "view", issued_at: 1762844400, expires_at: 1763449200 },
+      { username: "ops-bot", role: "cluster-admin", issued_at: 1762500000, expires_at: 1770276000 },
+    ],
+  },
+  // etcd snapshots on the first server (K5l), newest first
+  "/api/kubernetes/projects/lab/cluster/snapshots": {
+    node: "apps-1",
+    snapshots: [
+      { name: "etcd-snapshot-apps-1-1762862400", size: 9_437_216, time: 1_762_862_400, kind: "scheduled" },
+      { name: "mcui-manual-apps-1-1762851600", size: 9_402_400, time: 1_762_851_600, kind: "manual" },
+      { name: "etcd-snapshot-apps-1-1762819200", size: 9_371_680, time: 1_762_819_200, kind: "scheduled" },
+      { name: "mcui-before-v1-37-2-k3s1-apps-1-1762805400", size: 9_120_768, time: 1_762_805_400, kind: "upgrade" },
+    ],
+  },
+  // Kubernetes' view of the room (K5k): allocatable a little under each VM's 4 CPU / 8 GiB
+  "/api/kubernetes/projects/lab/capacity": (() => {
+    const G = 1024 ** 3;
+    const nodes = [
+      [1.35, 2.6, 3.4 * G, 5.1 * G, 21, 6],
+      [0.95, 1.9, 2.7 * G, 4.0 * G, 14, 3],
+      [0.8, 1.6, 2.2 * G, 3.5 * G, 12, 2],
+      [2.9, 5.5, 5.9 * G, 7.4 * G, 18, 4],
+    ].map(([cr, cl, mr, ml, pods, unlimited], i) => ({
+      name: `apps-${i + 1}`,
+      ready: true,
+      schedulable: true,
+      cpu: 4,
+      memory: 7.6 * G,
+      pods_max: 110,
+      cpu_requests: cr,
+      cpu_limits: cl,
+      memory_requests: mr,
+      memory_limits: ml,
+      pods,
+      unlimited,
+    }));
+    const sum = (k: keyof (typeof nodes)[number]) => nodes.reduce((a, n) => a + (n[k] as number), 0);
+    const keys = ["cpu", "memory", "pods_max", "cpu_requests", "cpu_limits", "memory_requests", "memory_limits", "pods", "unlimited"] as const;
+    return {
+      nodes,
+      total: Object.fromEntries(keys.map((k) => [k, sum(k)])),
+      pending: [{ namespace: "shop", name: "search-5f7d9c8b6-x2kq9", why: "0/4 nodes are available: 4 Insufficient memory. preemption: 0/4 nodes are available: 4 No preemption victims found for incoming pod." }],
+      pending_elsewhere: 0,
+      pending_more: 0,
+    };
+  })(),
+  "/api/kubernetes/projects/lab/updates": {
+    at: 1762840800,
+    error: "",
+    apps: {
+      "shop/web": { image: "ghcr.io/example/shop:2.3", state: "current", running: [], latest: "", newer: "2.4", newer_major: "", error: "", kind: "deployment", pulls_always: false },
+      "shop/db": { image: "postgres:17", state: "rebuilt", running: [], latest: "", newer: "", newer_major: "18", error: "", kind: "statefulset", pulls_always: false },
+    },
+  },
+  "/api/kubernetes/projects/lab/apps/shop/web/yaml": {
+    apiVersion: "apps/v1",
+    kind: "Deployment",
+    metadata: { name: "web", namespace: "shop", labels: { "app.kubernetes.io/name": "web", "app.kubernetes.io/managed-by": "microcloud-ui" } },
+    spec: { replicas: 2, selector: { matchLabels: { "app.kubernetes.io/name": "web" } } },
+  },
+  "/api/kubernetes/projects/lab/apps/shop/web/pods/web-5c9f8d7b6d-q4xzt/logs": LOG,
+  "/api/kubernetes/projects/lab/cluster": { cluster: LAB },
+  // the shipped templates' cards, as GET /templates gives them (K5c)
+  "/api/kubernetes/projects/lab/templates": [{"id": "forgejo", "name": "Forgejo", "version": 1, "summary": "Forgejo 15 (LTS), Git hosting, with its own PostgreSQL; Git over HTTPS and SSH.", "notes": "Its first page finishes the setup (the database is filled in already) and creates the\nadmin account. Git over SSH needs a MicroCloud address (port 22). The database password\nis a generated stack secret.\n", "https": false, "apps": [{"name": "forgejo-db", "image": "postgres:17", "when": ""}, {"name": "forgejo", "image": "codeberg.org/forgejo/forgejo:15", "when": ""}], "questions": [{"id": "host", "kind": "host", "label": "Host name", "default": null, "required": false, "help": "e.g. git.example.com", "when": ""}, {"id": "public", "kind": "bool", "label": "Or, without a host name, on a MicroCloud address (port 3000)", "default": null, "required": false, "help": "and SSH on port 22", "when": ""}, {"id": "address", "kind": "address", "label": "The address (empty for the next free one)", "default": null, "required": false, "help": "", "when": "public"}, {"id": "size", "kind": "size", "label": "Repositories (GiB)", "default": 20, "required": false, "help": "", "when": ""}]}, {"id": "immich", "name": "Immich", "version": 1, "summary": "Immich 3, photos and videos, with machine learning, its own PostgreSQL and Valkey.", "notes": "Heavy: machine learning wants 2 to 4 GiB of memory. Uploads go on a new volume, or on a\nread-write network share. Existing photos on a share can be added as an external\nlibrary (read-only, at /mnt/photos: add that path in Immich's admin settings). Its first\npage creates the admin account. Passwords are generated stack secrets.\n", "https": false, "apps": [{"name": "immich-db", "image": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0", "when": ""}, {"name": "immich-valkey", "image": "valkey/valkey:9", "when": ""}, {"name": "immich-ml", "image": "ghcr.io/immich-app/immich-machine-learning:v3", "when": ""}, {"name": "immich", "image": "ghcr.io/immich-app/immich-server:v3", "when": ""}], "questions": [{"id": "host", "kind": "host", "label": "Host name", "default": null, "required": false, "help": "e.g. photos.example.com", "when": ""}, {"id": "public", "kind": "bool", "label": "Or, without a host name, on a MicroCloud address (port 2283)", "default": null, "required": false, "help": "", "when": ""}, {"id": "address", "kind": "address", "label": "The address (empty for the next free one)", "default": null, "required": false, "help": "", "when": "public"}, {"id": "library", "kind": "share", "label": "Uploads on a network share (read-write; empty: a new volume)", "default": null, "required": false, "help": "", "when": ""}, {"id": "size", "kind": "size", "label": "A new volume for uploads, if not on a share (GiB)", "default": 50, "required": false, "help": "", "when": ""}, {"id": "photos", "kind": "share", "label": "Existing photos, read-only (optional)", "default": null, "required": false, "help": "", "when": ""}]}, {"id": "jellyfin", "name": "Jellyfin", "version": 1, "summary": "Jellyfin 12, a free media server, reading your media from a network share.", "notes": "Choose your media: one of the cluster's network shares (a cluster admin adds them once,\non the Volumes page; read-only is fine). It's at /media in Jellyfin. Its first page creates the admin account. No hardware transcoding (no GPU in\nthe cluster yet); DLNA and network discovery don't cross load balancers: connect by\nhost name or address.\n", "https": false, "apps": [{"name": "jellyfin", "image": "jellyfin/jellyfin:12", "when": ""}], "questions": [{"id": "media", "kind": "share", "label": "Media (a network share)", "default": null, "required": true, "help": "", "when": ""}, {"id": "host", "kind": "host", "label": "Host name", "default": null, "required": false, "help": "e.g. media.example.com", "when": ""}, {"id": "public", "kind": "bool", "label": "Or, without a host name, on a MicroCloud address (port 8096)", "default": null, "required": false, "help": "", "when": ""}, {"id": "address", "kind": "address", "label": "The address (empty for the next free one)", "default": null, "required": false, "help": "", "when": "public"}, {"id": "size", "kind": "size", "label": "Its configuration and metadata (GiB)", "default": 10, "required": false, "help": "", "when": ""}]}, {"id": "mariadb", "name": "MariaDB", "version": 1, "summary": "A MariaDB 11.8 (LTS) database on its own volume, for other apps in the stack.", "notes": "Other apps in the stack reach it as mariadb:3306. Its passwords are the generated stack\nsecrets mariadb-password (the user's) and mariadb-root-password.\n", "https": false, "apps": [{"name": "mariadb", "image": "mariadb:11.8", "when": ""}], "questions": [{"id": "database", "kind": "text", "label": "Database name", "default": "app", "required": true, "help": "", "when": ""}, {"id": "user", "kind": "text", "label": "User", "default": "app", "required": true, "help": "", "when": ""}, {"id": "size", "kind": "size", "label": "Volume (GiB)", "default": 10, "required": false, "help": "", "when": ""}]}, {"id": "nextcloud", "name": "Nextcloud", "version": 1, "summary": "Nextcloud 35 with MariaDB and Valkey (files, calendars, contacts).", "notes": "Its first start installs it, which takes a few minutes: the admin account is the one\nasked for here. Nextcloud upgrades one major version at a time (35, then 36): use\nUpdate image one step at a time. Database and Valkey passwords are generated stack\nsecrets.\n", "https": false, "apps": [{"name": "nextcloud-db", "image": "mariadb:11.8", "when": ""}, {"name": "nextcloud-valkey", "image": "valkey/valkey:9", "when": ""}, {"name": "nextcloud", "image": "nextcloud:35-apache", "when": ""}], "questions": [{"id": "host", "kind": "host", "label": "Host name", "default": null, "required": false, "help": "e.g. cloud.example.com, through the cluster's web address", "when": ""}, {"id": "public", "kind": "bool", "label": "Or, without a host name, on a MicroCloud address (port 80)", "default": null, "required": false, "help": "", "when": ""}, {"id": "address", "kind": "address", "label": "The address (empty for the next free one)", "default": null, "required": false, "help": "", "when": "public"}, {"id": "admin_user", "kind": "text", "label": "Admin user", "default": "admin", "required": true, "help": "", "when": ""}, {"id": "admin_password", "kind": "password", "label": "Admin password", "default": null, "required": true, "help": "", "when": ""}, {"id": "size", "kind": "size", "label": "Its files (GiB)", "default": 50, "required": false, "help": "", "when": ""}]}, {"id": "paperless", "name": "Paperless-ngx", "version": 1, "summary": "Paperless-ngx 3.5, scanned documents made searchable, with PostgreSQL and Valkey.", "notes": "Documents are kept on its volume, or on a read-write network share. A share as its\nconsume folder takes in files dropped there (a scanner's folder, say). Office documents\nand email need Gotenberg and Tika (ticked below). Passwords other than the admin's are\ngenerated stack secrets.\n", "https": false, "apps": [{"name": "paperless-db", "image": "postgres:17", "when": ""}, {"name": "paperless-valkey", "image": "valkey/valkey:9", "when": ""}, {"name": "paperless-gotenberg", "image": "gotenberg/gotenberg:8", "when": "office"}, {"name": "paperless-tika", "image": "apache/tika:3.3.1.0", "when": "office"}, {"name": "paperless", "image": "ghcr.io/paperless-ngx/paperless-ngx:3.5", "when": ""}], "questions": [{"id": "host", "kind": "host", "label": "Host name", "default": null, "required": false, "help": "e.g. docs.example.com", "when": ""}, {"id": "public", "kind": "bool", "label": "Or, without a host name, on a MicroCloud address (port 8000)", "default": null, "required": false, "help": "", "when": ""}, {"id": "address", "kind": "address", "label": "The address (empty for the next free one)", "default": null, "required": false, "help": "", "when": "public"}, {"id": "admin_user", "kind": "text", "label": "Admin user", "default": "admin", "required": true, "help": "", "when": ""}, {"id": "admin_password", "kind": "password", "label": "Admin password", "default": null, "required": true, "help": "", "when": ""}, {"id": "size", "kind": "size", "label": "Its data (GiB)", "default": 20, "required": false, "help": "", "when": ""}, {"id": "documents", "kind": "share", "label": "Documents on a network share (read-write; empty: its volume)", "default": null, "required": false, "help": "", "when": ""}, {"id": "consume", "kind": "share", "label": "A consume folder on a network share (read-write, optional)", "default": null, "required": false, "help": "", "when": ""}, {"id": "office", "kind": "bool", "label": "Office documents and email (Gotenberg and Tika)", "default": null, "required": false, "help": "", "when": ""}]}, {"id": "plex", "name": "Plex", "version": 1, "summary": "Plex Media Server, reading your media from a network share, on a MicroCloud address.", "notes": "Choose your media: one of the cluster's network shares (a cluster admin adds them once,\non the Volumes page; read-only is fine). Get a claim token at\nhttps://plex.tv/claim just before deploying: it expires after 4 minutes, and links the\nserver to your Plex account. Clients find it through plex.tv, at the address it's given\nhere (the form fills in the next free one). No hardware transcoding (no GPU yet).\n", "https": false, "apps": [{"name": "plex", "image": "plexinc/pms-docker:public", "when": ""}], "questions": [{"id": "media", "kind": "share", "label": "Media (a network share)", "default": null, "required": true, "help": "", "when": ""}, {"id": "address", "kind": "address", "label": "Its MicroCloud address (empty for the next free one)", "default": null, "required": false, "help": "", "when": ""}, {"id": "claim", "kind": "password", "label": "Claim token from plex.tv/claim (optional)", "default": null, "required": false, "help": "", "when": ""}, {"id": "tz", "kind": "text", "label": "Time zone", "default": "Etc/UTC", "required": false, "help": "", "when": ""}, {"id": "size", "kind": "size", "label": "Its library data (GiB)", "default": 20, "required": false, "help": "", "when": ""}]}, {"id": "postgresql", "name": "PostgreSQL", "version": 1, "summary": "A PostgreSQL 18 database on its own volume, for other apps in the stack.", "notes": "Other apps in the stack reach it as postgresql:5432. Its password is the stack secret\npostgresql-password (generated; use it from an app as a stack secret).\n", "https": false, "apps": [{"name": "postgresql", "image": "postgres:18", "when": ""}], "questions": [{"id": "database", "kind": "text", "label": "Database name", "default": "app", "required": true, "help": "", "when": ""}, {"id": "user", "kind": "text", "label": "User", "default": "app", "required": true, "help": "", "when": ""}, {"id": "size", "kind": "size", "label": "Volume (GiB)", "default": 10, "required": false, "help": "", "when": ""}]}, {"id": "uptime-kuma", "name": "Uptime Kuma", "version": 1, "summary": "Uptime Kuma 2, a status page and monitor, on its own volume.", "notes": "Its first page creates the admin account.\n", "https": false, "apps": [{"name": "uptime-kuma", "image": "louislam/uptime-kuma:2", "when": ""}], "questions": [{"id": "host", "kind": "host", "label": "Host name", "default": null, "required": false, "help": "e.g. status.example.com", "when": ""}, {"id": "public", "kind": "bool", "label": "Or, without a host name, on a MicroCloud address (port 3001)", "default": null, "required": false, "help": "", "when": ""}, {"id": "address", "kind": "address", "label": "The address (empty for the next free one)", "default": null, "required": false, "help": "", "when": "public"}, {"id": "size", "kind": "size", "label": "Its data (GiB)", "default": 2, "required": false, "help": "", "when": ""}]}, {"id": "valkey", "name": "Valkey", "version": 1, "summary": "Valkey 9 (Redis-compatible), with a password and its data kept on a volume.", "notes": "Other apps in the stack reach it as valkey:6379, with the stack secret valkey-password\n(generated). Most apps that take Redis take Valkey.\n", "https": false, "apps": [{"name": "valkey", "image": "valkey/valkey:9", "when": ""}], "questions": [{"id": "size", "kind": "size", "label": "Volume (GiB)", "default": 2, "required": false, "help": "", "when": ""}]}, {"id": "vaultwarden", "name": "Vaultwarden", "version": 1, "summary": "Vaultwarden, a Bitwarden-compatible password manager; needs a host name with HTTPS.", "notes": "Bitwarden apps and the web vault need HTTPS with a certificate the devices trust: Let's\nEncrypt, or the cluster's CA installed on them. Accounts can be made by anyone until\nyou set SIGNUPS_ALLOWED to false (Edit the app) once yours exist.\n", "https": true, "apps": [{"name": "vaultwarden", "image": "vaultwarden/server:1.37.5", "when": ""}], "questions": [{"id": "host", "kind": "host", "label": "Host name", "default": null, "required": true, "help": "e.g. vault.example.com", "when": ""}, {"id": "size", "kind": "size", "label": "Its data (GiB)", "default": 2, "required": false, "help": "", "when": ""}]}, {"id": "wordpress", "name": "WordPress", "version": 1, "summary": "WordPress 7 with its own MariaDB, by host name and/or on a MicroCloud address.", "notes": "Its first page sets up the site and its admin account. The database's passwords are\ngenerated stack secrets (wordpress-db-password, wordpress-db-root-password).\n", "https": false, "apps": [{"name": "wordpress-db", "image": "mariadb:11.8", "when": ""}, {"name": "wordpress", "image": "wordpress:7", "when": ""}], "questions": [{"id": "host", "kind": "host", "label": "Host name", "default": null, "required": false, "help": "e.g. blog.example.com, through the cluster's web address", "when": ""}, {"id": "public", "kind": "bool", "label": "Or, without a host name, on a MicroCloud address (port 80)", "default": null, "required": false, "help": "", "when": ""}, {"id": "address", "kind": "address", "label": "The address (empty for the next free one)", "default": null, "required": false, "help": "", "when": "public"}, {"id": "size", "kind": "size", "label": "Its files (GiB)", "default": 10, "required": false, "help": "", "when": ""}]}],
+  "/api/kubernetes/projects/lab/storage": {
+    claims: [
+      { namespace: "shop", name: "data-db-0", managed: true, class: "local", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 20, capacity_gib: 20, growing: false, error: "", used_by: ["db"], volume: "csi-4f1c2a9e0b7d4e6a8c3f5b1d2e9a7c40" },
+      { namespace: "shop", name: "data-db-1", managed: true, class: "local", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 20, capacity_gib: 20, growing: false, error: "", used_by: ["db"], volume: "csi-7a2e9c41d3b84f0e9d6a1c5b8e2f3a71" },
+      { namespace: "shop", name: "data-db-2", managed: true, class: "local", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 20, capacity_gib: 20, growing: false, error: "", used_by: ["db"], volume: "csi-9c5b1e7a2d4f4c8b8a3e6d0f1b2c7e95" },
+      { namespace: "wiki", name: "wiki-data", managed: true, class: "ceph", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 10, capacity_gib: 5, growing: true, error: "", used_by: ["wiki"], volume: "csi-2b8d4f6a1c3e4a5b9d7f0e2c4a6b8d13" },
+      { namespace: "media", name: "films", managed: true, class: "", access: ["ReadOnlyMany"], phase: "Bound", size_gib: 1024, capacity_gib: 1024, growing: false, error: "", used_by: ["jellyfin", "plex"], volume: "", share: "nfs", source: "nas.home.example.com:/volume1/films (read-only)", cluster_share: "films" },
+      { namespace: "media", name: "music", managed: true, class: "", access: ["ReadOnlyMany"], phase: "Bound", size_gib: 1024, capacity_gib: 1024, growing: false, error: "", used_by: ["jellyfin"], volume: "", share: "smb", source: "//192.0.2.40/music (read-only)", cluster_share: "music" },
+      { namespace: "wiki", name: "wiki-data-restored", managed: true, class: "ceph", access: ["ReadWriteOnce"], phase: "Bound", size_gib: 5, capacity_gib: 5, growing: false, error: "", used_by: [], volume: "csi-5e7a9c1b3d5f4e6a8c0b2d4f6a8c0e27" },
+    ],
+    snapshots: [
+      { namespace: "wiki", name: "wiki-data-before-upgrade", managed: true, deleting: false, claim: "wiki-data", ready: true, size_gib: 5, created: "2026-11-30T09:12:00Z", error: "" },
+      { namespace: "shop", name: "data-db-0-20261130-1015", managed: true, deleting: false, claim: "data-db-0", ready: false, size_gib: 0, created: "", error: "" },
+    ],
+    snapshots_supported: true,
+  },
+  // the cluster's network shares (K5c part 3)
+  "/api/kubernetes/projects/lab/shares": [
+    { name: "films", kind: "nfs", server: "nas.home.example.com", path: "/volume1/films", source: "nas.home.example.com:/volume1/films", read_only: true, nfs_version: "4.1", uid: 1000, gid: 1000, username: "", domain: "", password_set: false, stacks: ["media"] },
+    { name: "music", kind: "smb", server: "192.0.2.40", path: "music", source: "//192.0.2.40/music", read_only: true, nfs_version: "4.1", uid: 1000, gid: 1000, username: "k3s-media", domain: "", password_set: true, stacks: ["media"] },
+    { name: "photos", kind: "smb", server: "192.0.2.40", path: "photos", source: "//192.0.2.40/photos", read_only: false, nfs_version: "4.1", uid: 1000, gid: 1000, username: "k3s-photos", domain: "", password_set: true, stacks: [] },
+  ],
+  "/api/kubernetes/projects/lab/certificates": [
+    {
+      namespace: "wiki",
+      name: "wiki-tls",
+      names: ["wiki.example.com"],
+      issuer: "mcui-letsencrypt",
+      ready: false,
+      expires: "",
+      since: "",
+      reason: "DNS-01 challenge for wiki.example.com: pending, DNS update failed. Server replied: REFUSED",
+      hint: "the DNS server refused the update: its update-policy doesn't let this key write here, the zone is frozen, or the update went to the wrong zone (a resolver in between answered for it: give the cluster the DNS server's own address)",
+    },
+    {
+      namespace: "kube-system",
+      name: "mcui-le-wildcard",
+      names: ["apps.k3s.example.com", "*.apps.k3s.example.com"],
+      issuer: "mcui-letsencrypt",
+      ready: true,
+      expires: "2027-02-28T10:00:00Z",
+      since: "",
+      reason: "",
+      hint: "",
+    },
+  ],
+  "/api/kubernetes/projects/lab/addresses": {
+    at: 1_762_800_000,
+    error: "",
+    services: [
+      { namespace: "shop", name: "web-public", ports: ["8080/TCP"], address: "203.0.113.65", error: "" },
+      { namespace: "wiki", name: "wiki-public", ports: ["3000/TCP"], address: "203.0.113.66", error: "" },
+      { namespace: "monitoring", name: "grafana", ports: ["80/TCP"], address: "203.0.113.1", error: "" },
+      { namespace: "kube-system", name: "traefik", ports: ["80/TCP", "443/TCP"], address: "203.0.113.64", error: "" },
+    ],
+    next: "203.0.113.67",
+    why: "",
+  },
+};
+
+/** Answers to POSTs the shots make (a Compose file read). */
+export const K3S_DEMO_POST: Record<string, unknown> = {
+  "/api/kubernetes/projects/lab/compose": COMPOSE,
+};
+
+// the node VMs' metrics (K5j): 4 CPU, 8 GiB, a 50 GiB root disk each, as the cluster says;
+// only for queries in its project, so the core pages' numbers don't change
+const GIB = 1024 ** 3;
+const VM_USE = [
+  { cpu: 0.22, mem: 0.58, disk: 0.26 },
+  { cpu: 0.14, mem: 0.46, disk: 0.24 },
+  { cpu: 0.11, mem: 0.44, disk: 0.22 },
+  { cpu: 0.41, mem: 0.71, disk: 0.2 },
+];
+const vm = (i: number) => ({ member: `node-${i === 3 ? 1 : i + 1}`, project: "lab", name: `apps-${i + 1}`, type: "virtual-machine" });
+const each = (f: (u: (typeof VM_USE)[number]) => number, wobble = 0.1) => VM_USE.map((u, i) => ({ labels: vm(i), value: f(u), wobble }));
+export const K3S_NODE_METRICS: Record<string, { labels: Record<string, string>; value: number; wobble: number }[]> = {
+  mcui_instance_cpu_busy_seconds_total: each((u) => u.cpu * 4),
+  mcui_instance_cpus: each(() => 4, 0),
+  mcui_instance_memory_used_bytes: each((u) => u.mem * 8 * GIB),
+  lxd_memory_MemTotal_bytes: each(() => 8 * GIB, 0),
+  mcui_instance_rootfs_size_bytes: each(() => 50 * GIB, 0),
+  mcui_instance_rootfs_avail_bytes: each((u) => (1 - u.disk) * 50 * GIB, 0.01),
+};

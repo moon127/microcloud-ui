@@ -8,7 +8,7 @@ import { useSession } from "./session";
 import { useApi } from "./useApi";
 import { useAccess } from "./access";
 import { featuresOn } from "./experimental";
-import { DEFAULT_NAME, useExperimental, useInstanceName } from "./serverInfo";
+import { DEFAULT_NAME, useExperimental, useInstanceName, useKubernetes } from "./serverInfo";
 
 // who sees each page: everyone, a global role ("cluster"), or a cluster admin (D81)
 const NAV: { to: string; label: string; end?: boolean; who?: "cluster" | "admin" }[] = [
@@ -35,6 +35,7 @@ export default function Layout() {
   const alerts = useAlertCenter();
   const name = useInstanceName();
   const trying = featuresOn(useExperimental()).flatMap((f) => (f.nav ? [f.nav] : []));
+  const kube = useKubernetes();
   return (
     <>
       <header className="topbar">
@@ -53,6 +54,11 @@ export default function Layout() {
               {n.label}
             </NavLink>
           ))}
+          {kube && (
+            <NavLink to="/kubernetes" title="Beta: supported, but tested live less than the rest">
+              Kubernetes <span className="beta-badge">beta</span>
+            </NavLink>
+          )}
           {/* experimental features switched on (D101) */}
           {trying
             .filter((n) => !n.who || (n.who === "cluster" ? access.cluster : access.clusterAdmin))

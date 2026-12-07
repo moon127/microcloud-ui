@@ -141,7 +141,12 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
 - **0.5.5 released (2026-12-07); 0.6.0 under way (D105):** Kubernetes leaves
   experimental as a beta behind an admin switch on the Settings page, over 0.6.0.devN
   edge builds (dev1 move, dev2 the switch, dev3 schema, alerts and docs), then a
-  regression round.
+  regression round. **dev1 done (2026-12-07):** code in `backend/mcui/kubernetes/` and
+  `frontend/src/pages/kubernetes/`, API `/api/kubernetes/`, `k3s` adopted (its config
+  name still the switch, without the "take it out" warning), menu and pages badged
+  beta, `/api/health` says `kubernetes`; its service also registered as the
+  experimental one until dev3 (alerts, start/stop). Reviewed: the CI k3s script and the
+  image's build check still named the old paths (a test now checks both).
 - **Phase 0 (scaffold): done 2026-11-05.** FastAPI app factory, `/api/health`, SPA
   static serving with traversal protection, `mcui` CLI (`serve`), React+TS+Vite
   frontend showing backend health, Makefile, pre-commit hook, GitHub Actions CI.

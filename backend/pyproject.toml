@@ -20,7 +20,7 @@ dependencies = [
   # security keys and passkeys (D99; owner agreed 2026-11-28): Duo's py_webauthn, with
   # PyCA cryptography for the signatures
   "webauthn>=3.0.1",
-  "pyyaml>=6",  # Compose files (K3c; also uvicorn[standard]'s) # experimental: k3s
+  "pyyaml>=6",  # Compose files (K3c; also uvicorn[standard]'s)
 ]
 
 [project.optional-dependencies]
@@ -33,7 +33,7 @@ dev = [
   "mypy>=1.10",
   "shellcheck-py>=0.10",  # lints deploy/ and scripts/ (make lint)
   "pip-audit>=2.7",  # known vulnerabilities in the runtime dependencies (make audit, D76)
-  "types-PyYAML>=6",  # experimental: k3s
+  "types-PyYAML>=6",
 ]
 
 [project.scripts]
@@ -47,7 +47,7 @@ include = ["mcui*"]
 
 [tool.setuptools.package-data]
 # the built SPA, copied in by `make dist` (absent in a checkout)
-mcui = ["static/**/*", "experimental/k3s/templates/*.yaml"]  # app templates (K5c)
+mcui = ["static/**/*", "kubernetes/templates/*.yaml"]  # app templates (K5c)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

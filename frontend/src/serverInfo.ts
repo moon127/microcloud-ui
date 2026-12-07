@@ -4,11 +4,13 @@ import { fetchHealth } from "./api";
 /** What the server says about itself, from /api/health, loaded once per page:
  * - the name of this copy of the app (D100): in the header, on the sign-in page and in the
  *   tab's title, so two clouds open side by side can be told apart. Set on Settings;
- * - the experimental features switched on (D101), whose pages are shown only then. */
+ * - the experimental features switched on (D101), whose pages are shown only then;
+ * - whether Kubernetes (beta) is on (D105): its menu entry and pages only then. */
 export const DEFAULT_NAME = "microcloud-ui";
 
 let current = DEFAULT_NAME;
 let experimental: string[] = [];
+let kubernetes = false;
 let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
@@ -21,6 +23,7 @@ function load() {
   loading ??= fetchHealth()
     .then((h) => {
       experimental = h.experimental ?? [];
+      kubernetes = !!h.kubernetes;
       setInstanceName(h.name ?? DEFAULT_NAME);
     })
     .catch(() => undefined); // the default will do
@@ -31,6 +34,7 @@ function load() {
 export function resetInstanceName() {
   loading = null;
   experimental = [];
+  kubernetes = false;
   setInstanceName(DEFAULT_NAME);
 }
 
@@ -58,6 +62,15 @@ export function useInstanceName(): string {
 /** The experimental features switched on in the config file (D101). */
 export function useExperimental(): string[] {
   const on = useSyncExternalStore(subscribe, () => experimental);
+  useEffect(() => {
+    void load();
+  }, []);
+  return on;
+}
+
+/** Kubernetes (beta) switched on (D105). */
+export function useKubernetes(): boolean {
+  const on = useSyncExternalStore(subscribe, () => kubernetes);
   useEffect(() => {
     void load();
   }, []);

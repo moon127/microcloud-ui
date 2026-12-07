@@ -162,3 +162,19 @@ def test_install_tls_block(tmp_path, case):
     assert not crt.is_symlink() and not victim.exists()
     if case in ("key-only", "empty-crt"):
         assert (tls / "ui.key.old").read_text() == "K"  # an operator's key isn't lost
+
+
+def test_build_checks_name_files_that_exist():
+    """The image's build-time check and CI's k3s script name source files: a move (the
+    Kubernetes package out of experimental, D105) must take them along (review)."""
+    root = DEPLOY.parent
+    mcui = root / "backend" / "mcui"
+    text = (DEPLOY / "container" / "Containerfile").read_text()
+    named = re.findall(r"r\.files\('mcui'\) / '([^']+)'", text)
+    assert named
+    for path in named:
+        if not path.startswith("static/"):  # the frontend's build, made at build time
+            assert (mcui / path).is_file(), path
+    script = (root / "backend" / "tests" / "kubernetes" / "ci_k3s.sh").read_text()
+    for path in re.findall(r"backend/mcui/[\w/.]+\.py", script):
+        assert (root / path).is_file(), path

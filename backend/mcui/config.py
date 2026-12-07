@@ -291,21 +291,24 @@ class ExperimentalSettings(_Section):
     @field_validator("features")
     @classmethod
     def _known_features(cls, v: list[str]) -> list[str]:
-        from mcui.experimental import FEATURES, retired
+        from mcui.experimental import ADOPTED, FEATURES, retired
 
-        # one since removed or adopted: left out, with a warning, so an upgrade doesn't
-        # stop a server that had it on (D101 review)
-        gone = [n for n in v if n not in FEATURES and retired(n)]
+        # one since removed or adopted: a warning, so an upgrade doesn't stop a server
+        # that had it on (D101 review); an adopted one's name is kept, as the app reads it
+        # once to carry the switch over (D105)
+        gone = [n for n in v if n not in FEATURES and retired(n) and n not in ADOPTED]
         if gone:
             logging.getLogger(__name__).warning(
                 "[experimental] features: %s no longer experimental (removed or now part of "
                 "the app); take it out of the config",
                 ", ".join(gone),
             )
-        unknown = sorted(set(v) - set(FEATURES) - set(gone))
+        # an adopted one's name is still its switch until it has its own (D105): no
+        # "take it out" for it (review)
+        unknown = sorted(set(v) - set(FEATURES) - set(gone) - set(ADOPTED))
         if unknown:
             raise ValueError(f"unknown experimental features: {', '.join(unknown)}")
-        return list(dict.fromkeys(n for n in v if n in FEATURES))
+        return list(dict.fromkeys(n for n in v if n in FEATURES or n in ADOPTED))
 
 
 class Settings(BaseSettings):

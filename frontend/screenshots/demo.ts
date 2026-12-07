@@ -3,7 +3,7 @@
 // smooth, deterministic metric history. Typed against the real API so it can't drift.
 // It runs MicroCloud 3.4 LTS (LXD 6.10, Ceph Tentacle), so the LXD 6 features show;
 // on MicroCloud 2.x (LXD 5.21) the same pages appear without them.
-import { K3S_DEMO, K3S_DEMO_POST, K3S_NODE_METRICS } from "../src/experimental/k3s/demo.ts"; // experimental: k3s
+import { K3S_DEMO, K3S_DEMO_POST, K3S_NODE_METRICS } from "../src/pages/kubernetes/demo.ts";
 import type {
   AuditEntry,
   AlertRow,
@@ -243,7 +243,7 @@ const A = (id: number, rule: string, subject: string, severity: AlertRow["severi
   fired_at: 1794400000 - firedAgo, last_seen: 1794400000, resolved_at: null, ack_by: null, ack_at: null, data: {}, ...extra,
 });
 export const ALERTS_ACTIVE: AlertRow[] = [
-  A(7, "experimental", "k3s:lab", "info", "k3s v1.38.2+k3s1 available for lab's cluster", "Cluster apps in lab runs v1.37.2+k3s1; it can be upgraded to v1.37.4+k3s1, v1.38.2+k3s1 (Kubernetes page).", "/kubernetes/lab", 900, { project: "lab" }), // experimental: k3s
+  A(7, "experimental", "k3s:lab", "info", "k3s v1.38.2+k3s1 available for lab's cluster", "Cluster apps in lab runs v1.37.2+k3s1; it can be upgraded to v1.37.4+k3s1, v1.38.2+k3s1 (Kubernetes page).", "/kubernetes/lab", 900, { project: "lab" }),
   A(6, "ceph_health", "OSD_NEARFULL", "warning", "An OSD is nearly full", "Ceph health check OSD_NEARFULL (HEALTH_WARN). Details: ceph health detail", "/ceph#osds", 1500),
   A(5, "local_pool", "node-2/local", "critical", "Storage pool local on node-2 is filling up", "Pool local on node-2 (92%; warning at 80%, critical at 90%)", "/storage/pools/local", 3600),
   A(4, "network_addresses", "default/default", "warning", "Network default is running out of addresses", "205 of 253 IPv4 addresses in 10.10.0.1/24 in use (81%; warning at 80%, critical at 95%)", "/networks/default/default", 7200, { ack_by: "admin" }),
@@ -982,7 +982,7 @@ export function query(params: URLSearchParams): QueryResult {
   const spec = SPECS[name];
   const sets = (spec?.sets ?? []).filter((l) => Object.entries(match).every(([k, v]) => l[k] === v));
   let series: Series[] = sets.map((l) => ({ labels: l, points: points(`${name}:${JSON.stringify(l)}`, spec.base(l), spec.wobble ?? 0.3, range) }));
-  for (const m of K3S_NODE_METRICS[name] ?? []) if (Object.entries(match).every(([k, v]) => m.labels[k] === v)) series.push({ labels: m.labels, points: points(`${name}:${JSON.stringify(m.labels)}`, m.value, m.wobble, range) }); // experimental: k3s
+  for (const m of K3S_NODE_METRICS[name] ?? []) if (Object.entries(match).every(([k, v]) => m.labels[k] === v)) series.push({ labels: m.labels, points: points(`${name}:${JSON.stringify(m.labels)}`, m.value, m.wobble, range) });
   if (by.length) {
     const groups = new Map<string, Series>();
     for (const s of series) {
@@ -1016,10 +1016,10 @@ export function answer(method: string, url: URL): unknown {
     return { secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", uri: "otpauth://totp/microcloud-ui%3Aadmin?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=microcloud-ui&digits=6&period=30" };
   if (method === "POST" && p === "/api/auth/login")
     return { second_factor: true, ticket: "demo-ticket-0000000000", methods: ["totp", "key", "recovery"] };
-  if (method === "POST" && p in K3S_DEMO_POST) return K3S_DEMO_POST[p]; // experimental: k3s
+  if (method === "POST" && p in K3S_DEMO_POST) return K3S_DEMO_POST[p];
   if (method !== "GET") return {};
   const fixed: Record<string, unknown> = {
-    ...K3S_DEMO, // experimental: k3s
+    ...K3S_DEMO,
     "/api/auth/me": { user: signedIn, csrf: "demo" },
     // the admin is shown setting it up; the auditor has an app and two keys (D99)
     "/api/auth/2fa":
