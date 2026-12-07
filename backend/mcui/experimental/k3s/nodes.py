@@ -16,6 +16,7 @@ import re
 import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Any
 
 # k3s releases we install, checked against the release's own checksums
 VERSION = re.compile(r"^v1\.(\d{2})\.(\d{1,3})\+k3s(\d{1,2})$")
@@ -227,6 +228,109 @@ def snapshot_script(version: str) -> str:
     name = snapshot_name(version)
     save = f"k3s etcd-snapshot save --name {name} >/dev/null"
     return f"set -e\n{save}\nls -1t {SNAPSHOTS} | grep -m1 '^{name}-'"
+
+
+# a snapshot's file name as k3s makes them (``<name>-<node>-<unix time>``, maybe .zip)
+SNAPSHOT_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,250}")
+MANUAL_SNAPSHOT = "mcui-manual"
+
+
+def save_snapshot_script(name: str = MANUAL_SNAPSHOT) -> str:
+    """An etcd snapshot taken now, kept on the node; prints its file's name."""
+    if not re.fullmatch(r"[a-z0-9-]{1,60}", name):
+        raise ValueError(f"not a snapshot name: {name!r}")
+    return (
+        f"set -e\nk3s etcd-snapshot save --name {name} >/dev/null\n"
+        f"ls -1t {SNAPSHOTS} | grep -m1 '^{name}-'"
+    )
+
+
+def list_snapshots_script() -> str:
+    """The node's etcd snapshots: ``name<TAB>bytes<TAB>unix time`` a line (none: no
+    lines). Read from the disk, not the API: a cluster to restore may not answer."""
+    return (
+        f"[ -d {SNAPSHOTS} ] || exit 0\n"
+        f"find {SNAPSHOTS} -maxdepth 1 -type f -printf '%f\\t%s\\t%T@\\n'"
+    )
+
+
+def parse_snapshots(out: str) -> list[dict[str, Any]]:
+    """``list_snapshots_script``'s lines, newest first; odd lines skipped."""
+    rows = []
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 3 or not SNAPSHOT_FILE.fullmatch(parts[0]):
+            continue
+        try:
+            size, at = int(parts[1]), int(float(parts[2]))
+        except ValueError:
+            continue
+        name = parts[0]
+        kind = (
+            "upgrade"
+            if name.startswith("mcui-before-")
+            else "manual"
+            if name.startswith(MANUAL_SNAPSHOT + "-")
+            else "scheduled"
+            if name.startswith("etcd-snapshot-")
+            else "other"
+        )
+        rows.append({"name": name, "size": size, "time": at, "kind": kind})
+    return sorted(rows, key=lambda r: (r["time"], r["name"]), reverse=True)
+
+
+STOP = "systemctl stop k3s"
+
+
+def reset_script(snapshot: str) -> str:
+    """On the first server, k3s stopped: etcd reset to one member from ``snapshot`` (k3s
+    keeps the old data as db/etcd-old-<time>), then k3s started again (not waited for:
+    Ready is asked of Kubernetes). k3s says it's done with "has been reset"; its exit
+    status after a reset differs between releases, so that's what's checked."""
+    if not SNAPSHOT_FILE.fullmatch(snapshot):
+        raise ValueError(f"not a snapshot: {snapshot!r}")
+    path = shlex.quote(f"{SNAPSHOTS}/{snapshot}")
+    return f"""set -uo pipefail
+test -f {path} || {{ echo "no snapshot {snapshot} here" >&2; exit 2; }}
+systemctl stop k3s
+log=$(mktemp)
+timeout 900 k3s server --cluster-reset --cluster-reset-restore-path={path} >"$log" 2>&1
+rc=$?
+if [ $rc -ne 0 ] && ! grep -q 'has been reset' "$log"; then
+  tail -n 20 "$log" >&2; rm -f "$log"; exit $rc
+fi
+rm -f "$log"
+systemctl start --no-block k3s
+"""
+
+
+def forget_passwords_script(names: list[str]) -> str:
+    """k3s's node-password Secrets for these nodes deleted: each sets its own again when
+    it next registers (after a restore, the snapshot's may not be theirs)."""
+    secrets = " ".join(shlex.quote(f"{n}.node-password.k3s") for n in names)
+    return f"k3s kubectl -n kube-system delete secret --ignore-not-found {secrets}"
+
+
+IS_ACTIVE = "systemctl is-active k3s"
+# a worker's k3s restarted after a restore (no binary change: not an upgrade)
+RESTART_AGENT = "systemctl restart --no-block k3s"
+
+
+# where another server's etcd data goes before it joins again: one kept, the older removed
+OLD_ETCD = "/var/lib/rancher/k3s/server/db/etcd-before-restore"
+
+
+def rejoin_script() -> str:
+    """On another server, after the first's reset: its etcd data moved aside (it would
+    hold the old membership), then k3s started: it joins the first again, as when added
+    (its config names the first). Its snapshots stay where they are."""
+    db = "/var/lib/rancher/k3s/server/db"
+    return f"""set -euo pipefail
+systemctl stop k3s || true
+rm -rf {OLD_ETCD}
+if [ -d {db}/etcd ]; then mv {db}/etcd {OLD_ETCD}; fi
+systemctl start --no-block k3s
+"""
 
 
 def drain_script(node: str) -> str:

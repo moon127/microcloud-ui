@@ -197,6 +197,12 @@ async def stacks(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> list[d
     return await _do(k3s.stacks.stacks(project))
 
 
+@router.get("/capacity")
+async def get_capacity(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> dict[str, Any]:
+    """Kubernetes' view of the nodes' room: requests and limits against allocatable (K5k)."""
+    return await _do(k3s.stacks.capacity(project))
+
+
 @router.get("/apps")
 async def list_apps(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> list[dict[str, Any]]:
     return await _do(k3s.stacks.apps(project))

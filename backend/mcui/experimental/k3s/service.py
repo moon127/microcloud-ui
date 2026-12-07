@@ -308,6 +308,9 @@ class K3s:
         # per-user kubeconfigs (K5f): when each project's accounts were last checked
         self._access_at: dict[str, float] = {}
         self._access_task: dict[str, asyncio.Task[None]] = {}
+        self._snapping: set[str] = set()  # an etcd snapshot being taken (K5l review)
+        # a restore's own calls to the API (its accounts), the cluster not live yet
+        self._restore_api: set[str] = set()
         self._access_locks: dict[str, asyncio.Lock] = {}
         self._access_loop: asyncio.Task[None] | None = None
         self._updating: dict[str, asyncio.Task[dict[str, Any]]] = {}
@@ -327,6 +330,14 @@ class K3s:
             "error = 'changing its nodes (' || step || ') was interrupted by a restart: "
             "check the nodes; a worker can be removed and added again', step = '' "
             "WHERE state = 'growing'"
+        )
+        # a restore cut short (K5l): k3s may be stopped on some servers; restoring again
+        # starts from there
+        self.db.execute(
+            "UPDATE exp_k3s_clusters SET state = 'ready', "
+            "error = 'restoring etcd (' || step || ') was interrupted by a restart: k3s may "
+            "be stopped on some servers. Restore again (the same snapshot is still there)', "
+            "step = '' WHERE state = 'restoring'"
         )
         # an upgrade cut short leaves a working cluster, some nodes maybe on the new version
         self.db.execute(
@@ -1593,7 +1604,7 @@ class K3s:
         if row is None:
             raise Problem(f"project {project} has no cluster")
         if (
-            row["state"] in ("creating", "deleting", "upgrading", "growing")
+            row["state"] in ("creating", "deleting", "upgrading", "growing", "restoring")
             and project in self.tasks
             and not self.tasks[project].done()
         ):
@@ -1982,7 +1993,9 @@ class K3s:
         self._start(project, self._upgrade(project, version), "upgrade")
 
     def _busy(self) -> set[str]:
-        return {p for p, t in self.tasks.items() if not t.done()}
+        """Projects with a job running, or a snapshot being taken (a restore or upgrade
+        stopping k3s would break it: K5l review)."""
+        return {p for p, t in self.tasks.items() if not t.done()} | self._snapping
 
     async def _upgrade(self, project: str, version: str) -> None:
         """Snapshot, then each node in turn: drain (with others to take its pods), the new
@@ -2090,6 +2103,223 @@ class K3s:
                 "its port 6443 on the Networks page."
             ),
         )
+
+    # --- etcd snapshots and restoring one (K5l) -----------------------------------------
+
+    def _first(self, project: str, *, ready: bool = True) -> tuple[dict[str, Any], str]:
+        """The cluster and its first server, where snapshots are listed, taken and
+        restored: its config starts etcd (``cluster-init``), the others join it."""
+        row = self.row(project)
+        if row is None:
+            raise Problem(f"project {project} has no cluster")
+        if ready and (row["state"] != "ready" or project in self._busy()):
+            raise Problem(f"the cluster is {row['state']}: wait for it to be ready")
+        first = servers(row)[:1]
+        if not first:
+            raise Problem("the cluster has no servers")
+        return row, first[0]
+
+    async def snapshots(self, project: str) -> dict[str, Any]:
+        """The etcd snapshots on the first server, newest first (from its disk: a
+        cluster that needs restoring may not answer)."""
+        row, first = self._first(project, ready=False)
+        if row["state"] not in ("ready", "restoring"):
+            return {"node": first, "snapshots": []}
+        out = await self._run(
+            self._ops(), project, first, nodes.list_snapshots_script(), "listing snapshots", 60
+        )
+        return {"node": first, "snapshots": nodes.parse_snapshots(out)}
+
+    async def take_snapshot(self, project: str, user: str) -> str:
+        """An etcd snapshot now, on the first server; its file's name."""
+        _, first = self._first(project)
+        self._snapping.add(project)
+        try:
+            out = await self._run(
+                self._ops(), project, first, nodes.save_snapshot_script(), "the etcd snapshot", 300
+            )
+        finally:
+            self._snapping.discard(project)
+        name = out.strip().splitlines()[-1] if out.strip() else nodes.MANUAL_SNAPSHOT
+        self.store.audit(user, "k3s.snapshot", project, detail={"snapshot": name})
+        return name
+
+    async def restore(self, project: str, snapshot: str, user: str) -> None:
+        """Put the cluster back as ``snapshot`` had it (in the background)."""
+        _, first = self._first(project)
+        have = await self.snapshots(project)
+        if snapshot not in {s["name"] for s in have["snapshots"]}:
+            raise Problem(f"{first} has no snapshot {snapshot}")
+        row, _ = self._first(project)  # no await from here to the start (review)
+        self._set(project, state="restoring", step="starting the restore", error="", note="")
+        self._status.pop(project, None)
+        self.store.audit(user, "k3s.restore", project, detail={"snapshot": snapshot, "node": first})
+        self._start(project, self._restore(project, snapshot), "restore")
+
+    async def _restore(self, project: str, snapshot: str) -> None:
+        """k3s's way for embedded etcd: k3s stopped on every server; on the first, etcd
+        reset to one member from the snapshot and k3s started; on the others, their old
+        etcd data moved aside and k3s started, so they join it again, one at a time.
+        Then the workers restarted (their kubelets register again), stray nodes of the
+        cluster's naming removed, and the kubeconfig accounts put back as the app has
+        them (review)."""
+        row = self.row(project)
+        if row is None:
+            return
+        srv = servers(row)
+        first, others = srv[0], srv[1:]
+        workers = list(row["agent_names"])
+
+        def step(text: str) -> None:
+            self._set(project, step=text)
+
+        ops = self._ops()
+        late: list[str] = []
+        try:
+            for n in srv:
+                step(f"stopping k3s on {n}")
+                await self._run(ops, project, n, nodes.STOP, "stopping k3s", 300)
+            step(f"restoring {snapshot} on {first}")
+            await self._run(ops, project, first, nodes.reset_script(snapshot), "the restore", 1200)
+            step(f"waiting for k3s on {first}")
+            await self._wait_active(ops, project, first)
+            await self._wait_ready(ops, project, first, [first])
+            # kubeconfig accounts as the app has them now, as soon as the API answers: one
+            # revoked since (or a person's whose user was made again) comes back with its
+            # old UID, and its old tokens would work again; roles changed since bound
+            # again now (review)
+            step("checking the kubeconfig accounts")
+            self._restore_api.add(project)
+            try:
+                dropped = await self._reconcile_accounts(project)
+                await self._check_access(project)
+            finally:
+                self._restore_api.discard(project)
+            self._access_at[project] = self.clock()
+            # the snapshot's node passwords: a node made again since under the same name
+            # (a worker removed and added) has a new one, and k3s would refuse it (review)
+            if others or workers:
+                await self._run(
+                    ops,
+                    project,
+                    first,
+                    nodes.forget_passwords_script([*others, *workers]),
+                    "the nodes' passwords",
+                )
+            for n in others:  # one at a time: etcd adds one member at a time (review)
+                step(f"{n} joining again")
+                await self._run(ops, project, n, nodes.rejoin_script(), f"{n} joining", 300)
+                # its Ready may be the snapshot's: k3s active (notify: after it joined) is
+                # what's waited for, then Ready (review)
+                await self._wait_active(ops, project, n)
+                await self._wait_ready(ops, project, first, [n])
+            # workers: restarted, so a kubelet the snapshot doesn't know registers again
+            # (its pods keep running: KillMode=process); one that doesn't come back is
+            # said, not a failure (review)
+            for n in workers:
+                step(f"restarting k3s on worker {n}")
+                try:
+                    await self._run(ops, project, n, nodes.RESTART_AGENT, f"restarting {n}", 300)
+                    await self._wait_active(ops, project, n)
+                    await self._wait_ready(ops, project, first, [n])
+                except (Problem, LXDError) as e:
+                    log.warning("k3s restore in %s: worker %s: %s", project, n, e)
+                    late.append(n)
+            step("removing nodes the cluster no longer has")
+            seen = await self._kube_nodes(ops, project, first)
+            ours = {*row["node_names"], *workers}
+            # only the app's own naming: a node joined by hand is left alone (review)
+            mine = re.compile(rf"{re.escape(row['name'])}-\d+")
+            gone = sorted(n for n in seen if n not in ours and mine.fullmatch(n))
+            for n in gone:
+                await self._run(
+                    ops, project, first, nodes.delete_node_script(n), f"removing node {n}"
+                )
+        except Exception as e:
+            if not isinstance(e, (Problem, LXDError)):
+                log.exception("k3s restore in %s", project)
+            log.warning("k3s restore in %s: %s", project, e)
+            self._set(
+                project,
+                state="ready",
+                step="",
+                error=f"restoring {snapshot} failed: {e}. k3s may be stopped on some "
+                "servers: restore again, or another snapshot",
+            )
+            return
+        finally:
+            self._status.pop(project, None)
+        self._set(
+            project,
+            state="ready",
+            step="",
+            note=f"Restored etcd from {snapshot}: Kubernetes is as it was then. What was "
+            "made in it since is gone (apps, Services, claims and their volumes' "
+            "records); kubeconfigs made since stop working (get a new one); LXD volumes "
+            "made since are left on the Volumes page."
+            + (f" Removed from Kubernetes: {', '.join(gone)}." if gone else "")
+            + (
+                f" Kubeconfig accounts revoked since were revoked again: {', '.join(dropped)}."
+                if dropped
+                else ""
+            )
+            + (
+                f" Not back yet: worker {', '.join(late)} (remove it and add it again if it "
+                "stays out)."
+                if late
+                else ""
+            ),
+        )
+        await self._lbs_now(project)
+
+    async def _wait_active(self, ops: Ops, project: str, node: str) -> None:
+        """k3s active on ``node``: a server's unit (Type=notify) only once it has started
+        and joined etcd, so a restored Ready condition isn't taken for it (review)."""
+        end = self.clock() + self.deadlines["ready"]
+        while True:
+            rc, out, _ = await ops.exec(project, node, nodes.IS_ACTIVE, 60)
+            if rc == 0 and out.strip() == "active":
+                return
+            if self.clock() > end:
+                raise Problem(f"k3s on {node} isn't running ({out.strip() or 'no answer'})")
+            await asyncio.sleep(self.poll)
+
+    async def _reconcile_accounts(self, project: str) -> list[str]:
+        """Every kubeconfig account in the cluster that isn't a current record's (the
+        same username and person) deleted, with its bindings: what a restore brought
+        back. Which were."""
+        rows = {r["username"]: r["person"] for r in self.kubeconfig_rows(project)}
+        dropped: list[str] = []
+
+        async def go(k: Kube) -> None:
+            ns = kubeaccess.NAMESPACE
+            try:
+                got = await k.get(f"/api/v1/namespaces/{ns}/serviceaccounts")
+            except KubeError as e:
+                if e.status == 404:  # no kubeconfigs ever made
+                    return
+                raise
+            for sa in got.get("items") or []:
+                meta = sa.get("metadata") or {}
+                name = str(meta.get("name") or "")
+                if not name.startswith("u-"):
+                    continue  # the namespace's default account
+                ann = meta.get("annotations") or {}
+                user = ann.get(kubeaccess.USER_ANNOTATION)
+                if user and kubeaccess.account(user) == name:
+                    if user in rows and rows[user] == ann.get(kubeaccess.PERSON):
+                        continue
+                    await self._unbind(k, user)
+                else:  # not as the app makes them: the account, and its admin binding
+                    await k.delete(f"/api/v1/namespaces/{ns}/serviceaccounts/{name}")
+                    await k.delete(
+                        f"/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/mcui-{name}"
+                    )
+                dropped.append(str(user or name))
+
+        async with self._access_lock(project):
+            await self.stacks._call(project, go)
+        return dropped
 
     async def _lb_all(self, ops: Ops, project: str, row: dict[str, Any]) -> bool:
         """Every node behind the API's load balancer again (best effort, logged); whether
@@ -2617,7 +2847,7 @@ class K3s:
         row = self.row(project)
         if row is None:
             raise Problem(f"project {project} has no cluster")
-        if row["state"] not in LIVE:
+        if row["state"] not in LIVE and project not in self._restore_api:
             raise Problem(f"the cluster is {row['state']}: its apps wait until it's ready")
         return self.kubeconfig(project)
 

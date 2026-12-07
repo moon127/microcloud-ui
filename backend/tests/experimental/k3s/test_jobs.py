@@ -8,7 +8,7 @@ import pytest
 from mcui.experimental.k3s import apps
 from mcui.experimental.k3s import stacks as stacks_mod
 from mcui.experimental.k3s.apps import AppSpec, Env, Mount, Port, Volume
-from mcui.experimental.k3s.stacks import Problem, _about, _run
+from mcui.experimental.k3s.stacks import Owned, Problem, _about, _run
 from tests.experimental.k3s.test_k3s import svc  # noqa: F401
 from tests.experimental.k3s.test_stacks import k8s, stacks  # noqa: F401
 
@@ -134,16 +134,31 @@ def test_runs_said():
 
 
 def test_events_about_runs():
-    for name in (
-        "backup",
-        "backup-29012345",
-        "backup-29012345-bcdfg",
-        "backup-now-bcdfg",
-        "backup-now-bcdfg-x2k9z",
-        "backup-x2k9z",
+    """A CronJob's events: itself, the runs it owns and their pods; a Job's: its pods."""
+    runs = {"backup-29012345", "backup-now-bcdfg"}
+    cron = Owned("CronJob", "backup", {"CronJob": {"backup"}, "Job": runs}, runs)
+
+    def ev(kind, name):
+        return {"involvedObject": {"kind": kind, "name": name}}
+
+    for kind, name in (
+        ("CronJob", "backup"),
+        ("Job", "backup-29012345"),
+        ("Pod", "backup-29012345-bcdfg"),
+        ("Job", "backup-now-bcdfg"),
+        ("Pod", "backup-now-bcdfg-x2k9z"),
     ):
-        assert _about({"involvedObject": {"name": name}}, "backup"), name
-    assert not _about({"involvedObject": {"name": "backup-db"}}, "backup")
+        assert _about(ev(kind, name), cron), name
+    for kind, name in (
+        ("Deployment", "backup-db"),
+        ("Job", "backup-29099999"),  # not one of its runs: another CronJob's
+        ("Pod", "backup-x2k9z"),
+        ("CronJob", "backup-29012345"),  # a run's name, but another kind
+    ):
+        assert not _about(ev(kind, name), cron), name
+    job = Owned("Job", "migrate", {"Job": {"migrate"}}, {"migrate"})
+    assert _about(ev("Pod", "migrate-x2k9z"), job)
+    assert not _about(ev("Pod", "migrate-db-x2k9z"), job)
 
 
 async def test_a_scheduled_job(k8s, stacks):  # noqa: F811

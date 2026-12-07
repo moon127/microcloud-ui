@@ -23,7 +23,7 @@ export interface Cluster {
   version: string;
   dns: string[];
   api_address: string;
-  state: "creating" | "ready" | "failed" | "deleting" | "upgrading" | "growing";
+  state: "creating" | "ready" | "failed" | "deleting" | "upgrading" | "growing" | "restoring";
   /** its workers (k3s agents, K5g); the rest of its nodes are servers */
   agent_names?: string[];
   step: string;
@@ -125,6 +125,7 @@ export const STATE: Record<Cluster["state"], string> = {
   deleting: "being deleted",
   upgrading: "being upgraded",
   growing: "changing its nodes",
+  restoring: "restoring etcd",
 };
 
 const base = "/api/experimental/k3s";
@@ -169,6 +170,17 @@ export const kubeconfigUrl = (project: string) => `${p(project)}/cluster/kubecon
 /** A worker, or two more servers (one to three), K5g. */
 export const addNodes = (project: string, kind: "agent" | "servers") => send<{ status: string }>("POST", `${p(project)}/cluster/nodes`, { kind });
 export const removeNode = (project: string, node: string) => send<{ status: string }>("DELETE", `${p(project)}/cluster/nodes/${encodeURIComponent(node)}`);
+
+/** An etcd snapshot on the cluster's first server (K5l): its file, bytes, unix time */
+export interface EtcdSnapshot {
+  name: string;
+  size: number;
+  time: number;
+  kind: "upgrade" | "manual" | "scheduled" | "other";
+}
+export const fetchEtcdSnapshots = (project: string) => api<{ node: string; snapshots: EtcdSnapshot[] }>(`${p(project)}/cluster/snapshots`);
+export const takeEtcdSnapshot = (project: string) => send<{ snapshot: string }>("POST", `${p(project)}/cluster/snapshots`);
+export const restoreEtcd = (project: string, snapshot: string) => send<{ status: string }>("POST", `${p(project)}/cluster/restore`, { snapshot });
 
 /** A per-user kubeconfig (K5f): whose, as what, until when (the token isn't kept). */
 export interface KubeconfigRow {
@@ -593,6 +605,32 @@ export const runJob = (project: string, stack: string, app: string) =>
 export const pauseJob = (project: string, stack: string, app: string, paused: boolean) =>
   send<{ status: string }>("POST", `${one(project, stack, app)}/pause`, { paused });
 export const fetchUpdates = (project: string) => api<Updates>(`${p(project)}/updates`);
+
+/** Kubernetes' view of a node's room (K5k): cores and bytes */
+export interface NodeRoom {
+  name: string;
+  ready: boolean;
+  schedulable: boolean;
+  cpu: number;
+  memory: number;
+  pods_max: number;
+  cpu_requests: number;
+  cpu_limits: number;
+  memory_requests: number;
+  memory_limits: number;
+  pods: number;
+  /** pods with a container that has no memory limit */
+  unlimited: number;
+}
+export interface Capacity {
+  nodes: NodeRoom[];
+  total: Omit<NodeRoom, "name" | "ready" | "schedulable">;
+  pending: { namespace: string; name: string; why: string }[];
+  /** unplaceable pods outside the app's stacks: counted, not named */
+  pending_elsewhere: number;
+  pending_more: number;
+}
+export const fetchCapacity = (project: string) => api<Capacity>(`${p(project)}/capacity`);
 export const checkUpdates = (project: string) => send<Updates>("POST", `${p(project)}/updates/check`);
 
 /** ``image`` pinned to ``digest``, its tag kept to read: a fixed tag's new build. */

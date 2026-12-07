@@ -98,6 +98,11 @@ class FakeOps:
         self.features_networks = "false"
         self.fail_lbs_list = False
         self.fail_vm: set[str] = set()  # LXD refuses these VMs (a quota, say; K5g)
+        # etcd snapshots on each node's disk (K5l): name, bytes, unix time
+        self.snapshot_files: dict[str, list[tuple[str, int, int]]] = {}
+        self.fail_reset = False
+        self.stopped: set[str] = set()
+        self.never_up: set[str] = set()  # k3s never comes back on these (K5l)
         self.no_kube: set[str] = set()  # workers: no kubeconfig, kubectl refused (K5g)
 
     async def uplink_of(self, project, network):
@@ -178,6 +183,24 @@ class FakeOps:
             return 1, "", "The connection to the server localhost:8080 was refused"
         if "get nodes -o json" in script:
             return 0, nodes_json(self.versions), ""
+        if "-printf" in script and "snapshots" in script:
+            rows = self.snapshot_files.get(name, [])
+            return 0, "".join(f"{n}\t{s}\t{t}.25\n" for n, s, t in rows), ""
+        if "--cluster-reset" in script:
+            if self.fail_reset:
+                return 1, "", "etcd: snapshot file is corrupt"
+            self.stopped.discard(name)
+            return 0, "", ""
+        if script == "systemctl is-active k3s":
+            if name in self.stopped or name in self.never_up:
+                return 3, "inactive\n", ""
+            return 0, "active\n", ""
+        if script == "systemctl stop k3s":
+            self.stopped.add(name)
+            return 0, "", ""
+        if "etcd-before-restore" in script:
+            self.stopped.discard(name)
+            return 0, "", ""
         if "etcd-snapshot save" in script:
             if self.fail_snapshot:
                 return 1, "", "etcd: no leader"
@@ -188,7 +211,7 @@ class FakeOps:
                 return 1, "", "cannot evict pod as it would violate the pod's disruption budget"
         if "kubectl uncordon" in script:
             self.cordoned.discard(name)
-        if "systemctl restart k3s" in script:  # an upgrade
+        if "systemctl restart k3s" in script and "releases/download" in script:  # an upgrade
             if name in self.fail_upgrade:
                 return 1, "", "sha256sum: WARNING: 1 computed checksum did NOT match"
             tag = script.split("releases/download/", 1)[1].split("/", 1)[0]

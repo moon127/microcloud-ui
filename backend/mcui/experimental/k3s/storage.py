@@ -33,14 +33,19 @@ QUANTITY = re.compile(
 )
 
 
-def gib(quantity: str) -> float:
-    """A Kubernetes quantity (``10Gi``, ``5G``, ``512Mi``, ``12e9``) in GiB; 0 if it
-    isn't one."""
-    m = QUANTITY.match(quantity.strip()) if quantity else None
+def quantity(q: str) -> float:
+    """A Kubernetes quantity (``10Gi``, ``5G``, ``512Mi``, ``12e9``, ``250m``) as a number
+    (bytes, cores); 0 if it isn't one."""
+    m = QUANTITY.match(q.strip()) if q else None
     if not m:
         return 0.0
     scale = 10.0 ** int(m.group(3)) if m.group(3) else UNITS[m.group(2) or ""]
-    return float(m.group(1)) * scale / 2**30
+    return float(m.group(1)) * scale
+
+
+def gib(q: str) -> float:
+    """A Kubernetes quantity in GiB; 0 if it isn't one."""
+    return quantity(q) / 2**30
 
 
 def lxd_volume(pv: str) -> str:

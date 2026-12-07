@@ -49,6 +49,58 @@ why. Volumes (Ceph, local pools, network shares) aren't in the disk figure: the 
 page has those. Kubernetes' own view (what pods ask for against what a node can give)
 isn't shown: `kubectl describe nodes` has it.
 
+**Room for pods (K5k):** Kubernetes' own view, under the nodes: for each node, the CPU
+and memory its pods **request** against what it can give them (its *allocatable*: the
+VM's less what k3s and the system keep), their **limits**, and its pods against the
+most it takes (110 by default). Kubernetes places a pod only where its requests fit,
+whatever the node is using at the moment (the figures above), so a node can be nearly
+idle and still full. Limits can add up to more than a node has (said with a
+percentage); a pod with no memory limit may take all of it (counted). **All** adds up
+the Ready nodes that take new pods (not cordoned). Pods the scheduler can't place
+anywhere are listed with its reason (`0/3 nodes are available: 3 Insufficient
+memory`): give the app smaller requests, or the cluster another worker. The cluster's
+own pods count in the figures. Pods that can't be placed are named only in the app's
+stacks (which every viewer may read); elsewhere (the cluster's own namespaces, ones
+made with kubectl or Helm) they're counted. Anyone who sees the project sees it.
+
+![Room for pods, and a pod that can't be placed](../screenshots/k3s-capacity.png)
+
+**etcd snapshots and restoring one (K5l):** Kubernetes keeps everything it knows (apps,
+Services, claims, secrets, its nodes) in etcd. Under **etcd snapshots and restoring one**
+on a ready cluster's page (those who manage the project), the snapshots on its first
+server, newest first: k3s's own (every 12 hours), the ones taken before each upgrade,
+and ones taken with **Take a snapshot now**. k3s keeps the newest five of each name
+(its retention), so older ones go as new ones are taken. **Restore** puts
+Kubernetes back as the snapshot had it, k3s's way:
+
+1. k3s is stopped on every server (workers and running pods carry on; the API is down);
+2. on the first server, etcd is reset to that snapshot, and k3s starts again;
+3. kubeconfig accounts are put back as the app has them now: one revoked since (it
+   comes back with the snapshot, and its old tokens would work again) is deleted
+   again, and roles changed since are applied;
+4. each other server's etcd data is moved aside (`db/etcd-before-restore`), and it
+   joins the first again, one at a time, as when it was added;
+5. each worker's k3s is restarted (its pods keep running), so one the snapshot doesn't
+   know registers again; the snapshot's node passwords are forgotten first, as a
+   worker removed and added again since has a new one;
+6. nodes of the cluster's naming that it no longer has are removed from Kubernetes (a
+   node you joined by hand is left alone).
+
+What it means for what you made since: apps, Services, claims and secrets made since
+are gone, and ones deleted since come back; kubeconfigs made since stop working (get a
+new one: the kubeconfigs list still shows them until they expire); volumes made since
+stay in LXD (on the Volumes page) with no claim; a claim deleted since comes back
+without its volume; a network share is as Kubernetes had it (change it again if its
+account changed since; a share deleted since comes back in its stacks). A worker that
+doesn't come back is said in the note. Your volumes' data isn't in etcd: snapshot
+those on the Volumes page. Only the first server's snapshots are offered: its config
+starts etcd, the others join it, so it's the one to restore on. If the first server's
+VM is lost, restoring is by hand (k3s's docs). A restore that fails says why and leaves
+k3s maybe stopped on some servers: restore again, or another snapshot. Restores and
+snapshots are audited (`k3s.restore`, `k3s.snapshot`).
+
+![Restoring an etcd snapshot](../screenshots/k3s-restore.png)
+
 **Adding and removing nodes (K5g):** under the nodes on a ready cluster's page (those who
 manage the project):
 
@@ -198,7 +250,10 @@ routers the next address there without checking load balancers.
 - **An app's page:** its image, ready replicas, what it's reached as, its volume and the
   names of its secret values; its pods (status, restarts, node); a pod's **logs**, the
   last 500 lines and **Follow** for new ones (for up to ten minutes at a time); its recent
-  events. **Restart** (a rolling restart), **Scale** and **Delete** (which asks whether to
+  events: its workload's and what Kubernetes says it owns (a Deployment's ReplicaSets
+  and their pods, a scheduled job's runs and theirs, a StatefulSet's pods and claims),
+  its Services, Ingresses and own claim (where a volume that can't be made says why),
+  never another app's in the stack, however alike their names. **Restart** (a rolling restart), **Scale** and **Delete** (which asks whether to
   keep its volume) for those who may manage.
 - **Apps made otherwise** (with kubectl or Helm) are listed, and shown read-only.
 - **Limits:** an app's name is at most 40 characters (its pods' names stay whole); at
@@ -895,9 +950,8 @@ older one would take the upgraded nodes back, which Kubernetes doesn't support),
 older than a node runs. The cluster
 can't be deleted while an upgrade runs; a restart of the app during one says so on the
 cluster. The API address and the kubeconfig stay available throughout. The app asks for
-the channels in the background: a page never waits on update.k3s.io. The CSI driver's chart is pinned and isn't changed. Restoring the snapshot is by
-hand for now (`k3s server --cluster-reset --cluster-reset-restore-path=…`, see k3s's
-docs). Upgrades are audited (`k3s.upgrade`). While an
+the channels in the background: a page never waits on update.k3s.io. The CSI driver's chart is pinned and isn't changed. The snapshot can be restored
+from the cluster's page (below). Upgrades are audited (`k3s.upgrade`). While an
 upgrade is available, an **info alert** says so ("k3s v1.38.2+k3s1 available for lab's
 cluster", linking to the cluster). It stays open through the upgrade and clears when
 there's nothing newer to offer. An upgrade that stopped part-way also raises a
@@ -930,7 +984,8 @@ made, by name, are deleted. The project must have its own storage volumes
   is fixed. Until then a project admin can see a cluster, and nothing more: making,
   upgrading and deleting one, and its kubeconfig, are for cluster admins.
 - **One cluster per project.** Nodes are VMs only.
-- **Not yet:** restoring the cluster from its etcd snapshot (the upgrade takes one; restoring is `k3s server --cluster-reset` by hand). GPUs are parked; container nodes are dropped (VMs only, owner 2026-12-07).
+- **Not yet:** GPUs are parked; container nodes are dropped (VMs only, owner
+  2026-12-07). Restoring when the first server's VM is lost is by hand.
 
 ## Live tests
 
@@ -964,6 +1019,10 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K25 | An app on `nginx:1.26` and one on `latest`; Check images now | 1.26: a newer version in its major (Use it updates); `latest`: current until the tag moves; a private registry's image checked with its credentials |
 | K26 | Helm: install a small chart (e.g. a single-pod one) into a new stack with a value set; change its version; uninstall it; delete a stack with a chart in it | The release listed (deployed, revision 1 then 2), its Job's log; the value in effect; uninstalled and gone from the list; the stack's chart uninstalled before the stack goes |
 | K27 | Per-user kubeconfigs: a viewer's and an admin's; `kubectl auth can-i` with each; demote the admin to viewer (wait a minute); revoke one; download in Firefox and Safari | The viewer reads pods in a stack, not Secrets, nothing in kube-system; the admin anything; demoted, the admin's can no longer create; revoked: Unauthorized within about 15 s; the file saved in each browser |
+| K29 | (Done by the session on 2026-12-07, one node, through the service; yours in the browser.) A small one-node cluster: deploy an app; Take a snapshot now; delete the app and deploy another; Restore the snapshot | The API down for a minute or two; the first app back, the second gone (its volume left in LXD); a kubeconfig made before still works; the note says what was restored |
+| K30 | (With the headroom) three servers and a worker: Restore a snapshot from before the worker was added | Every server stopped, the first restored, the others joined again (etcd three members); the worker Ready again; the API's load balancer answers |
+| K31 | Room for pods: an app asking for more memory than a node has free | Its pod listed as can't be placed, with the scheduler's reason; the figures add up with `kubectl describe nodes` |
+| K32 | Two apps in a stack named `api` and `api-2`; break `api-2`'s image | `api`'s page shows none of `api-2`'s events |
 | K28 | A small one-node cluster: add a worker, deploy an app with two replicas; remove the worker; (with the headroom) make a one-node cluster highly available | The worker Ready with no control-plane role, a pod on it; removed: drained, gone from `kubectl get nodes` and LXD; HA: three servers, etcd three members, the API's load balancer on all three |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
@@ -1357,6 +1416,8 @@ stacks for the rest, revocable, following role changes within a minute.
 | **K5f** | Per-user kubeconfigs: a ServiceAccount and token each, `cluster-admin` or `view` in the stacks as the role says, revocable, kept in step with roles | small |
 | **K5g** | Nodes: a worker added (a k3s agent) or removed (drained, deleted); one server to three; upgrades take workers after servers | medium |
 | **K5j** | What the nodes use: each VM's CPU, memory and root disk in the nodes table, and graphs (the app's own instance metrics) | small |
+| **K5k** | Room for pods: Kubernetes' requests and limits against each node's allocatable, the pods it can't place; an app's events by ownership | small |
+| **K5l** | etcd snapshots listed and taken, and restoring one (one server or three) | medium |
 | **K5** | Later: GPUs for transcoding (parked: no member has one; owner, 2026-12-07). Container nodes dropped (owner, 2026-12-07: VM isolation for Kubernetes) | small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each

@@ -4,6 +4,8 @@ import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import Confirm from "../../Confirm";
 import { useApi, type ApiState } from "../../useApi";
+import Capacity from "./Capacity";
+import Snapshots from "./Snapshots";
 import { UseCell, UsageGraphs } from "./Usage";
 import { useNodeUsage } from "./nodeUsage";
 import {
@@ -59,7 +61,7 @@ export default function ClusterPage() {
     `k3s:cluster:${project}:${version}:${tick}`,
     () =>
       fetchCluster(project).then((r) => {
-        setMoving(["creating", "deleting", "upgrading", "growing"].includes(r.cluster?.state ?? ""));
+        setMoving(["creating", "deleting", "upgrading", "growing", "restoring"].includes(r.cluster?.state ?? ""));
         return r;
       }),
     moving ? 4000 : 30_000,
@@ -90,7 +92,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
   const [keep, setKeep] = useState(true);
   const [upgradeTo, setUpgradeTo] = useState<string | null>(null);
   const manage = access.can(c.project, "manage");
-  const busy = c.state === "creating" || c.state === "deleting" || c.state === "upgrading" || c.state === "growing";
+  const busy = c.state === "creating" || c.state === "deleting" || c.state === "upgrading" || c.state === "growing" || c.state === "restoring";
   const [nodeAction, setNodeAction] = useState<{ add?: "agent" | "servers"; remove?: string } | null>(null);
   const live = c.state === "ready" || c.state === "upgrading" || c.state === "growing";
   // servers first, then workers: drained when there's more than one node (K5g review)
@@ -229,6 +231,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
           )}
         </Confirm>
       )}
+      {live && <Capacity project={c.project} />}
       {live && <Kubeconfigs project={c.project} adminFile={manage && c.kubeconfig_set} />}
       {live && <Apps project={c.project} />}
       {live && <Exposed c={c} />}
@@ -279,6 +282,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
           </p>
         </Confirm>
       )}
+      {manage && (c.state === "ready" || c.state === "restoring") && <Snapshots c={c} onRestore={onDeleted} />}
       {manage && !busy && (
         <p>
           <button type="button" className="danger" onClick={() => setDeleting(true)}>

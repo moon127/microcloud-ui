@@ -22,6 +22,7 @@ COLLECTIONS = {
     "namespaces",
     "deployments",
     "statefulsets",
+    "replicasets",
     "jobs",
     "cronjobs",
     "helmcharts",
@@ -269,17 +270,46 @@ async def test_an_apps_page(k8s, stacks):
             ],
         },
     }
-    for i, (obj, msg) in enumerate(
+    # its ReplicaSet, owned by its Deployment; another app's whose name looks like one;
+    # one left by an earlier web (deleted and made again: another UID)
+    k8s.objects["/apis/apps/v1/namespaces/shop/deployments/web"]["metadata"]["uid"] = "u1"
+    rs = "/apis/apps/v1/namespaces/shop/replicasets"
+    owner = [{"kind": "Deployment", "name": "web", "uid": "u1"}]
+    k8s.objects[f"{rs}/web-5c6b8d7f4"] = {
+        "metadata": {
+            "name": "web-5c6b8d7f4",
+            "ownerReferences": [{"kind": "Deployment", "name": "web", "uid": "u0"}],
+        },
+    }
+    k8s.objects[f"{rs}/web-7d4b9c6f5"] = {
+        "metadata": {"name": "web-7d4b9c6f5", "ownerReferences": owner},
+    }
+    k8s.objects[f"{rs}/web-bcdfghj-7d4b9c"] = {
+        "metadata": {
+            "name": "web-bcdfghj-7d4b9c",
+            "ownerReferences": [{"kind": "Deployment", "name": "web-bcdfghj"}],
+        },
+    }
+    for i, (kind, obj, msg) in enumerate(
         [
-            ("web-7d4b9c6f5-x2kq9", "Back-off pulling image"),
-            ("web-7d4b9c6f5", "Created pod"),
-            ("web-db", "another app's"),
-            ("web-backup", "another app's, too"),
+            ("Pod", "web-7d4b9c6f5-x2kq9", "Back-off pulling image"),
+            ("ReplicaSet", "web-7d4b9c6f5", "Created pod"),
+            ("Deployment", "web", "Scaled up"),
+            ("Deployment", "web-db", "another app's"),
+            ("Deployment", "web-backup", "another app's, too"),
+            # name-alike apps: web-2 (a StatefulSet's pod name), web-bcdfghj (a hash)
+            ("Deployment", "web-2", "another app's, web-2"),
+            ("ReplicaSet", "web-bcdfghj-7d4b9c", "another app's ReplicaSet"),
+            ("Pod", "web-bcdfghj-7d4b9c-x2kq9", "another app's pod"),
+            ("Pod", "web-x2kq9", "not a pod of web's"),
+            ("ReplicaSet", "web-5c6b8d7f4", "an earlier web's"),
+            ("Service", "web-public", "its address"),
+            ("Ingress", "web-2", "another app's Ingress"),
         ]
     ):
         k8s.objects[f"{base}/events/e{i}"] = {
             "metadata": {"name": f"e{i}"},
-            "involvedObject": {"name": obj},
+            "involvedObject": {"kind": kind, "name": obj},
             "type": "Warning",
             "reason": "BackOff",
             "message": msg,
@@ -290,7 +320,12 @@ async def test_an_apps_page(k8s, stacks):
     assert a["secret_keys_set"] == ["API_KEY"]  # names, never values
     [pod] = a["pods"]
     assert pod["reason"] == "ImagePullBackOff" and pod["restarts"] == 2 and pod["node"] == "dev-1"
-    assert [e["message"] for e in a["events"]] == ["Back-off pulling image", "Created pod"]
+    assert {e["message"] for e in a["events"]} == {
+        "Back-off pulling image",
+        "Created pod",
+        "Scaled up",
+        "its address",
+    }
     assert "listening" in await stacks.logs("lab", "shop", "web", "web-7d4b9c6f5-x2kq9", "web", 100)
     # a viewer reads the app's pods' logs only: not another app's, not the system's
     k8s.objects[f"{base}/pods/other-1"] = {"metadata": {"name": "other-1", "labels": {}}}
@@ -439,6 +474,9 @@ async def test_app_routes(svc, k8s):  # noqa: F811
         r = await c.post(f"{base}/apps", json=body, headers=h)
         assert r.status_code == 403, r.text
         assert (await c.get(f"{base}/apps")).json() == []
+        # Kubernetes' view of the room: anyone who sees the project (K5k)
+        r = await c.get(f"{base}/capacity")
+        assert r.status_code == 200 and r.json()["pending"] == []
     async with client(app) as c:
         h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
         r = await c.post(f"{base}/apps", json=body, headers=h)

@@ -230,6 +230,8 @@ export const PAGES: {
   { file: "audit.png", path: "/audit", wait: "before-upgrade" },
   { file: "k3s-cluster.png", path: "/kubernetes/lab", wait: "apps-3", full: true, experimental: ["k3s"] }, // experimental: k3s
   { file: "k3s-letsencrypt.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("button", { name: "Change Let's Encrypt" }).click(); await t.getByRole("region", { name: "Web address" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, experimental: ["k3s"] }, // experimental: k3s
+  { file: "k3s-restore.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByText("etcd snapshots and restoring one").click(); await t.getByRole("table", { name: "etcd snapshots" }).getByRole("button", { name: "Restore" }).nth(1).click(); await t.getByRole("dialog").waitFor(); }, experimental: ["k3s"] }, // experimental: k3s
+  { file: "k3s-capacity.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("region", { name: "Capacity" }).getByText("Insufficient memory", { exact: false }).waitFor(); await t.getByRole("region", { name: "Capacity" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, experimental: ["k3s"] }, // experimental: k3s
   { file: "k3s-clusters.png", path: "/kubernetes", wait: "203.0.113.65", full: true, experimental: ["k3s"] }, // experimental: k3s
   { file: "k3s-app.png", path: "/kubernetes/lab/apps/shop/web", wait: "listening on :8080", experimental: ["k3s"] }, // experimental: k3s
   { file: "k3s-job.png", path: "/kubernetes/lab/apps/shop/backup", wait: "wrote /backups", experimental: ["k3s"] }, // experimental: k3s

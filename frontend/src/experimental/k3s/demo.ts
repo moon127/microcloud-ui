@@ -345,6 +345,48 @@ export const K3S_DEMO: Record<string, unknown> = {
       { username: "ops-bot", role: "cluster-admin", issued_at: 1762500000, expires_at: 1770276000 },
     ],
   },
+  // etcd snapshots on the first server (K5l), newest first
+  "/api/experimental/k3s/projects/lab/cluster/snapshots": {
+    node: "apps-1",
+    snapshots: [
+      { name: "etcd-snapshot-apps-1-1762862400", size: 9_437_216, time: 1_762_862_400, kind: "scheduled" },
+      { name: "mcui-manual-apps-1-1762851600", size: 9_402_400, time: 1_762_851_600, kind: "manual" },
+      { name: "etcd-snapshot-apps-1-1762819200", size: 9_371_680, time: 1_762_819_200, kind: "scheduled" },
+      { name: "mcui-before-v1-37-2-k3s1-apps-1-1762805400", size: 9_120_768, time: 1_762_805_400, kind: "upgrade" },
+    ],
+  },
+  // Kubernetes' view of the room (K5k): allocatable a little under each VM's 4 CPU / 8 GiB
+  "/api/experimental/k3s/projects/lab/capacity": (() => {
+    const G = 1024 ** 3;
+    const nodes = [
+      [1.35, 2.6, 3.4 * G, 5.1 * G, 21, 6],
+      [0.95, 1.9, 2.7 * G, 4.0 * G, 14, 3],
+      [0.8, 1.6, 2.2 * G, 3.5 * G, 12, 2],
+      [2.9, 5.5, 5.9 * G, 7.4 * G, 18, 4],
+    ].map(([cr, cl, mr, ml, pods, unlimited], i) => ({
+      name: `apps-${i + 1}`,
+      ready: true,
+      schedulable: true,
+      cpu: 4,
+      memory: 7.6 * G,
+      pods_max: 110,
+      cpu_requests: cr,
+      cpu_limits: cl,
+      memory_requests: mr,
+      memory_limits: ml,
+      pods,
+      unlimited,
+    }));
+    const sum = (k: keyof (typeof nodes)[number]) => nodes.reduce((a, n) => a + (n[k] as number), 0);
+    const keys = ["cpu", "memory", "pods_max", "cpu_requests", "cpu_limits", "memory_requests", "memory_limits", "pods", "unlimited"] as const;
+    return {
+      nodes,
+      total: Object.fromEntries(keys.map((k) => [k, sum(k)])),
+      pending: [{ namespace: "shop", name: "search-5f7d9c8b6-x2kq9", why: "0/4 nodes are available: 4 Insufficient memory. preemption: 0/4 nodes are available: 4 No preemption victims found for incoming pod." }],
+      pending_elsewhere: 0,
+      pending_more: 0,
+    };
+  })(),
   "/api/experimental/k3s/projects/lab/updates": {
     at: 1762840800,
     error: "",

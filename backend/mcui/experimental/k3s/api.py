@@ -213,6 +213,47 @@ async def delete_cluster(
     return {"status": "deleting"}
 
 
+@router.get("/projects/{project}/cluster/snapshots")
+async def list_snapshots(project: ProjectName, _: ProjectManageDep, k3s: K3sDep) -> dict[str, Any]:
+    """The etcd snapshots on the cluster's first server (K5l)."""
+    try:
+        return await k3s.snapshots(project)
+    except Problem as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except LXDError as e:
+        raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+
+
+@router.post("/projects/{project}/cluster/snapshots")
+async def take_snapshot(
+    project: ProjectName, session: ProjectManageDep, k3s: K3sDep
+) -> dict[str, str]:
+    try:
+        return {"snapshot": await k3s.take_snapshot(project, session.user.username)}
+    except Problem as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except LXDError as e:
+        raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+
+
+class Restore(BaseModel):
+    snapshot: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,250}$")
+
+
+@router.post("/projects/{project}/cluster/restore")
+async def restore_cluster(
+    project: ProjectName, body: Restore, session: ProjectManageDep, k3s: K3sDep
+) -> dict[str, str]:
+    """Put Kubernetes back as an etcd snapshot had it (K5l): in the background."""
+    try:
+        await k3s.restore(project, body.snapshot, session.user.username)
+    except Problem as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except LXDError as e:
+        raise HTTPException(status_code=502, detail=f"LXD: {e}") from e
+    return {"status": "restoring"}
+
+
 class Web(BaseModel):
     enabled: bool
     address: str = Field(default="", max_length=15)  # "": the next free one

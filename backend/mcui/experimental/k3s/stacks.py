@@ -18,10 +18,10 @@ import math
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from mcui.experimental.k3s import apps, certs, helm, images, kube, shares, storage
+from mcui.experimental.k3s import apps, capacity, certs, helm, images, kube, shares, storage
 from mcui.experimental.k3s.apps import AppSpec
 from mcui.experimental.k3s.kube import Kube, KubeError
 
@@ -182,6 +182,39 @@ class Stacks:
 
     # --- looking ----------------------------------------------------------------------
 
+    async def capacity(self, project: str) -> dict[str, Any]:
+        """Kubernetes' view of the nodes' room: allocatable against pods' requests and
+        limits, and the pods it can't place (K5k)."""
+
+        async def go(k: Kube) -> dict[str, Any]:
+            nodes = (await k.get("/api/v1/nodes")).get("items") or []
+            pods: list[dict[str, Any]] = []
+            more = ""
+            for _ in range(capacity.MAX_PAGES):  # in pages: a body has a size cap (review)
+                params = {
+                    "fieldSelector": "status.phase!=Succeeded,status.phase!=Failed",
+                    "limit": str(capacity.PAGE),
+                }
+                if more:
+                    params["continue"] = more
+                got = await k.get("/api/v1/pods", **params)
+                pods += got.get("items") or []
+                more = str((got.get("metadata") or {}).get("continue") or "")
+                if not more:
+                    break
+            # named only in the app's stacks, which viewers may read (K5f; review)
+            sel = ",".join(f"{a}={b}" for a, b in apps.MANAGED.items())
+            nss = (await k.get("/api/v1/namespaces", labelSelector=sel)).get("items") or []
+            named = {
+                str((n.get("metadata") or {}).get("name"))
+                for n in nss
+                if (n.get("metadata") or {}).get("name") not in SYSTEM
+            }
+            return capacity.summary(nodes, pods, named)
+
+        result: dict[str, Any] = await self._call(project, go)
+        return result
+
     async def stacks(self, project: str) -> list[dict[str, Any]]:
         """The app's stacks, and the cluster's other namespaces (not the system ones)."""
 
@@ -257,6 +290,7 @@ class Stacks:
                 else []
             )
             runs = await _runs(k, stack, d)
+            owned = await _owned(k, stack, d, runs)
             events = (await k.get(f"{_ns(stack)}/events", limit="500")).get("items") or []
             secret_keys: list[str] = []
             form = apps.form_of(d)
@@ -320,8 +354,8 @@ class Stacks:
                 "pods": sorted([_pod(p) for p in pods], key=lambda p: p["name"]),
                 # a job's runs (K5d), newest first; None for an app that serves
                 "runs": runs,
-                # the Deployment's, its ReplicaSets' (name-<hash>) and pods'
-                "events": [_event(e) for e in sorted(events, key=_event_time) if _about(e, name)][
+                # its own objects' (what it owns, by Kubernetes' owner references)
+                "events": [_event(e) for e in sorted(events, key=_event_time) if _about(e, owned)][
                     -50:
                 ],
             }
@@ -1890,21 +1924,79 @@ def _pod(p: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _about(e: dict[str, Any], app: str) -> bool:
-    """An event of the app's Deployment, a ReplicaSet (``app-<hash>``) or a pod
-    (``app-<hash>-<id>``); a StatefulSet's pods (``app-<n>``) and claims (``data-app-<n>``,
-    where a local volume's troubles show; K5a review); not of another app whose name
-    starts the same (``app-db``)."""
-    obj = str((e.get("involvedObject") or {}).get("name", ""))
-    a = re.escape(app)
-    return obj == app or bool(
-        re.fullmatch(
-            rf"{a}-{SUFFIX}{{6,10}}(-{SUFFIX}{{5}})?|{a}-\d+|data-{a}-\d+"
-            # a job's pods, a CronJob's runs and their pods, a run started by hand (K5d)
-            rf"|{a}-{SUFFIX}{{5}}|{a}-\d+-{SUFFIX}{{5}}|{a}-now-{SUFFIX}{{5}}(-{SUFFIX}{{5}})?",
-            obj,
-        )
+@dataclass
+class Owned:
+    """What an app's events can be about: its workload (``kind``/``name``), the objects it
+    owns by name and kind (a Deployment's ReplicaSets, a CronJob's Jobs), and the parents
+    whose pods are ``<parent>-<5 letters>`` (those ReplicaSets and Jobs, or a Job itself)."""
+
+    kind: str
+    name: str
+    names: dict[str, set[str]] = field(default_factory=dict)
+    parents: set[str] = field(default_factory=set)
+
+
+async def _owned(
+    k: Kube, stack: str, d: dict[str, Any], runs: list[dict[str, Any]] | None
+) -> Owned:
+    """What the app owns now, by owner reference (UID too), not by its name's prefix: an
+    app ``api`` isn't another's ``api-2`` (review, K5d-K5g)."""
+    meta = d.get("metadata") or {}
+    kind, name = str(d.get("kind") or "Deployment"), str(meta.get("name") or "")
+    o = Owned(kind, name, {kind: {name}})
+    # its Services and Ingresses, by the names the app gives them, and its own claim
+    # (where provisioning failures show; review)
+    o.names["Service"] = {name, apps.public_name(name)}
+    o.names["Ingress"] = set(apps.ingress_names(name))
+    volume = (apps.form_of(d) or {}).get("volume") or {}
+    if volume and kind != "StatefulSet":
+        o.names["PersistentVolumeClaim"] = {str(volume.get("claim") or f"{name}-data")}
+    if kind == "Deployment":
+        rss = (await k.get(f"/apis/apps/v1/namespaces/{kube.name(stack)}/replicasets")).get(
+            "items"
+        ) or []
+        mine = {
+            str((r.get("metadata") or {}).get("name"))
+            for r in rss
+            if _owned_by(r, "Deployment", meta)
+        }
+        o.names["ReplicaSet"] = mine
+        o.parents = set(mine)
+    elif kind == "Job":
+        o.parents = {name}
+    elif kind == "CronJob":
+        jobs = {str(r["name"]) for r in runs or []}
+        o.names["Job"] = jobs
+        o.parents = jobs
+    return o
+
+
+def _owned_by(obj: dict[str, Any], kind: str, meta: dict[str, Any]) -> bool:
+    return any(
+        r.get("kind") == kind
+        and r.get("name") == meta.get("name")
+        and r.get("uid", meta.get("uid")) == meta.get("uid")
+        for r in (obj.get("metadata") or {}).get("ownerReferences") or []
     )
+
+
+def _about(e: dict[str, Any], o: Owned) -> bool:
+    """An event of the app's workload or what it owns, by the object's kind and name: a
+    ReplicaSet or Job it owns, a pod of one (``<parent>-<5>``), a StatefulSet's pods
+    (``app-<n>``) and claims (``data-app-<n>``, where a local volume's troubles show; K5a
+    review). Another app's objects never match, whatever its name."""
+    inv = e.get("involvedObject") or {}
+    kind, obj = str(inv.get("kind") or ""), str(inv.get("name") or "")
+    if obj in o.names.get(kind, ()):
+        return True
+    a = re.escape(o.name)
+    if kind == "Pod":
+        if o.kind == "StatefulSet" and re.fullmatch(rf"{a}-\d+", obj):
+            return True
+        return any(re.fullmatch(rf"{re.escape(p)}-{SUFFIX}{{5}}", obj) for p in o.parents)
+    if kind == "PersistentVolumeClaim" and o.kind == "StatefulSet":
+        return bool(re.fullmatch(rf"data-{a}-\d+", obj))
+    return False
 
 
 def _event_time(e: dict[str, Any]) -> str:

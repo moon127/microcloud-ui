@@ -83,13 +83,27 @@ def test_refused(spec, says):
 
 
 def test_its_events():
-    from mcui.experimental.k3s.stacks import _about
+    from mcui.experimental.k3s.stacks import Owned, _about
 
-    def ev(n):
-        return {"involvedObject": {"name": n}}
+    def ev(kind, n):
+        return {"involvedObject": {"kind": kind, "name": n}}
 
-    assert all(_about(ev(n), "pg") for n in ("pg", "pg-0", "pg-12", "data-pg-1"))
-    assert not any(_about(ev(n), "pg") for n in ("pg-db-0", "data-pg-db-0", "data-pgx-0"))
+    pg = Owned("StatefulSet", "pg", {"StatefulSet": {"pg"}})
+    mine = [
+        ("StatefulSet", "pg"),
+        ("Pod", "pg-0"),
+        ("Pod", "pg-12"),
+        ("PersistentVolumeClaim", "data-pg-1"),
+    ]
+    assert all(_about(ev(k, n), pg) for k, n in mine)
+    others = [
+        ("Pod", "pg-db-0"),
+        ("PersistentVolumeClaim", "data-pg-db-0"),
+        ("PersistentVolumeClaim", "data-pgx-0"),
+        ("Deployment", "pg-2"),  # another app named pg-2, not a pod of pg's
+        ("StatefulSet", "pg-2"),
+    ]
+    assert not any(_about(ev(k, n), pg) for k, n in others)
 
 
 def test_the_local_class():
