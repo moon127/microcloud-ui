@@ -138,7 +138,7 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
 
 ## Status
 
-- **0.5.5 released (2026-12-07); 0.6.0 under way (D105):** Kubernetes leaves
+- **0.6.0 released (2026-12-07):** MicroCloud features stable; Kubernetes adopted as the first beta (D105). Before that, **0.5.5 released (2026-12-07); 0.6.0 under way (D105):** Kubernetes leaves
   experimental as a beta behind an admin switch on the Settings page, over 0.6.0.devN
   edge builds (dev1 move, dev2 the switch, dev3 schema, alerts and docs), then a
   regression round. **dev1 done (2026-12-07):** code in `backend/mcui/kubernetes/` and
