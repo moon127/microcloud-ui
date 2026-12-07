@@ -2,6 +2,21 @@
 
 The words these docs use, in one or two lines each. Back to [the docs](README.md).
 
+## Home networking basics
+
+| Term | Meaning |
+|---|---|
+| **IP address** | A machine's number on the network, such as `192.168.1.20` |
+| **Subnet, `/24`, `/28`** | A block of addresses. The number after the slash says how big: `/24` is 256 addresses (`192.168.1.0` to `.255`), `/28` is 16, `/29` is 8. A block starts on a multiple of its size |
+| **Gateway** | Your router: where machines send traffic for the internet |
+| **DHCP, DHCP range** | How your router hands out addresses to devices automatically, and the addresses it uses for that. Pick fixed addresses outside it |
+| **Port, TCP, UDP** | A numbered door on an address that one program answers (web servers on 80 and 443). TCP and UDP are the two kinds of traffic |
+| **Host name, DNS** | A name for an address (`nextcloud.home.internal`), and the system that turns names into addresses. Your router, Pi-hole or AdGuard Home can answer for names on your LAN |
+| **Hosts file** | A file on one computer that maps names to addresses for that computer only (`/etc/hosts`, or `C:\Windows\System32\drivers\etc\hosts`): handy for trying a name out |
+| **Port forward** | A rule on your router that sends traffic arriving from the internet on a port to a machine on your LAN |
+| **Hairpin NAT, split DNS** | Two ways to make a public name work from inside your own network too: the router loops the traffic back, or your own DNS answers with the LAN address |
+| **VPN** | An encrypted link (WireGuard, Tailscale) that puts your phone or laptop on your home network from anywhere |
+
 ## MicroCloud and LXD
 
 | Term | Meaning |

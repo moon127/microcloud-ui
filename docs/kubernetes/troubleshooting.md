@@ -3,6 +3,7 @@
 Common problems and what to do about them. Back to the
 [Kubernetes guide](../KUBERNETES.md).
 
+- [Making a cluster fails or hangs](#making-a-cluster-fails-or-hangs)
 - [The cluster's API can't be reached](#the-clusters-api-cant-be-reached)
 - [Images won't pull](#images-wont-pull)
 - [A pod won't start or can't be placed](#a-pod-wont-start-or-cant-be-placed)
@@ -12,6 +13,38 @@ Common problems and what to do about them. Back to the
 - [Removing a node fails](#removing-a-node-fails)
 - [A restore failed](#a-restore-failed)
 - [The cluster restarted itself under load](#the-cluster-restarted-itself-under-load)
+
+## Making a cluster fails or hangs
+
+The cluster's page shows each step as it goes, and the step it stopped at. Refused
+straight away, the form says why:
+
+| It says | Fix |
+|---|---|
+| The project is restricted | Use an unrestricted project ([before you start](../KUBERNETES.md#before-you-start)) |
+| The project shares the default project's storage volumes | The project needs its own: `lxc project set <project> features.storage.volumes=true` while it's empty, or make a new one |
+| No load balancer address for the API | Add a pool for *Kubernetes APIs* ([address pools](networking.md#address-pools)), or type an address, or choose **none** |
+| The API's address needs an OVN network | Pick an OVN network, or choose **none** for the API address |
+| High availability needs three cluster members online | Three nodes need three members up; make one node now and grow it later |
+
+If it stops part-way:
+
+- **Downloading the image:** the members fetch Ubuntu 24.04 from
+  `cloud-images.ubuntu.com` the first time; check they can reach it.
+- **Making the VMs:** the project's limits (CPU, memory, disk, instances) may be too
+  small; `lxc project info <project>` shows them. Also check the pool has room.
+- **Waiting for the VM's address or agent:** open the VM's console on its instance page
+  (`<cluster>-0` in the project). A VM on OVN with no address may be the MicroOVN reboot
+  problem in [DEPLOY.md](../DEPLOY.md#after-a-reboot-instances-on-ovn-get-no-network-microovn-2603).
+- **Installing k3s, or waiting for it to be Ready:** the node fetches k3s from GitHub and
+  its images from the registries ([what needs to reach the internet](../KUBERNETES.md#what-needs-to-reach-the-internet)).
+  k3s's own log says more, from a member:
+
+  ```bash
+  lxc exec --project <project> <cluster>-0 -- journalctl -u k3s --no-pager | tail -50
+  ```
+
+A cluster that failed can be deleted and made again.
 
 ## The cluster's API can't be reached
 

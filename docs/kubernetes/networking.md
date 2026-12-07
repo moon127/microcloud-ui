@@ -7,7 +7,9 @@ certificates. Back to the [Kubernetes guide](../KUBERNETES.md).
 - [Address pools](#address-pools)
 - [Put an app on a MicroCloud address](#put-an-app-on-a-microcloud-address)
 - [Web addresses and HTTPS](#web-addresses-and-https)
+- [Example: Nextcloud at a name with a padlock](#example-nextcloud-at-a-name-with-a-padlock)
 - [Let's Encrypt](#lets-encrypt)
+- [Reaching apps from outside your home](#reaching-apps-from-outside-your-home)
 - [Advanced](#advanced): BGP, pools inside an OVN network, one DNS zone for all clusters,
   a wildcard certificate, a bind9 example
 
@@ -145,6 +147,28 @@ Good to know:
 - `.internal` is reserved for private networks, so `home.internal` won't clash with a real
   name (`home.arpa` is the other).
 
+## Example: Nextcloud at a name with a padlock
+
+`https://nextcloud.home.internal` on your LAN, with the cluster's own certificate authority.
+
+1. **Switch on the web address:** on the cluster's page, **Web address**, with the domain
+   `home.internal`. It takes the next address from the *Services* pool, say
+   `192.168.1.242` (shown on the page).
+2. **Make the name work:** in your router's or Pi-hole's local DNS, add
+   `nextcloud.home.internal` → `192.168.1.242` (or a wildcard `*.home.internal`, so every
+   app's name works). To try it on one computer first, add
+   `192.168.1.242 nextcloud.home.internal` to its hosts file.
+3. **Trust the cluster's CA:** **Download its certificate** on the cluster's page and
+   install it as a trusted root certificate on your laptop and phone (search for "install
+   a trusted root certificate" and your system).
+4. **Deploy Nextcloud:** **From a template → Nextcloud → Use it**, host name
+   `nextcloud.home.internal`, HTTPS **The cluster's CA**, an admin user and password, then
+   **Check it** and **Deploy**. Its first start installs it, which takes a few minutes.
+5. **Open** `https://nextcloud.home.internal`: there's a padlock, and you sign in with the
+   admin account.
+
+Vaultwarden and the other web apps work the same way.
+
 ## Let's Encrypt
 
 You only need this if you want certificates every browser and device trusts without
@@ -194,6 +218,24 @@ name.
 The email address is optional. The TSIG secret is write-only: leave it empty when editing
 to keep it. If a certificate doesn't arrive, see
 [troubleshooting](troubleshooting.md#a-certificate-is-stuck).
+
+## Reaching apps from outside your home
+
+The safest way is not to open anything: run a VPN on your router or a small machine
+(WireGuard, Tailscale or your router's own), and your phone reaches the apps' LAN
+addresses and names as if it were at home.
+
+To open an app to the internet instead, forward a port on your router to it:
+
+- **A web app:** forward TCP 443 (and 80, for Let's Encrypt's HTTP-01 and the redirect to
+  HTTPS) to the cluster's web address, give the app a public name in DNS pointing at your
+  public address, and use [Let's Encrypt](#lets-encrypt) for its certificate.
+- **Any other app:** forward its port to the app's MicroCloud address.
+
+Anything you open, the whole internet can try: keep the apps up to date
+([image updates](apps.md#image-updates)), use strong passwords and two-factor sign-in
+where the app has it, and open only what you need. Never open microcloud-ui itself, or the
+cluster's API.
 
 ## Advanced
 

@@ -19,7 +19,17 @@ Ready-made apps are on their own page: [templates](templates.md).
 
 > **Coming from Docker?** A *stack* here is like a Compose project, and you can
 > [import your `docker-compose.yml`](#import-a-docker-compose-file) as it is: each service
-> becomes an app you can then change in the form.
+> becomes an app you can then change in the form. A `docker run` line from an app's
+> install guide maps onto [the deploy form](#deploy-an-app) like this:
+>
+> | `docker run …` | In the form |
+> |---|---|
+> | the image (`jellyfin/jellyfin:12`) | **Image** |
+> | `-p 8096:8096` | a **port** 8096, with **On a MicroCloud address** ticked |
+> | `-v config:/config` | a **volume** mounted at `/config` |
+> | `-v /mnt/media:/media` (a host folder) | a [network share](storage.md#network-shares), mounted with **Also mount another claim** |
+> | `-e TZ=Europe/London` | an **environment variable** (a **secret value** for passwords) |
+> | `--restart unless-stopped` | nothing: Kubernetes always restarts apps |
 
 ![An app's page](../screenshots/k3s-app.png)
 
@@ -268,6 +278,27 @@ There's no rollback: change back to the older version instead.
 
 **Why only cluster admins:** a chart's install job runs with full rights over the cluster,
 and a chart can make anything in it. Its values are stored in the cluster as given.
+
+## For kubectl and Helm users
+
+What to know when you bring your own manifests or charts (with a
+[cluster-admin kubeconfig](access.md#your-own-kubeconfig)):
+
+- **Ingress:** the class is `traefik` (k3s's own), served on the cluster's
+  [web address](networking.md#web-addresses-and-https).
+- **Certificates:** cert-manager's ClusterIssuers are `mcui-ca` (the cluster's CA) and
+  `mcui-letsencrypt` (when Let's Encrypt is set up), for the
+  `cert-manager.io/cluster-issuer` annotation. The default certificate Traefik serves is
+  the Secret `mcui-wildcard` in `kube-system`.
+- **LoadBalancer Services** get an OVN load balancer from microcloud-ui: k3s's own
+  ServiceLB is switched off ([MicroCloud addresses](networking.md#put-an-app-on-a-microcloud-address)).
+- **Storage classes:** `ceph` (default), `cephfs`, and `local` if set up; VolumeSnapshots
+  use the class `lxd` ([storage](storage.md)).
+- **Your own workloads** (Deployments, StatefulSets, jobs) in any namespace outside the
+  system ones are listed on the cluster's page, read-only. microcloud-ui deploys nothing
+  into namespaces you make yourself, and doesn't set Pod Security baseline on them: that's
+  only on the stacks it makes (labelled `app.kubernetes.io/managed-by: microcloud-ui`).
+  Read-only users' kubeconfigs don't reach them.
 
 ## Limits
 

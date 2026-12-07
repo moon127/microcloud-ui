@@ -7,23 +7,37 @@ Ready-made stacks of apps you deploy by answering a few questions. Back to the
 
 ## The templates
 
+**Where to start:** Uptime Kuma for a first app (one container, nothing to answer), and
+Plex for media (tested end to end). The others pass the automated tests but have had less
+use on real clusters, so they may need fixes: please report what you find.
+
 | Template | What it is | Needs | Status |
 |---|---|---|---|
 | PostgreSQL | Database, for your own apps | | Not yet tried on a real cluster |
 | MariaDB | Database (MySQL-compatible) | | Not yet tried on a real cluster |
 | Valkey | Cache (Redis-compatible) | | Not yet tried on a real cluster |
 | WordPress | Website and blog | A host name or MicroCloud address | Deployed; not checked end to end |
-| Nextcloud | Files, calendar, contacts | A host name with HTTPS is best; an admin password; minutes to install on first start | Deployed; not checked end to end |
+| Nextcloud | Files, calendar, contacts | A host name with HTTPS is best ([example](networking.md#example-nextcloud-at-a-name-with-a-padlock)); an admin password; minutes to install on first start | Deployed; not checked end to end |
 | Uptime Kuma | Status page and monitoring | | Deployed; not checked end to end |
 | Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet tried on a real cluster |
 | Vaultwarden | Password manager (Bitwarden-compatible) | A host name with HTTPS your devices trust ([how](networking.md#web-addresses-and-https)) | Not yet tried on a real cluster |
-| Plex | Media server | A network share with your media; a MicroCloud address; a claim token ([below](#plex-the-claim-token)) | **Tested end to end** (on an SMB share) |
-| Jellyfin | Media server | A network share with your media | Deployed; not checked end to end |
-| Immich | Photo library | 2 to 4 GiB of memory for its machine learning; a volume or a writable share for uploads | Not yet tried on a real cluster |
+| Plex | Media server | A network share with your media; a MicroCloud address; a claim token ([example below](#example-plex-with-your-nass-films)). Software transcoding only (no GPU yet) | **Tested end to end** (on an SMB share) |
+| Jellyfin | Media server | A network share with your media. Software transcoding only (no GPU yet) | Deployed; not checked end to end |
+| Immich | Photo library | 2 to 4 GiB of memory for its machine learning (on the CPU: no GPU yet); a volume or a writable share for uploads | Not yet tried on a real cluster |
 | Paperless-ngx | Document archive | An admin password; optionally shares for documents and a scans folder | Deployed; not checked end to end |
 
-Every template is checked by the automated tests; "deployed" means its apps started on a
-real cluster. Please report what you find.
+"Deployed" means its apps started on a real cluster.
+
+**How big a cluster:** a rough guide, for one node (each node of a three-node cluster
+needs the same):
+
+| Running | Size |
+|---|---|
+| Uptime Kuma, or one light app | Small (2 CPUs, 4 GiB) |
+| Plex or Jellyfin, plus Nextcloud or Paperless | Medium (4 CPUs, 8 GiB) |
+| All of that plus Immich | Large (8 CPUs, 16 GiB) |
+
+Transcoding video in software takes a lot of CPU: give media servers the bigger size.
 
 **Details for your own apps:** PostgreSQL is reached in its stack as `postgresql:5432`
 with the password in the stack secret `postgresql-password`; MariaDB as `mariadb:3306`
@@ -85,13 +99,28 @@ them, snapshot their volumes.
   Paperless run as 1000 here). Paperless checks a consume folder on a share every minute,
   as network folders send no change events.
 
-## Plex: the claim token
+## Example: Plex with your NAS's films
 
-Plex links a new server to your Plex account with a *claim token*. It's optional, but saves
-a step, and lasts only four minutes. Fill in the rest of the template's questions first, then open
-[plex.tv/claim](https://plex.tv/claim) (signed in to Plex), copy the token, paste it into
-the template, and **Check it** and **Deploy** straight away. Without one, or if it expired,
-the server starts unclaimed: claim it from Plex's own setup page.
+You need a cluster with [MicroCloud addresses](networking.md#address-pools) and a NAS with
+your films in an SMB (or NFS) share.
+
+1. **On the NAS,** make an account just for the cluster, allowed to read the films share
+   (say `mcui-films`). For NFS, allow the cluster instead
+   ([setting up the NAS](storage.md#set-up-the-nas)).
+2. **Add the share:** on the cluster's **Volumes** page, **Add a network share**: SMB, the
+   NAS's address, the share name, that account, read-only, and call it `films`. The first
+   share takes a minute or two while its driver installs.
+3. **Deploy Plex:** **From a template → Plex → Use it**. Choose a new stack (`media`), pick
+   `films` as its media, and leave the address empty for the next free one.
+4. **Get a claim token** at [plex.tv/claim](https://plex.tv/claim), signed in to Plex. It
+   lasts four minutes, so do this last: paste it in, then **Check it** and **Deploy**
+   straight away. (It's optional: without one, or if it expired, claim the server from
+   Plex's own setup page.)
+5. **Open it:** when its page says **Ready**, it's **Reached at** an address such as
+   `192.168.1.241:32400`. Open `http://192.168.1.241:32400/web`, and add a library from
+   `/data` (your films, read-only).
+
+Jellyfin is the same, with its media at `/media`.
 
 ## Your own apps
 

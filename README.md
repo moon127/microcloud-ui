@@ -15,6 +15,14 @@ in beta) run Kubernetes apps such as Nextcloud, Immich or Plex on the same hardw
 > [MicroCloud's tutorial](https://documentation.ubuntu.com/microcloud/latest/microcloud/tutorial/get_started/)
 > first, then add microcloud-ui. New to the words? See the [glossary](docs/GLOSSARY.md).
 
+**Is this for you?** MicroCloud runs on one machine for trying it out, but it's built for
+three or more (a home lab of mini PCs, say): each with a spare empty disk for its shared
+storage, and at least 8 GiB of memory (more if you'll run Kubernetes and apps).
+[MicroCloud's requirements](https://documentation.ubuntu.com/microcloud/latest/microcloud/reference/requirements/)
+have the details. If you have one machine and only want an app or two such as Plex,
+plain Docker is simpler. This is for when you have, or want, a small cluster that keeps
+running when one machine is off.
+
 microcloud-ui is one small service, installed on Ubuntu or run as a container. There's no
 database server, Prometheus or Grafana to run: it collects its own metrics and keeps them
 in SQLite.
@@ -73,11 +81,13 @@ Uptime Kuma**, PostgreSQL, MariaDB and Valkey.
 
 - **Apps get their own address on your network**, and web apps a name such as
   `photos.home.example.com` with HTTPS (a padlock in the browser).
-- **Their data is kept safe** on your MicroCloud's shared storage, with snapshots, and media
-  apps can read your NAS's shares.
+- **Their data lives on your MicroCloud's shared storage** (three copies, on different
+  machines), with snapshots, and media apps can read your NAS's shares. Back up to
+  somewhere else as well: [storage](docs/kubernetes/storage.md#backing-up-your-apps-data).
 - **Upgrades, backups of the cluster, and more machines** are a click each.
 - **Graphs** show what each machine and each app uses, so you can find the busy ones.
 - Everyone you give access to gets their own `kubectl` login, limited to their role.
+- Not yet: GPUs, so media apps transcode in software.
 
 <p>
   <img src="docs/screenshots/k3s-cluster.png" alt="A cluster's page: nodes, apps and their addresses" width="49%">

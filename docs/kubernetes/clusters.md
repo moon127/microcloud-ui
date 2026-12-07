@@ -20,7 +20,7 @@ Go to **Kubernetes → Make a cluster in** *a project* → **Continue** (or open
 |---|---|
 | **Name** | Anything short; it names the VMs. |
 | **Nodes** | **One** for development and home labs (no high availability), or **three**, one per cluster member, so the cluster carries on if a member is lost. You can grow one to three later. |
-| **Size** | **Small** (2 CPUs, 4 GiB, 20 GiB disk), **Medium**, **Large**, or custom. Each node gets this. |
+| **Size** | **Small** (2 CPUs, 4 GiB of memory, 20 GiB disk), **Medium** (4, 8 GiB, 50 GiB), **Large** (8, 16 GiB, 100 GiB), or custom. Each node gets this. [How big for your apps](templates.md#the-templates). |
 | **Pool** | Where the nodes' root disks go: Ceph RBD or a local pool (not CephFS). |
 | **Network** | The network for the nodes. An OVN network lets the cluster use load balancers. |
 | **API address** (OVN only) | Where `kubectl` and the app reach the cluster: **the next free one** in the uplink's address pools (the default, when there's a pool for APIs), **this one** (an address you type), or **none** (the first node's own address, reachable only from its network). |

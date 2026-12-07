@@ -3,6 +3,11 @@
 New here? Start with [getting started](GETTING-STARTED.md). Words you don't know are in the
 [glossary](GLOSSARY.md).
 
+**Want to run home apps such as Plex or Nextcloud?** [Getting started](GETTING-STARTED.md)
+→ [Kubernetes: try it](KUBERNETES.md#try-it) → the [Plex](kubernetes/templates.md#example-plex-with-your-nass-films)
+and [Nextcloud](kubernetes/networking.md#example-nextcloud-at-a-name-with-a-padlock)
+examples.
+
 ## Using it
 
 | Guide | What's in it |

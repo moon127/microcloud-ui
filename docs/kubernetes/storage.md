@@ -7,6 +7,7 @@ Where apps keep their data: Ceph volumes, local disks, and shares on your NAS. B
 - [Local storage](#local-storage)
 - [The Volumes page](#the-volumes-page)
 - [Snapshots](#snapshots)
+- [Backing up your apps' data](#backing-up-your-apps-data)
 - [Network shares](#network-shares)
 
 ## Storage classes
@@ -90,6 +91,24 @@ an app without keeping its volume deletes its claims' snapshots too.
 These are snapshots of apps' data. To snapshot Kubernetes itself (its apps and settings),
 see [etcd snapshots](clusters.md#etcd-snapshots-and-restoring-one).
 
+## Backing up your apps' data
+
+Ceph keeps three copies of everything on different machines, and snapshots let you go back
+in time, but both live on the same MicroCloud. A fire, a mistake that deletes the project,
+or Ceph itself failing would take them all. Keep a copy somewhere else too:
+
+- **Back up the volume to a file.** Each claim is an LXD volume (`csi-…`) in the project.
+  Open it on the MicroCloud's **Storage → Volumes** page and make a backup under
+  **Backups**, then download it ([how](../WORKFLOWS.md#back-up-copy-and-move-volumes)).
+  Stop or flush a database first. The file is your copy of the data: getting it back into
+  the cluster means importing it as a volume (**Volumes → Import backup**) and pointing a
+  claim at it with `kubectl`, by hand for now.
+- **Copy the data out on a schedule.** A [scheduled job](apps.md#jobs-and-scheduled-jobs)
+  can copy an app's files, or dump its database (`pg_dump -h db …`), onto a
+  [network share](#network-shares) on your NAS every night.
+- **Snapshot Kubernetes itself** (its apps and settings, not their data):
+  [etcd snapshots](clusters.md#etcd-snapshots-and-restoring-one), and copy them off.
+
 ## Network shares
 
 Apps can use an **NFS export** or an **SMB (Windows, Samba) share** from your NAS: a media
@@ -126,15 +145,17 @@ its files alone.
 
 **NFS:**
 - The export must allow the cluster's nodes. On a **routed** OVN network (no NAT) the
-  server sees the nodes' own addresses; on a **NAT'd** one (MicroCloud's default: the
-  network's `ipv4.nat` is `true` on the **Networks** page), the network's address on the
-  uplink (its `volatile.network.ipv4.address`, shown there too). Allow TCP 2049 through
+  server sees the nodes' own addresses; on a **NAT'd** one (MicroCloud's default), the
+  network's single address on the uplink. Both are on the network's page (**Networks** →
+  the network → its configuration): `ipv4.nat: true` means NAT'd, and
+  `volatile.network.ipv4.address` (e.g. `192.168.1.200`) is the address the NAS will see. Allow TCP 2049 through
   any firewall in between.
 - NFS has no user mapping: the user the app runs as must be allowed on the export.
   `root_squash` turns an app running as root into `nobody`.
 - Linux NFS servers expect a privileged source port by default (`secure`). If mounts are
   refused from a NAT'd network, the export may need `insecure`.
-- On a NAS, this is the NFS permission for the shared folder: allow the address above
+- On a NAS, this is the NFS permission for the shared folder (QNAP: **NFS host access**;
+  Synology: **NFS Permissions**; UniFi: the share's NFS settings): allow the address above
   (or a subnet), read-only or read/write as the apps need. In `/etc/exports` on a Linux
   server it looks like `/srv/media 192.168.1.50(ro,no_subtree_check)`.
 - Allowing the nodes allows every pod in the cluster, so export only what the apps need.
