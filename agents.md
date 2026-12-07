@@ -175,6 +175,17 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   loop for good (revocations): both guarded; the guide still sent people to the old
   rule; DEPLOY says 0.6.0 can't be rolled back without the backup; the rule names for
   `disabled` listed in full.
+  **Regression round (2026-12-07, live, the app in-process with a fresh database,
+  changes only in mcui-test, cleaned up, limits restored; osd.2 82.9% to 83.6%):**
+  every parameter-free and project GET route, Kubernetes off (44) and on (56): none
+  5xx; its API 404 when off. A container created, stopped, snapshotted, started and
+  deleted; a volume and an ACL made and deleted. Kubernetes switched on, a one-node
+  cluster ready in 190 s, switching off refused (409), an app deployed and ready, room
+  for pods and snapshots read, the cluster deleted in 10 s, switched off, its API 404
+  and its loops stopped. Found, not a 0.6.0 change: a missing instance or volume
+  answers 502 "LXD: … not found" rather than 404 (as in 0.5.x). Not yet live: the
+  upgrade of a real experimental-era database (K33; the owner's dev server did it on
+  restart: Kubernetes on, the config-line warning shown).
 - **Phase 0 (scaffold): done 2026-11-05.** FastAPI app factory, `/api/health`, SPA
   static serving with traversal protection, `mcui` CLI (`serve`), React+TS+Vite
   frontend showing backend health, Makefile, pre-commit hook, GitHub Actions CI.
