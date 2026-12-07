@@ -145,8 +145,8 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
 Read this first when picking the project up again; the dated entries below are the
 history.
 
-- **Releases:** 0.6.1 is the latest (a missing instance or volume answers 404, not 502);
-  `main` has K5m (what pods use, D107) on top, for 0.6.2.
+- **Releases:** 0.6.2 is the latest (2026-12-07: K5m, what pods use, D107); 0.6.1 made a
+  missing instance or volume answer 404, not 502. `main` is on 0.6.3.dev0.
   0.6.0 called the MicroCloud features stable and brought the first beta of Kubernetes
   (D105). `main` is on the next `.dev0`; edge builds follow every push.
 - **What's built:** Phases 0–11 (MicroCloud management, metrics, alerts and sending them
@@ -179,7 +179,7 @@ history.
 
 ### History
 
-- **K5m built (0.6.2.dev, 2026-12-07, owner: "drill down to apps/pods level
+- **K5m built and released in 0.6.2 (2026-12-07, owner: "drill down to apps/pods level
   utilisation… identify hot running pods", D107):** what pods use, now (metrics-server,
   against requests and limits, flags for near a memory limit and over a CPU request)
   and over time (the kubelet's metrics every 30 s into the metric store, per pod in the
