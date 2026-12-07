@@ -12,8 +12,8 @@ There are two supported ways to run it. Both use the same config file and the sa
 | HTTPS | built in (self-signed or your own certificate), or a reverse proxy (§10) | the same |
 | Tested on | Ubuntu 26.04 and 24.04 VMs | Ubuntu 26.04 VM: Podman 5.7 Quadlet; Ubuntu 24.04 VM: Podman 4.9 Quadlet, Docker 29 Compose |
 
-The bundle installs microcloud-ui as a systemd service on Ubuntu 26.04 or 24.04 (22.04 was
-isn't supported; use the container image there). It is an
+The bundle installs microcloud-ui as a systemd service on Ubuntu 26.04 or 24.04 (not
+22.04: use the container image there). It is an
 **offline bundle**: one tarball with the program, the web UI and every Python
 dependency. The target machine needs only `python3`, `python3-venv` and `openssl`
 from Ubuntu, and never contacts PyPI.
@@ -159,8 +159,7 @@ sudo -u mcui bash -c 'cd /etc/mcui/certs &&
   chmod 600 *.key'
 ```
 Then trust `client.crt` and `metrics.crt` in LXD, and fetch the cluster certificate
-as `/etc/mcui/certs/lxd-cluster.crt`. Follow [LXD-CREDENTIALS.md](LXD-CREDENTIALS.md) §2–4,
-using the paths above instead of `~/.config/mcui/certs`.
+as `/etc/mcui/certs/lxd-cluster.crt`. Follow [LXD-CREDENTIALS.md](LXD-CREDENTIALS.md) §2–4.
 
 If you install it on a member, you can read the cluster certificate directly:
 ```bash
@@ -415,10 +414,17 @@ The two files are in the repository. They're also in the bundle, as `config.exam
 `container/mcui.container`. The Quadlet starts at boot: its `[Install]` section takes the
 place of `systemctl enable`.
 
-- **LXD credentials:** follow §4, but make and own the files as uid 8843:
-  `sudo chown 8843:8843 /etc/mcui/certs/*` and `sudo chmod 600 /etc/mcui/certs/*.key`.
-  Then fill in `[lxd]`, run `sudo podman exec mcui mcui check` and
-  `sudo systemctl restart mcui`.
+- **LXD credentials:** there's no `mcui` user on a container host, so make the files as
+  root and hand them to uid 8843
+  ([getting started](GETTING-STARTED.md#3-let-microcloud-ui-into-lxd) has the commands),
+  then trust them in LXD as in §4. Fill in `[lxd]`, run `sudo podman exec mcui mcui check`
+  and `sudo systemctl restart mcui`. The container sees `/etc/mcui` at the same path, so
+  the config is the same as the bundle's.
+- **`mcui check` when the container won't start** (a config error stops it, exit code 2):
+  run the check in a throwaway container instead:
+  ```bash
+  sudo podman run --rm --network host -v /etc/mcui:/etc/mcui:ro -v mcui-data:/var/lib/mcui mcui:latest check
+  ```
 - **HTTPS:** to give the self-signed certificate the names browsers use, uncomment
   `Environment=MCUI_TLS_SAN=…` in the unit file. That only takes effect before the first
   start, or after deleting `/var/lib/mcui/tls`. To take a copy to trust:
@@ -430,9 +436,17 @@ place of `systemctl enable`.
   - `sudo podman exec mcui mcui user list`
   
   A config error stops it with exit code 2 and doesn't restart it, as with the bundle.
-- **Upgrade:** pull and retag, or load, the new image so `mcui:latest` points at it, then run
-  `sudo systemctl restart mcui`.
-- **Roll back:** `sudo podman tag mcui:<old version> mcui:latest`, then restart.
+- **Upgrade:** pull the new release by its version, so the old one keeps a name to go back
+  to, and point `mcui:latest` at it:
+  ```bash
+  sudo podman pull ghcr.io/moon127/microcloud-ui:<new version>
+  sudo podman tag ghcr.io/moon127/microcloud-ui:<new version> mcui:latest
+  sudo systemctl restart mcui
+  ```
+  (With a loaded image tarball, `podman load` then tag it the same way.)
+- **Roll back:** `sudo podman tag ghcr.io/moon127/microcloud-ui:<old version> mcui:latest`
+  (pull it first if it's gone), then restart. Back up first: a newer version may have
+  changed the database.
 - **Backup:** `/etc/mcui`, plus the volume: stop the service, then
   `sudo podman volume export mcui-data -o mcui-data.tar`.
 - **Uninstall:**

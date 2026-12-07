@@ -36,7 +36,7 @@ or `py3.12` for 24.04, and `x86_64` for most PCs and servers or `aarch64` for AR
 with `uname -m`). For example, for 24.04 on x86_64:
 
 ```bash
-VERSION=0.6.2      # the latest release: https://github.com/moon127/microcloud-ui/releases/latest
+VERSION=0.6.2      # the version on the latest release page
 curl -LO "https://github.com/moon127/microcloud-ui/releases/download/v$VERSION/mcui-$VERSION-py3.12-x86_64.tar.gz"
 sudo apt install python3-venv openssl
 tar xzf "mcui-$VERSION-py3.12-x86_64.tar.gz" && cd "mcui-$VERSION-py3.12-x86_64"
@@ -52,20 +52,34 @@ Use Podman on a member. **Don't install Docker on a member:** it changes the fir
 way that breaks LXD's networking. Docker is fine on a separate machine
 ([Docker and Compose](DEPLOY.md#93-docker-and-compose-not-on-a-microcloud-member)).
 
+The container needs two files that come with each release: an example config and the
+systemd unit (a Quadlet). Take them from the release's bundle (any of the four), then
+pull the same version's image:
+
 ```bash
-sudo apt install podman git
-git clone https://github.com/moon127/microcloud-ui && cd microcloud-ui
-sudo podman pull ghcr.io/moon127/microcloud-ui:latest
-sudo podman tag ghcr.io/moon127/microcloud-ui:latest mcui:latest
+VERSION=0.6.2      # the version on the latest release page
+sudo apt install podman
+curl -LO "https://github.com/moon127/microcloud-ui/releases/download/v$VERSION/mcui-$VERSION-py3.12-x86_64.tar.gz"
+tar xzf "mcui-$VERSION-py3.12-x86_64.tar.gz" && cd "mcui-$VERSION-py3.12-x86_64"
+sudo podman pull "ghcr.io/moon127/microcloud-ui:$VERSION"
+sudo podman tag "ghcr.io/moon127/microcloud-ui:$VERSION" mcui:latest
 sudo install -d -o root -g 8843 -m 0750 /etc/mcui
 sudo install -d -o 8843 -g 8843 -m 0700 /etc/mcui/certs
-sudo install -o root -g 8843 -m 0640 deploy/config.example.toml /etc/mcui/config.toml
-sudo install -m 0644 deploy/container/mcui.container /etc/containers/systemd/
+sudo install -o root -g 8843 -m 0640 config.example.toml /etc/mcui/config.toml
+sudo install -m 0644 container/mcui.container /etc/containers/systemd/
+sudo nano /etc/containers/systemd/mcui.container     # see below
 sudo systemctl daemon-reload && sudo systemctl start mcui
 ```
 
-The container runs as user id 8843. Wherever the steps below say `sudo mcui …`, run
-`sudo podman exec -it mcui mcui …` instead.
+Before that first start, in `mcui.container`, uncomment the `Environment=MCUI_TLS_SAN=…`
+line and put in the name and address you'll open it at
+(`DNS:mcui.home.example.com,IP:192.168.1.20`): the certificate the container makes for
+itself only covers its host name otherwise, so browsers would also complain the address
+doesn't match.
+
+The container runs as user id 8843, and sees `/etc/mcui` at the same path, so the config
+below is the same as the bundle's. Wherever the steps below say `sudo mcui …`, run
+`sudo podman exec -it mcui mcui …` instead; `sudo systemctl restart mcui` is the same.
 
 ## 2. Make an admin account
 
@@ -105,7 +119,8 @@ sudo bash -c 'cd /etc/mcui/certs &&
 home folder is fine:
 
 ```bash
-sudo cp /etc/mcui/certs/client.crt /etc/mcui/certs/metrics.crt ~/ && sudo chown "$USER" ~/*.crt
+sudo cp /etc/mcui/certs/client.crt /etc/mcui/certs/metrics.crt ~/
+sudo chown "$USER" ~/client.crt ~/metrics.crt
 scp ~/client.crt ~/metrics.crt you@member-1:
 ```
 
@@ -114,15 +129,15 @@ scp ~/client.crt ~/metrics.crt you@member-1:
 **On the member,** trust them, and note the members' addresses:
 
 ```bash
-lxc config trust add client.crt --name microcloud-ui
-lxc config trust add metrics.crt --type=metrics --name microcloud-ui-metrics
+lxc config trust add ~/client.crt --name microcloud-ui
+lxc config trust add ~/metrics.crt --type=metrics --name microcloud-ui-metrics
 lxc cluster list                                   # the URL column has each member's address
 sudo cp /var/snap/lxd/common/lxd/cluster.crt ~/lxd-cluster.crt && sudo chown "$USER" ~/lxd-cluster.crt
 ```
 
 That last file is the MicroCloud's own certificate: microcloud-ui uses it to check it's
 really talking to your cluster. **Back on the microcloud-ui machine,** fetch it and put it
-in place:
+in place (if microcloud-ui runs on this member, skip the `scp`):
 
 ```bash
 scp you@member-1:lxd-cluster.crt ~/
@@ -134,14 +149,24 @@ More options, such as starting read-only: [LXD certificates](LXD-CREDENTIALS.md)
 ## 4. Point it at the cluster
 
 The cluster's certificate is usually issued to a name rather than the members' addresses.
-Find the names it's valid for (usually the member that set up the cluster):
+Find the names it's valid for:
 
 ```bash
 openssl x509 -noout -text -in /etc/mcui/certs/lxd-cluster.crt | grep -A1 "Subject Alternative Name"
 ```
 
+It prints something like:
+
+```
+            X509v3 Subject Alternative Name:
+                DNS:member-1
+```
+
+Use the name after `DNS:` (here `member-1`) as `server_name`.
+
 Then edit the config (`sudo nano /etc/mcui/config.toml`), uncomment the `[lxd]` and
-`[metrics]` sections, and fill in the members' addresses and one of those names:
+`[metrics]` sections, and fill in the members' addresses (the URLs `lxc cluster list`
+showed, as they are) and that name:
 
 ```toml
 [lxd]
@@ -172,7 +197,8 @@ metrics read from each (an `ok` line per member). All is well when its last line
 | The certificate isn't trusted | The `lxc config trust add` step didn't happen, or was for another file. `lxc config trust list` on a member shows what's trusted |
 | A certificate name mismatch | `server_name` isn't one of the names the openssl command printed |
 | Connection refused or timed out | The member's address or port 8443 is wrong, or a firewall is in the way |
-| Key permissions | A `.key` file readable by others: `sudo chmod 600 /etc/mcui/certs/*.key` |
+| Key permissions | A `.key` file readable by others, or not owned by microcloud-ui: `sudo chmod 600 /etc/mcui/certs/*.key`, and with the container `sudo chown 8843:8843 /etc/mcui/certs/*` |
+| The container won't start, so `podman exec` fails | Run the check in a throwaway container: `sudo podman run --rm --network host -v /etc/mcui:/etc/mcui:ro mcui:latest check` |
 
 More in [troubleshooting](DEPLOY.md#8-troubleshooting). Every setting is described in
 [configuration](CONFIGURATION.md).

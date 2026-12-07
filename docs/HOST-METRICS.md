@@ -98,7 +98,7 @@ machine.
    8843 with the container) with mode 600: microcloud-ui refuses a password file other
    users can read.
    ```bash
-   sudo install -o mcui -g mcui -m 600 /dev/null /etc/mcui/node-exporter.pass
+   sudo install -o mcui -g mcui -m 600 /dev/null /etc/mcui/node-exporter.pass   # container: -o 8843 -g 8843
    sudo nano /etc/mcui/node-exporter.pass          # the password, on one line
    ```
 3. Add this to `/etc/mcui/config.toml`:
@@ -111,7 +111,7 @@ machine.
 4. Check, and restart:
    ```bash
    curl --cacert /etc/mcui/certs/node-exporter.crt -u mcui https://192.0.2.11:9100/metrics | head
-   sudo mcui check                                 # the "Host metrics (node_exporter ...)" section
+   sudo mcui check                                 # container: sudo podman exec mcui mcui check
    sudo systemctl restart mcui
    ```
 

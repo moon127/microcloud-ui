@@ -27,18 +27,6 @@ a `kubectl` login of their own, limited to what their role allows.
 New to the words? See the [glossary](GLOSSARY.md#kubernetes). In these pages a
 *Kubernetes cluster* is the k3s installation; the *MicroCloud* is what it runs on.
 
-## What you get
-
-| | |
-|---|---|
-| Kubernetes | k3s from its `stable` channel (v1.37 today), or a release you choose |
-| Nodes | LXD VMs running Ubuntu 24.04: one, or three for high availability, plus workers |
-| Networking inside | k3s's defaults: Flannel between pods, CoreDNS |
-| Reaching apps | OVN load balancers on your LAN (for any port), and k3s's Traefik for host names |
-| Storage | Storage classes `ceph` (the default), `cephfs`, and `local` if you add it |
-| HTTPS | cert-manager, installed when you first switch HTTPS on |
-| Metrics | k3s's metrics-server, plus microcloud-ui's own history |
-
 ## What "beta" means
 
 Kubernetes support is reviewed and tested to the same standard as the rest of
@@ -48,19 +36,20 @@ less use on real clusters than the MicroCloud pages, and the app templates less 
 release.
 
 If something goes wrong, [open an issue](https://github.com/moon127/microcloud-ui/issues)
-with microcloud-ui's version (`mcui --version`), the k3s version from the cluster's page,
+with microcloud-ui's version (`sudo mcui --version`, or `sudo podman exec mcui mcui --version`
+with the container), the k3s version from the cluster's page,
 and the message the page showed.
 
 ## Before you start
 
 | You need | How to check or get it |
 |---|---|
-| **MicroCloud 3.4 LTS** (LXD 6.6 or newer) | `lxc version` on a member says the server's version. MicroCloud 2.x (LXD 5.21) can't run these clusters: its LXD can't give VMs volumes the way the storage driver needs |
-| **microcloud-ui** set up, and a **cluster admin** account in it | [Getting started](GETTING-STARTED.md) |
-| **An LXD project for the cluster** | One cluster per project, and the project should hold nothing else ([why](kubernetes/access.md#security)). Make one on a member: `lxc project create k8s`. It must be **unrestricted** (the default for a new project) and have its own storage volumes (also the default). If it has limits, they must leave room for the VMs |
+| **MicroCloud 3.4 LTS** (LXD 6.6 or newer) | `lxc version` on a member says the server's version. MicroCloud's tutorial installs 3.4 today; if it says 5.21, you're on MicroCloud 2.x, which can't run these clusters (its LXD can't give VMs volumes the way the storage driver needs) until it's upgraded |
+| **microcloud-ui** set up, and a **cluster admin** account in it | [Getting started](GETTING-STARTED.md). Its LXD certificate must have full access ([option A](LXD-CREDENTIALS.md#3-trust-them-in-lxd-on-that-member)): it makes VMs and LXD identities for each cluster |
+| **An LXD project for the cluster** | One cluster per project, and the project should hold nothing else ([why](kubernetes/access.md#security)). Step 1 of [Try it](#try-it) makes one. If it has limits, they must leave room for the VMs |
 | **Room for the VMs** | A small one-node cluster takes 2 CPUs, 4 GiB of memory and a 20 GiB disk. Three nodes take three times that, on three members |
 | **An OVN network** | MicroCloud makes one called `default` when it's set up. The **Networks** page shows its type |
-| **Spare addresses on your LAN, routed to the MicroCloud** | Needed to reach the cluster and its apps from your LAN, and for microcloud-ui to manage the apps. See below |
+| **Spare addresses on your LAN** | On a normal home network there's nothing to change on your router. Needed to reach the cluster and its apps, and for microcloud-ui to manage the apps: its machine must reach the cluster's API address on port 6443. See below |
 | **Internet access** | See [what needs to reach what](#what-needs-to-reach-the-internet) |
 
 ### Spare addresses for load balancers
@@ -70,21 +59,34 @@ your LAN. LXD only hands these out from the uplink's **`ipv4.routes`**, which is
 unless someone has set it. To see it, on a member:
 
 ```bash
-lxc network show UPLINK          # look for ipv4.gateway and ipv4.routes under config
+lxc network list                 # the uplink is the one of type "physical", usually UPLINK
+lxc network show UPLINK
+```
+
+Look under `config:` for these three:
+
+```yaml
+config:
+  ipv4.gateway: 192.168.1.1/24              # your router, and your LAN's size (/24: 256 addresses)
+  ipv4.ovn.ranges: 192.168.1.200-192.168.1.219  # kept for OVN's own routers
+  ipv4.routes: ""                            # empty: no addresses for load balancers yet
 ```
 
 On a typical home network the uplink is your LAN, say `192.168.1.0/24` with your router at
-`192.168.1.1` handing out `.100` to `.199` by DHCP. Pick a small block that nothing else
-uses, outside your router's DHCP range and outside the uplink's `ipv4.ovn.ranges` (the
-addresses OVN keeps for its own routers), and give it to LXD:
+`192.168.1.1` handing out `.100` to `.199` by DHCP (your router's admin page shows its DHCP
+range, usually under LAN or DHCP settings). Pick a small block that nothing else uses,
+outside the DHCP range and outside `ipv4.ovn.ranges`, and give it to LXD:
 
 ```bash
 lxc network set UPLINK ipv4.routes=192.168.1.240/28     # .240 to .255
 ```
 
-That's a setting on the MicroCloud's uplink, used by every OVN network. If `ipv4.routes`
-already has a value, add yours after a comma rather than replacing it. Then, in
-microcloud-ui, add **address pools** from that block (step 2 below). Addresses outside
+`/28` is a block of 16 addresses, and must start on a multiple of 16 (`.240/28` is fine,
+`.245/28` isn't); `/29` is 8 addresses. That's a setting on the MicroCloud's uplink, used
+by every OVN network. If `ipv4.routes` already has a value, add yours after a comma rather
+than replacing it. OVN then answers for those addresses on your LAN itself, as long as the
+uplink's `ovn.ingress_mode` is left at its default (`l2proxy`). Then, in
+microcloud-ui, add **address pools** from that block (step 3 below). Addresses outside
 your LAN's subnet work too, if your router learns them by BGP:
 [address pools](kubernetes/networking.md#address-pools).
 
@@ -96,46 +98,77 @@ If you have an outbound firewall, allow HTTPS (443) to:
 |---|---|---|
 | The microcloud-ui machine | `update.k3s.io` | Checking for new k3s releases |
 | | Your apps' image registries (Docker Hub, `ghcr.io`, `quay.io`…) | Checking for image updates |
+| | The Helm chart repositories you use | **Show its versions** when installing a chart |
 | The members | `cloud-images.ubuntu.com` | The nodes' Ubuntu image |
-| The nodes (the cluster's VMs) | `github.com`, `objects.githubusercontent.com`, `raw.githubusercontent.com` | k3s itself, and the NFS and SMB drivers |
+| The nodes (the cluster's VMs) | `github.com`, `release-assets.githubusercontent.com`, `raw.githubusercontent.com` | k3s itself, and the NFS and SMB drivers |
 | | `registry.k8s.io`, `ghcr.io`, Docker Hub (`registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com`), `quay.io` | Container images: k3s's own, the storage drivers, cert-manager, your apps |
 | | `charts.jetstack.io` | cert-manager, when HTTPS is switched on |
 | | `acme-v02.api.letsencrypt.org`, `acme-staging-v02.api.letsencrypt.org` | Let's Encrypt, if you use it |
 | | `archive.ubuntu.com` | Only for **Test the key** (DNS-01) |
+| | The Helm chart repositories you use | Charts you install |
+
+And between your own machines:
+
+| From | To | Port |
+|---|---|---|
+| The microcloud-ui machine | The cluster's API address | TCP 6443 |
+| Your computer, for `kubectl` | The cluster's API address | TCP 6443 |
+| Your devices | Apps' MicroCloud addresses; the web address | The apps' ports; TCP 80 and 443 |
+| The nodes | Your DNS server, for Let's Encrypt DNS-01 | UDP and TCP 53 |
+| The nodes | Your NAS, for network shares | TCP 2049 (NFS) or 445 (SMB) |
 
 ## Try it
 
 About ten minutes once the Ubuntu image is cached on your MicroCloud; the first cluster
 takes a few minutes longer while it downloads.
 
-1. **Switch it on.** As a cluster admin, open **Settings**, tick **Kubernetes**, and save.
-   **Kubernetes (beta)** appears in the menu at once.
-2. **Give the clusters some addresses.** Open **Kubernetes** in the menu: the page lists
+1. **Make a project for it.** On a member: `lxc project create k8s`. A new project is
+   unrestricted and has its own storage volumes, which is what a cluster needs.
+2. **Switch Kubernetes on.** As a cluster admin, open **Settings**, tick **Kubernetes**, and
+   save. **Kubernetes (beta)** appears in the menu at once.
+3. **Give the clusters some addresses.** Open **Kubernetes** in the menu: the page lists
    the clusters, a form to make one, and at the bottom the uplink's **address pools**. Add
    two pools from the block you routed above: one address for *Kubernetes APIs*
    (`192.168.1.240`) and a few for *Services* (`192.168.1.241-192.168.1.247`).
-3. **Make a cluster.** **Make a cluster in** *your new project* → **Continue**. Pick one
+4. **Make a cluster.** **Make a cluster in** `k8s` → **Continue**. Pick one
    node, the **Small** size, the `default` network, and leave the rest as offered. The page
    shows each step. It's done when it says **ready** and its node is **Ready**.
-4. **Deploy an app.** On the cluster's page, choose **From a template**, then **Use it** on
+5. **Deploy an app.** On the cluster's page, choose **From a template**, then **Use it** on
    **Uptime Kuma**. Leave the host name empty, tick **Or, without a host name, on a
    MicroCloud address**, then **Check it** and **Deploy**. When its page says **Ready**
    (a minute or two, while the image downloads), it shows where it's **Reached at**, e.g.
    `192.168.1.241:3001`: open `http://192.168.1.241:3001` in your browser. If it doesn't
    get there, the app's page shows its events: see
    [troubleshooting](kubernetes/troubleshooting.md#a-pod-wont-start-or-cant-be-placed).
-5. **Use kubectl, if you like,** from your own computer (install it with
+6. **Use kubectl, if you like,** from your own computer (install it with
    `sudo snap install kubectl --classic`, or see the
    [Kubernetes docs](https://kubernetes.io/docs/tasks/tools/)). Under **kubectl** on the
    cluster's page, choose **Get my kubeconfig**, then:
 
    ```bash
-   kubectl --kubeconfig ~/Downloads/<project>-<you>-kubeconfig.yaml get pods -A
+   kubectl --kubeconfig ~/Downloads/k8s-admin-kubeconfig.yaml get pods -A
    ```
 
-   Your computer must reach the cluster's API address (`192.168.1.240` here).
+   (The file is named after the project and you: here `k8s` and `admin`. Copy it to
+   `~/.kube/config` and plain `kubectl get pods -A` works.) Your computer must reach the
+   cluster's API address (`192.168.1.240` here). As a cluster admin you see everything;
+   others see only the apps' stacks ([their kubeconfig](kubernetes/access.md#your-own-kubeconfig)).
 
 When you're done, **Delete the cluster** on its page removes its VMs and load balancers.
+Your apps' volumes are kept unless you untick **Keep its volumes**.
+
+## Under the hood
+
+| | |
+|---|---|
+| Kubernetes | k3s from its current `stable` channel, or a release you choose |
+| Nodes | LXD VMs running Ubuntu 24.04: one, or three for high availability, plus workers |
+| Networking inside | k3s's defaults: Flannel between pods, CoreDNS |
+| Reaching apps | OVN load balancers on your LAN (for any port), and k3s's Traefik for host names |
+| Storage | Storage classes `ceph` (the default), `cephfs`, and `local` if you add it |
+| HTTPS | cert-manager, installed when you first switch HTTPS on |
+| Metrics | k3s's metrics-server, plus microcloud-ui's own history |
+| GPUs | Not yet: apps transcode media in software |
 
 ## Who can do what
 

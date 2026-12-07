@@ -31,11 +31,20 @@ my kubeconfig**, valid for 1, 7, 30 or 90 days. It allows what your role here al
   no `exec`), never the cluster's own namespaces. That's a little more than the web pages
   show: stacks' ConfigMaps (a Helm chart's settings among them) and objects' full YAML.
 
-Then use it with `kubectl`:
+Then use it with `kubectl`. The file is named after the project and you
+(`<project>-<you>-kubeconfig.yaml`); copy it to `~/.kube/config` to leave out
+`--kubeconfig`.
 
 ```bash
-kubectl --kubeconfig ~/Downloads/<project>-<you>-kubeconfig.yaml get pods -A
+# cluster admins: everything
+kubectl --kubeconfig ~/Downloads/k8s-admin-kubeconfig.yaml get pods -A
+
+# everyone else: one stack at a time (the stacks are listed on the cluster's page)
+kubectl --kubeconfig ~/Downloads/k8s-pat-kubeconfig.yaml -n media get pods
 ```
+
+A read-only kubeconfig can't list namespaces or nodes, or use `-A`: Kubernetes refuses
+those (Forbidden). Name the stack with `-n`.
 
 How it works and how to stop it:
 

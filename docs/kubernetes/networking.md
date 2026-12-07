@@ -49,11 +49,12 @@ uplink's **`ipv4.routes`**, which LXD uses to know which addresses it may hand o
 **On most home networks:** pick addresses on your LAN's own subnet that nothing else uses:
 outside your router's DHCP range, outside the uplink's `ipv4.ovn.ranges` (OVN's own
 routers), and not the gateway. For example, with `ipv4.routes=192.168.1.240/28`: one pool
-`192.168.1.240` for *Kubernetes APIs*, and `192.168.1.241-192.168.1.254` for *Services*.
+`192.168.1.240` for *Kubernetes APIs*, and `192.168.1.241-192.168.1.247` for *Services*
+(as in [Try it](../KUBERNETES.md#try-it)), leaving the rest for later.
 
 To add a pool, give:
 
-- **Addresses:** a range (`192.168.1.241-192.168.1.254`), a subnet (`192.168.1.240/28`,
+- **Addresses:** a range (`192.168.1.241-192.168.1.247`), a subnet (`192.168.1.240/28`,
   without its first and last addresses), an open range (`192.168.1.241-`, up to OVN's
   range or the end of the subnet) or a single address.
 - **For:** *Kubernetes APIs* (each cluster's API) or *Services* (apps on MicroCloud

@@ -50,26 +50,31 @@ same thing, but `-pkeyopt` can fail on macOS LibreSSL.)
 
 ## 2. Copy the public certificates to a cluster member
 
+The certificates are public, so a copy in your home folder is fine. Use your home folder
+rather than `/tmp` on the member: the `lxc` snap has a `/tmp` of its own and can't see the
+system's.
+
 ```bash
-sudo cp /etc/mcui/certs/client.crt /etc/mcui/certs/metrics.crt /tmp/ && sudo chmod 644 /tmp/*.crt
-scp /tmp/client.crt /tmp/metrics.crt <user>@<member-ip>:/tmp/
+sudo cp /etc/mcui/certs/client.crt /etc/mcui/certs/metrics.crt ~/
+sudo chown "$USER" ~/client.crt ~/metrics.crt
+scp ~/client.crt ~/metrics.crt <user>@<member-ip>:
 ```
 
 ## 3. Trust them in LXD (on that member)
 
 ```bash
 # metrics-only certificate: can read /1.0/metrics and nothing else
-lxc config trust add /tmp/metrics.crt --type=metrics --name microcloud-ui-metrics
+lxc config trust add ~/metrics.crt --type=metrics --name microcloud-ui-metrics
 ```
 
 Then choose **one** option for the management certificate.
 
 **Option A: full access (recommended).**
 A plain client certificate gets full admin rights, which microcloud-ui needs
-to manage networks, storage pools and cluster members.
+to manage networks, storage pools and cluster members, and to make Kubernetes clusters.
 
 ```bash
-lxc config trust add /tmp/client.crt --name microcloud-ui
+lxc config trust add ~/client.crt --name microcloud-ui
 ```
 
 **Option B: fine-grained identity (LXD 5.21+).**
@@ -81,7 +86,7 @@ with LXD's permission error. Useful to try it out read-only, then grant `admin` 
 lxc auth group create mcui
 lxc auth group permission add mcui server viewer     # read-only to start…
 # lxc auth group permission add mcui server admin    # …full access later
-lxc auth identity create tls/microcloud-ui /tmp/client.crt --group mcui
+lxc auth identity create tls/microcloud-ui ~/client.crt --group mcui
 ```
 
 > Restricted certificates (`--restricted --projects …`) are **not** suitable.
@@ -93,7 +98,7 @@ Check the result and tidy up:
 ```bash
 lxc config trust list        # option A + metrics appear here
 lxc auth identity list       # all identities, including option B
-rm /tmp/client.crt /tmp/metrics.crt
+rm ~/client.crt ~/metrics.crt
 ```
 
 ## 4. Fetch the cluster certificate (for verifying LXD)
@@ -101,10 +106,16 @@ rm /tmp/client.crt /tmp/metrics.crt
 In a cluster, every member answers on 8443 with the **same shared certificate**,
 `cluster.crt`, not the member's own `server.crt`. That is the file to pin.
 
-On the member:
+On the member, copy it where you can fetch it, and note its fingerprint:
 ```bash
-sudo cat /var/snap/lxd/common/lxd/cluster.crt     # save as /etc/mcui/certs/lxd-cluster.crt where microcloud-ui runs
-sudo openssl x509 -noout -fingerprint -sha256 -in /var/snap/lxd/common/lxd/cluster.crt
+sudo cp /var/snap/lxd/common/lxd/cluster.crt ~/lxd-cluster.crt && sudo chown "$USER" ~/lxd-cluster.crt
+openssl x509 -noout -fingerprint -sha256 -in ~/lxd-cluster.crt
+```
+
+Then on the microcloud-ui machine (skip the `scp` if it's the same machine):
+```bash
+scp <user>@<member-ip>:lxd-cluster.crt ~/
+sudo install -m 0644 ~/lxd-cluster.crt /etc/mcui/certs/lxd-cluster.crt
 ```
 
 Or from the microcloud-ui machine, then compare the fingerprint with the one above:
@@ -116,7 +127,7 @@ sudo install -m 0644 lxd-cluster.crt /etc/mcui/certs/lxd-cluster.crt
 
 Check which names the certificate is valid for:
 ```bash
-openssl x509 -noout -text -in lxd-cluster.crt | grep -A1 "Subject Alternative Name"
+openssl x509 -noout -text -in /etc/mcui/certs/lxd-cluster.crt | grep -A1 "Subject Alternative Name"
 ```
 If your member IPs aren't listed (usual for the self-signed cluster cert),
 set `server_name` in microcloud-ui's config to one of the listed DNS names.
