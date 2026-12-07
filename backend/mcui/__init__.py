@@ -1,3 +1,3 @@
 """microcloud-ui backend."""
 
-__version__ = "0.6.3.dev0"
+__version__ = "0.6.3"
