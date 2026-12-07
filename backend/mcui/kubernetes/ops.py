@@ -13,10 +13,14 @@ from typing import Any
 
 from mcui.lxd import operations
 from mcui.lxd.client import LXDClient, LXDError
+from mcui.lxd.server import FEATURES
 
 MAX_OUTPUT = 256 * 1024  # of a command's recorded output kept
 ALL = {"all-projects": "true"}
 CSI_PERMISSIONS = ("can_view", "storage_volume_manager", "can_edit_instances")
+# what the LXD CSI driver needs of LXD (6.6 or newer), from the app's feature table (D19):
+# volumes through the guest's /dev/lxd, with a bearer token (D108: 5.21 has neither)
+NEEDED_EXTENSIONS = FEATURES["kubernetes"]
 
 
 def csi_identity(project: str) -> str:
@@ -30,6 +34,11 @@ LOCAL_DRIVERS = ("zfs", "lvm", "btrfs", "dir")  # one member's disks (K5a)
 class Ops:
     def __init__(self, lxd: LXDClient) -> None:
         self.lxd = lxd
+
+    async def missing_extensions(self) -> list[str]:
+        """The API extensions a cluster needs that this LXD hasn't."""
+        have = set(((await self.lxd.get("/1.0")) or {}).get("api_extensions") or [])
+        return [e for e in NEEDED_EXTENSIONS if e not in have]
 
     # --- the project ------------------------------------------------------------------
 

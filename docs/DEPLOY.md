@@ -91,7 +91,9 @@ Each [release](https://github.com/moon127/microcloud-ui/releases/latest) has fou
 attached: Ubuntu 26.04 (`py3.14`) and 24.04 (`py3.12`), each for `x86_64` and `aarch64`
 (check with `uname -m`). Pick the one whose Python matches the server's `python3`, and
 download it on the server ([getting started](GETTING-STARTED.md#the-ubuntu-bundle-a-systemd-service)
-has the command). The pre-release **edge** has the same four, built from the latest
+has the command). Check it against the release's `SHA256SUMS` (from 0.6.3 on) with
+`sha256sum -c SHA256SUMS --ignore-missing`: that catches a damaged or incomplete download.
+It comes from the same release page, so it doesn't prove who made the bundle. The pre-release **edge** has the same four, built from the latest
 development version (`X.Y.Z.devN`), for trying what's next.
 
 **Or build your own,** from a copy of the repository with Python and Node installed:
@@ -240,7 +242,7 @@ sudoedit /etc/mcui/config.toml && sudo systemctl restart mcui
 A config error stops the service with exit code 2 and doesn't restart it in a
 loop. The reason is in `journalctl -u mcui`, for example a key readable by others: run `chmod 600`.
 
-**Upgrade:** download the new bundle, unpack it and run `sudo ./install.sh`. The new version
+**Upgrade:** download the new bundle (and check it, §2), unpack it and run `sudo ./install.sh`. The new version
 goes into a new directory, and `current` is switched over. Read the release notes, and
 [upgrading from older releases](#upgrading-from-older-releases) if you're skipping some.
 

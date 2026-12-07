@@ -36,8 +36,10 @@ or `py3.12` for 24.04, and `x86_64` for most PCs and servers or `aarch64` for AR
 with `uname -m`). For example, for 24.04 on x86_64:
 
 ```bash
-VERSION=0.6.2      # the version on the latest release page
-curl -LO "https://github.com/moon127/microcloud-ui/releases/download/v$VERSION/mcui-$VERSION-py3.12-x86_64.tar.gz"
+VERSION=0.6.3      # the version on the latest release page
+curl -fLO "https://github.com/moon127/microcloud-ui/releases/download/v$VERSION/mcui-$VERSION-py3.12-x86_64.tar.gz"
+curl -fLO "https://github.com/moon127/microcloud-ui/releases/download/v$VERSION/SHA256SUMS"
+sha256sum -c SHA256SUMS --ignore-missing          # should say: OK (a damaged download fails)
 sudo apt install python3-venv openssl
 tar xzf "mcui-$VERSION-py3.12-x86_64.tar.gz" && cd "mcui-$VERSION-py3.12-x86_64"
 sudo ./install.sh
@@ -57,9 +59,11 @@ systemd unit (a Quadlet). Take them from the release's bundle (any of the four),
 pull the same version's image:
 
 ```bash
-VERSION=0.6.2      # the version on the latest release page
+VERSION=0.6.3      # the version on the latest release page
 sudo apt install podman
-curl -LO "https://github.com/moon127/microcloud-ui/releases/download/v$VERSION/mcui-$VERSION-py3.12-x86_64.tar.gz"
+curl -fLO "https://github.com/moon127/microcloud-ui/releases/download/v$VERSION/mcui-$VERSION-py3.12-x86_64.tar.gz"
+curl -fLO "https://github.com/moon127/microcloud-ui/releases/download/v$VERSION/SHA256SUMS"
+sha256sum -c SHA256SUMS --ignore-missing
 tar xzf "mcui-$VERSION-py3.12-x86_64.tar.gz" && cd "mcui-$VERSION-py3.12-x86_64"
 sudo podman pull "ghcr.io/moon127/microcloud-ui:$VERSION"
 sudo podman tag "ghcr.io/moon127/microcloud-ui:$VERSION" mcui:latest

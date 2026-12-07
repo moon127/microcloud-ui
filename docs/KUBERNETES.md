@@ -44,7 +44,7 @@ and the message the page showed.
 
 | You need | How to check or get it |
 |---|---|
-| **MicroCloud 3.4 LTS** (LXD 6.6 or newer) | `lxc version` on a member says the server's version. MicroCloud's tutorial installs 3.4 today; if it says 5.21, you're on MicroCloud 2.x, which can't run these clusters (its LXD can't give VMs volumes the way the storage driver needs) until it's upgraded |
+| **MicroCloud 3.4 LTS** (LXD 6.6 or newer) | `lxc version` on a member says the server's version. MicroCloud's tutorial installs 3.4 today; if it says 5.21, you're on MicroCloud 2.x, which can't run these clusters (its LXD can't give VMs volumes the way the storage driver needs) until it's upgraded. The form to make one says so too |
 | **microcloud-ui** set up, and a **cluster admin** account in it | [Getting started](GETTING-STARTED.md). Its LXD certificate must have full access ([option A](LXD-CREDENTIALS.md#3-trust-them-in-lxd-on-that-member)): it makes VMs and LXD identities for each cluster |
 | **An LXD project for the cluster** | One cluster per project, and the project should hold nothing else ([why](kubernetes/access.md#security)). Step 1 of [Try it](#try-it) makes one. If it has limits, they must leave room for the VMs |
 | **Room for the VMs** | A small one-node cluster takes 2 CPUs, 4 GiB of memory and a 20 GiB disk. Three nodes take three times that, on three members |

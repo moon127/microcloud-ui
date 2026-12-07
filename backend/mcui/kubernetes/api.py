@@ -25,7 +25,7 @@ from mcui.api.instances import NAME, ProjectName
 from mcui.kubernetes import apps_api, nodes
 from mcui.kubernetes.kube import KubeError
 from mcui.kubernetes.nodes import DEFAULT_VERSION, PRESETS, Size
-from mcui.kubernetes.service import Acme, K3s, Problem, Spec
+from mcui.kubernetes.service import Acme, K3s, Problem, Spec, too_old
 from mcui.kubernetes.stacks import Problem as StackProblem
 from mcui.lxd.client import LXDError
 from mcui.services import Services
@@ -96,6 +96,7 @@ async def options(project: ProjectName, session: ProjectManageDep, k3s: K3sDep) 
     if ops is None:
         raise HTTPException(status_code=503, detail="LXD is not configured")
     try:
+        missing = await ops.missing_extensions()
         config = await ops.project_config(project)
         pools = await ops.pools()
         nets = await ops.networks(project)
@@ -118,6 +119,7 @@ async def options(project: ProjectName, session: ProjectManageDep, k3s: K3sDep) 
         except (Problem, LXDError) as e:
             auto[n] = (None, str(e))
     return {
+        "unsupported": too_old(missing) if missing else "",
         "restricted": config.get("restricted") == "true",
         "pools": [{"name": n, "driver": d} for n, d in pools],
         "networks": [

@@ -25,6 +25,7 @@ def test_server_info_from_metadata():
         "load_balancer_pools",
         "load_balancer_health_checks",
         "image_registries",
+        "kubernetes",
     }
     assert all(d["features"][k] for k in FEATURES if k not in lxd6)
     assert not any(d["features"][k] for k in lxd6)

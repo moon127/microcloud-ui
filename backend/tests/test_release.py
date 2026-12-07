@@ -204,6 +204,16 @@ def test_publishing():
         assert "## Changes${SINCE:+ since $SINCE}" in step["run"] and "$CHANGES" in step["run"]
     for part in ("refs/tags/edge", "--prerelease --latest=false", "delete-asset edge"):
         assert part in edge["run"]
+    # a SHA256SUMS of the bundles goes with them, release and edge alike (D108)
+    assert "sha256sum *.tar.gz > SHA256SUMS" in steps["Checksums"]["run"]
+    assert "if" not in steps["Checksums"]
+    names = [s.get("name") for s in jobs["release"]["steps"]]
+    assert names.index("Checksums") < names.index("GitHub Release for the tag")
+    assert names.index("Checksums") < names.index('Rolling pre-release "edge"')
+    assert tagged["run"].count("dist/*.tar.gz dist/SHA256SUMS") == 1
+    assert edge["run"].count("dist/*.tar.gz dist/SHA256SUMS") == 2  # upload, and the first create
+    for step in (tagged, edge):
+        assert "sha256sum -c SHA256SUMS" in step["run"]
     # the only write permissions: packages for the image, contents for the release
     assert release["permissions"] == {"contents": "read"}
     assert jobs["image"]["permissions"]["packages"] == "write"

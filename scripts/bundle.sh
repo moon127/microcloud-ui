@@ -38,7 +38,8 @@ for p in manylinux_2_28 manylinux_2_17 manylinux2014; do platforms+=(--platform 
     --implementation cp --python-version "$PYVER" "${platforms[@]}" "${whl[0]}"
 
 cp deploy/install.sh deploy/mcui.service deploy/mcui-cli deploy/config.example.toml "$out/"
-cp docs/DEPLOY.md "$out/README.md"
+# the production guide, its links to the other docs made absolute (D108)
+"$BIN/python" scripts/bundle_readme.py "$version" docs/DEPLOY.md "$out/README.md"
 cp LICENSE frontend/THIRD_PARTY_NOTICES.md "$out/"
 mkdir -p "$out/container"
 cp deploy/container/mcui.container deploy/container/compose.yaml "$out/container/"

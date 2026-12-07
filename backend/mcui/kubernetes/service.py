@@ -54,6 +54,16 @@ log = logging.getLogger(__name__)
 
 SECRET_COLUMNS = ("token", "kubeconfig", "dns_key_secret", "agent_token")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
+
+
+def too_old(missing: list[str]) -> str:
+    """Why this LXD can't have clusters: ``missing`` extensions, said for people."""
+    return (
+        "This LXD is too old for Kubernetes clusters: they need LXD 6.6 or newer (MicroCloud "
+        f"3.4 LTS) for their volumes. Missing: {', '.join(missing)}"
+    )
+
+
 RESTRICTED_REFUSAL = (
     "project {project} is restricted. A k3s cluster's volumes need an LXD fix first: "
     "LXD refuses the key a volume attach writes unless low-level options are allowed, "
@@ -345,6 +355,8 @@ class K3s:
             raise Problem(str(e)) from e
         if self.row(project) is not None:
             raise Problem(f"project {project} has a cluster already: one per project")
+        if missing := await ops.missing_extensions():
+            raise Problem(too_old(missing))
         config = await ops.project_config(project)
         if config.get("restricted") == "true":
             raise Problem(RESTRICTED_REFUSAL.format(project=project))

@@ -241,6 +241,9 @@ jobs:
         with:
           name: bundles
           path: dist
+      - name: Checksums
+        # one SHA256SUMS beside the bundles, so a download can be checked (D108)
+        run: cd dist && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS
       - name: GitHub Release for the tag
         if: env.MODE == 'release'
         run: |
@@ -253,12 +256,13 @@ jobs:
           if [ -n "$tag" ]; then
             headline=$(gh api "repos/$GH_REPO/git/tags/$tag" --jq .message | sed '1d' | sed '/./,$!d')
           fi
-          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz \
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS \
             --title "microcloud-ui $VERSION" --generate-notes "${start[@]}" \
             --notes "${headline:+$headline
 
           }Container image: \`podman pull $IMAGE:$VERSION\` (amd64, arm64).
           Offline bundles for Ubuntu 26.04 (py3.14) and 24.04 (py3.12) are attached; see docs/DEPLOY.md.
+          Check a download with \`sha256sum -c SHA256SUMS --ignore-missing\`.
 
           ## Changes${SINCE:+ since $SINCE}
 
@@ -273,6 +277,7 @@ jobs:
           notes="Development build of \`main\` at ${REF::7} (mcui $VERSION), rebuilt after every push
           that passes CI. Not a release: for trying what's next. Image:
           \`podman pull $IMAGE:edge\` (or \`:edge-${REF::7}\` for this build), amd64 and arm64.
+          Check a bundle with \`sha256sum -c SHA256SUMS --ignore-missing\` (this build's SHA256SUMS).
 
           ## Changes${SINCE:+ since $SINCE}
 
@@ -280,11 +285,11 @@ jobs:
           if gh release view edge >/dev/null 2>&1; then
             old=$(gh release view edge --json assets --jq '.assets[].name')
             gh release edit edge --prerelease --latest=false --title "Development build (edge)" --notes "$notes"
-            gh release upload edge dist/*.tar.gz --clobber
+            gh release upload edge dist/*.tar.gz dist/SHA256SUMS --clobber
             for asset in $old; do
               [ -e "dist/$asset" ] || gh release delete-asset edge "$asset" --yes
             done
           else
-            gh release create edge dist/*.tar.gz --prerelease --latest=false \
+            gh release create edge dist/*.tar.gz dist/SHA256SUMS --prerelease --latest=false \
               --title "Development build (edge)" --notes "$notes"
           fi

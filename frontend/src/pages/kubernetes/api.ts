@@ -67,6 +67,8 @@ export interface Cluster {
 }
 
 export interface Options {
+  /** why this LXD can't have clusters (too old), or empty */
+  unsupported?: string;
   restricted: boolean;
   pools: { name: string; driver: string }[];
   /** next_address: what "auto" would take now, or null and next_note says why */

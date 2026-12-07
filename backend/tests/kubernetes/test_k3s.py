@@ -52,6 +52,7 @@ class FakeOps:
     def __init__(self, members=("m1", "m2", "m3"), restricted=False, csi_runs=True):
         self.calls: list[tuple] = []
         self.config = {"features.storage.volumes": "true"}
+        self.missing: list[str] = []  # LXD 6.6's extensions all there
         if restricted:
             self.config["restricted"] = "true"
         self.members_ = list(members)
@@ -117,6 +118,9 @@ class FakeOps:
 
     async def project_config(self, project):
         return dict(self.config)
+
+    async def missing_extensions(self):
+        return list(self.missing)
 
     async def set_project_key(self, project, key, value):
         self.calls.append(("key", key, value))
@@ -427,10 +431,18 @@ async def test_one_node_and_its_volumes_go():
     assert ops.config.get("restricted.virtual-machines.lowlevel") == "allow"
 
 
+def old_lxd() -> "FakeOps":
+    """LXD 5.21 (MicroCloud 2.x): no volumes through /dev/lxd (D108)."""
+    ops = FakeOps()
+    ops.missing = ["devlxd_volume_management", "auth_bearer_devlxd"]
+    return ops
+
+
 @pytest.mark.parametrize(
     ("ops", "kw", "says"),
     [
         (FakeOps(restricted=True), {}, "is restricted"),
+        (old_lxd(), {}, "need LXD 6.6 or newer"),
         (FakeOps(members=("m1", "m2")), {"n": 3}, "three cluster members"),
         (FakeOps(), {"pool": "nope"}, "no storage pool"),
         (FakeOps(), {"network": "nope"}, "no network"),
@@ -570,7 +582,16 @@ async def test_routes(svc):
             {"name": "lxdbr0", "type": "bridge", "next_address": None, "next_note": ""},
         ]
         assert o["members"] == 3 and not o["restricted"] and not o["has_cluster"]
+        assert o["unsupported"] == ""
         assert o["presets"]["small"] == {"cpu": 2, "memory_gib": 4, "disk_gib": 20}
+        # an LXD without volumes through /dev/lxd (5.21) is said in the form (D108)
+        ops.missing = ["devlxd_volume_management"]
+        o = (await c.get("/api/kubernetes/projects/web/options")).json()
+        assert (
+            "LXD 6.6 or newer" in o["unsupported"]
+            and "devlxd_volume_management" in o["unsupported"]
+        )
+        ops.missing = []
         body = {"name": "dev", "nodes": 1, "pool": "remote", "network": "ovn1"}
         r = await c.post(
             "/api/kubernetes/projects/web/cluster",

@@ -178,3 +178,65 @@ def test_build_checks_name_files_that_exist():
     script = (root / "backend" / "tests" / "kubernetes" / "ci_k3s.sh").read_text()
     for path in re.findall(r"backend/mcui/[\w/.]+\.py", script):
         assert (root / path).is_file(), path
+
+
+def _bundle_readme():
+    import importlib.util
+
+    path = DEPLOY.parent / "scripts" / "bundle_readme.py"
+    spec = importlib.util.spec_from_file_location("bundle_readme", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_bundle_readme_links_work_outside_the_repo(tmp_path):
+    """The bundle's README is docs/DEPLOY.md: its links to the other docs point at GitHub,
+    at the release's tag (main for a development build), as they aren't in the tarball
+    (D108). In-page and absolute links stay; bundle.sh uses it."""
+    br = _bundle_readme()
+    text = "See [users](USERS.md#roles), [dev](dev/DEVELOPMENT.md), [here](#5-https), [k3s](https://k3s.io)."
+    out = br.rewrite(text, "0.6.3")
+    base = "https://github.com/moon127/microcloud-ui/blob/v0.6.3/docs/"
+    assert f"[users]({base}USERS.md#roles)" in out and f"[dev]({base}dev/DEVELOPMENT.md)" in out
+    assert "[here](#5-https)" in out and "[k3s](https://k3s.io)" in out
+    assert (
+        out.startswith("> This is microcloud-ui 0.6.3's production guide")
+        and f"<{base}README.md>" in out
+    )
+    assert "/blob/main/docs/" in br.rewrite(text, "0.6.3.dev4")
+    # left alone: code (fenced or inline) and upper-case schemes; rewritten: references,
+    # titles, root-relative links; images point at the raw file (review)
+    tricky = (
+        "```\n[y](z.md)\n```\n"
+        'Run `see [y](z.md)` or [t](USERS.md "title") or [r](/deploy/x) or [u](HTTPS://X)\n'
+        "![shot](screenshots/overview.png)\n"
+        "[ref]: ALERTS.md#rules\n"
+        "> [`docs/USERS.md`](USERS.md#roles)\n"
+    )
+    done = br.rewrite(tricky, "0.6.3")
+    assert "```\n[y](z.md)\n```" in done and "`see [y](z.md)`" in done
+    assert f'[t]({base}USERS.md "title")' in done
+    assert "[r](https://github.com/moon127/microcloud-ui/blob/v0.6.3/deploy/x)" in done
+    assert "[u](HTTPS://X)" in done
+    assert (
+        "![shot](https://github.com/moon127/microcloud-ui/raw/v0.6.3/docs/screenshots/overview.png)"
+        in done
+    )
+    assert f"[ref]: {base}ALERTS.md#rules" in done
+    assert f"> [`docs/USERS.md`]({base}USERS.md#roles)" in done  # a link whose text is code
+    with pytest.raises(br.Unresolvable):
+        br.rewrite("see [b](<a b.md>)", "0.6.3")
+    # the real guide: no relative link left, and every one names a file that exists
+    src, dest = DEPLOY.parent / "docs" / "DEPLOY.md", tmp_path / "README.md"
+    br.main(["0.6.3", str(src), str(dest)])
+    done = dest.read_text()
+    for target in re.findall(r"\]\(([^)\s]+)\)", done):
+        assert target.startswith(("#", "https://", "http://")), target
+        if target.startswith(base):
+            assert (DEPLOY.parent / "docs" / target[len(base) :].split("#")[0]).exists(), target
+    assert (
+        'scripts/bundle_readme.py "$version" docs/DEPLOY.md'
+        in (DEPLOY.parent / "scripts" / "bundle.sh").read_text()
+    )

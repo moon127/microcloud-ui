@@ -202,6 +202,13 @@ describe("k3s clusters (D102)", () => {
     const view = at();
     expect(await screen.findByRole("alert")).toHaveTextContent("restricted project");
     view.unmount();
+    // an LXD too old for clusters' volumes (MicroCloud 2.x) says so, before anything else
+    opts.mockResolvedValue({ ...OPTIONS, unsupported: "This LXD is too old for Kubernetes clusters", restricted: true });
+    const old = at();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This LXD is too old for Kubernetes clusters. See “Before you start” in the Kubernetes guide.",
+    );
+    old.unmount();
     opts.mockResolvedValue({ ...OPTIONS, members: 2 });
     at();
     fireEvent.click(await screen.findByLabelText(/High availability/));

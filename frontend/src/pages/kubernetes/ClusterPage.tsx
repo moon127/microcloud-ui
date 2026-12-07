@@ -320,6 +320,12 @@ function CreateForm({ project, onMade }: { project: string; onMade: () => void }
   const versions = useApi("k3s:versions", fetchVersions);
   if (options.error) return <p role="alert">{options.error}</p>;
   if (!options.data || !versions.data) return <p role="status">Loading…</p>;
+  if (options.data.unsupported)
+    return (
+      <p role="alert">
+        {options.data.unsupported}. See &ldquo;Before you start&rdquo; in the Kubernetes guide.
+      </p>
+    );
   if (options.data.restricted)
     return (
       <p role="alert">

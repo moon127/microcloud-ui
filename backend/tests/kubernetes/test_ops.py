@@ -407,3 +407,18 @@ async def test_what_a_network_holds(ops):
     assert used == {"10.1.0.150/32", "10.1.0.20/32", "10.1.0.10/32"}
     assert await ops.ovn_networks() == [("lab", "blue", {"a": "1"})]
     assert await ops.network_home("lab") == "lab" and await ops.network_home("web") == "default"
+
+
+@respx.mock
+async def test_missing_extensions(ops):
+    """What a cluster needs of LXD: 6.6's volumes through /dev/lxd (D108)."""
+    route = respx.get(f"{EP1}/1.0").mock(
+        return_value=lxd_ok({"api_extensions": ["devlxd_events", "auth_bearer_devlxd"]})
+    )
+    assert await ops.missing_extensions() == ["devlxd_volume_management"]
+    route.mock(
+        return_value=lxd_ok({"api_extensions": ["devlxd_volume_management", "auth_bearer_devlxd"]})
+    )
+    assert await ops.missing_extensions() == []
+    route.mock(return_value=lxd_ok({}))  # none listed at all
+    assert await ops.missing_extensions() == ["devlxd_volume_management", "auth_bearer_devlxd"]

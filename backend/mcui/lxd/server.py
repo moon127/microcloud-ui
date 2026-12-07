@@ -26,6 +26,8 @@ FEATURES: dict[str, tuple[str, ...]] = {
     "load_balancer_pools": ("network_load_balancer_pool",),  # LXD 6.9+
     "load_balancer_health_checks": ("network_load_balancer_pool_health_checks",),  # 6.10+
     "image_registries": ("image_registries",),  # LXD 6.10+
+    # Kubernetes clusters' volumes through the guest's /dev/lxd, with a bearer token (D108)
+    "kubernetes": ("devlxd_volume_management", "auth_bearer_devlxd"),  # LXD 6.6+
 }
 
 
