@@ -146,8 +146,9 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
 Read this first when picking the project up again; the dated entries below are the
 history.
 
-- **Releases:** 0.6.2 is the latest (2026-12-07: K5m, what pods use, D107); 0.6.1 made a
-  missing instance or volume answer 404, not 502. `main` is on 0.6.3.dev0.
+- **Releases:** 0.6.3 is the latest (2026-12-07: the docs rework, Kubernetes refused below
+  LXD 6.6, SHA256SUMS with the bundles; D108); 0.6.2 brought K5m (what pods use, D107).
+  `main` is on 0.6.4.dev0.
 - **Now (owner, 2026-12-07): docs only, no new features (D108).** The README, a docs
   index, getting started, the Kubernetes guide split by task, developer docs moved to
   `docs/dev/`. Drafted, then reviewed by two persona agents (IT engineer, newcomer); their
