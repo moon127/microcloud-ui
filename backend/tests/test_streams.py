@@ -153,8 +153,9 @@ async def test_console_log(app, services):
         r = await c.get("/api/instances/p/c1/console-log")
         assert r.text == "boot\n" and dict(get.calls.last.request.url.params) == {"project": "p"}
         r = await c.get("/api/instances/p/c2/console-log")
-        assert r.status_code == 502 and r.text == "LXD: Instance not found"
-        assert (await c.get("/api/instances/p/c3/console-log")).text == "LXD: HTTP 500"
+        assert r.status_code == 404 and r.text == "LXD: Instance not found"
+        r = await c.get("/api/instances/p/c3/console-log")
+        assert r.status_code == 502 and r.text == "LXD: HTTP 500"
         assert (await c.delete("/api/instances/p/c1/console-log", headers=h)).status_code == 200
     assert services.store.audit_entries(limit=1)[0]["action"] == "instance.console-log.clear"
 

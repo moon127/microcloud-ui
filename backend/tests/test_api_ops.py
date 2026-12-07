@@ -86,7 +86,7 @@ async def test_warnings(app, services):
         ).status_code == 422
         assert (await c.delete("/api/warnings/a", headers=h)).status_code == 204
         r = await c.delete("/api/warnings/zz", headers=h)
-        assert r.status_code == 502 and "Warning not found" in r.json()["detail"]
+        assert r.status_code == 404 and "Warning not found" in r.json()["detail"]
     assert actions(services)[:3] == [
         ("warning.delete", "zz", False, None),
         ("warning.delete", "a", True, None),

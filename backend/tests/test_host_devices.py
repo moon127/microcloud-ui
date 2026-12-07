@@ -278,7 +278,7 @@ async def test_remove_without_an_etag_and_missing(app):
         assert "if-match" not in put.calls.last.request.headers
         respx.get(INST).mock(return_value=lxd_err("Instance not found", 404))
         r = await c.delete(f"{U}/nfs", headers=h)
-        assert r.status_code == 502 and "Instance not found" in r.text
+        assert r.status_code == 404 and "Instance not found" in r.text
 
 
 @pytest.fixture

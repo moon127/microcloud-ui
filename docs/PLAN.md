@@ -889,6 +889,18 @@ can be switched off per user or for everyone; group mapping in the first version
 later; how a person signed in through OIDC appears in the audit log; whether the app also
 offers RP-initiated logout at the provider.
 
+**Phase 12: Kubernetes clusters (k3s). ✅ Released as a beta in 0.6.0 (2026-12-07; D102,
+D105).** Built as the experimental feature `k3s` (D101) in steps K1–K5l: clusters of one
+or three VMs per project with Ceph volumes through the LXD CSI driver, upgrades, apps and
+stacks, Compose import, templates, Helm, MicroCloud addresses and HTTPS (its CA, uploads,
+Let's Encrypt), StatefulSets and local storage, NAS shares, jobs, image update checks,
+per-user kubeconfigs, worker nodes and one server to three, node use and room for pods,
+etcd snapshots and restore. Adopted into the app in 0.6.0: an admin switch on Settings
+(off by default), the beta badge, its own alert rule and tables. Guide:
+`docs/KUBERNETES.md`; live checks: `docs/LIVE-TESTS.md` (K0–K33, several waiting on the
+test cloud's Ceph headroom). Parked: GPUs (no member has one); dropped: container nodes
+(the owner prefers VM isolation).
+
 **Phase 10: Remaining parity** (was Phase 8, before that 7 and 6; after packaging, which is
 done). Backups, project moves and ISO upload moved to Phase 7 (D83). The rest of PJ-2
 (restriction keys beyond 7e), sriov, peers, zones, ACL logs

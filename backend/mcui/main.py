@@ -116,7 +116,13 @@ def create_app(
 
     @app.exception_handler(LXDError)
     async def lxd_error(_: Request, exc: LXDError) -> JSONResponse:
-        status = 503 if isinstance(exc, LXDUnavailable) else 502
+        # LXD's "not found" is the caller's (a 404), not the server failing (a 502)
+        if isinstance(exc, LXDUnavailable):
+            status = 503
+        elif exc.status == 404:
+            status = 404
+        else:
+            status = 502
         return JSONResponse({"detail": f"LXD: {exc}"}, status_code=status)
 
     @app.get("/api/health")

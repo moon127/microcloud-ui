@@ -232,7 +232,7 @@ async def test_detach_errors(app, services):
         r = await c.post(
             "/api/volumes/p/local/v1/detach", json={"instance": "web", "device": "d"}, headers=h
         )
-        assert r.status_code in (404, 502) and "not found" in r.text
+        assert r.status_code == 404 and "not found" in r.text
     respx.get(INST).mock(
         return_value=lxd_ok(inst({"d": {"type": "disk", "pool": "local", "source": "v1"}}))
     )

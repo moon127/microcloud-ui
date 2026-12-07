@@ -189,8 +189,10 @@ async def console_log(
             if r.headers.get("content-type", "").startswith("application/json")
             else None
         )
+        # LXD's "not found" is a 404, as the app's handler makes it (D106)
+        status = 404 if r.status_code == 404 else 502
         return Response(
-            f"LXD: {msg or f'HTTP {r.status_code}'}", status_code=502, media_type="text/plain"
+            f"LXD: {msg or f'HTTP {r.status_code}'}", status_code=status, media_type="text/plain"
         )
     return Response(r.content, media_type="text/plain; charset=utf-8")
 

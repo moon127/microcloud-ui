@@ -323,7 +323,7 @@ async def test_member_resources_and_instances(app):
         listed = (await c.get("/api/instances")).json()
         assert [i["name"] for i in listed] == ["a", "b"]
         assert (await c.get("/api/instances/p/b")).json()["location"] == "m1"
-        assert (await c.get("/api/instances/p/zzz")).status_code == 502
+        assert (await c.get("/api/instances/p/zzz")).status_code == 404  # LXD said so
 
 
 async def test_instances_not_configured(tmp_path):

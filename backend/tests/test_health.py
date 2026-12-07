@@ -99,3 +99,27 @@ def test_default_static_dir(tmp_path: Path):
     repo.mkdir(parents=True)
     (repo / "index.html").write_text("x")
     assert default_static_dir(repo, packaged) == repo  # a checkout after make build
+
+
+async def test_lxd_errors_answer_as_lxd_meant_them(services):
+    """LXD's "not found" is the caller's 404; unreachable is 503; anything else, or no
+    status at all, is the server's 502; an unsafe path 400 (D106)."""
+    from mcui.lxd.client import LXDError, LXDUnavailable, UnsafePath
+
+    app = create_app(services=services, static_dir=None)
+    errors = {
+        "nf": LXDError("Instance not found", 404),
+        "none": LXDError("didn't come up"),
+        "forbidden": LXDError("Forbidden", 403),
+        "down": LXDUnavailable("no LXD endpoint reachable"),
+        "unsafe": UnsafePath("unsafe path"),
+    }
+
+    @app.get("/api/_lxd/{what}")
+    async def boom(what: str) -> None:
+        raise errors[what]
+
+    want = {"nf": 404, "none": 502, "forbidden": 502, "down": 503, "unsafe": 400}
+    async with client(app) as c:
+        for what, status in want.items():
+            assert (await c.get(f"/api/_lxd/{what}")).status_code == status, what

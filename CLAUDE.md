@@ -5,7 +5,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
 
 ## Read first
 
-1. [`agents.md`](agents.md): the ground rules, the **design-decision log (D1–D99)** and
+1. [`agents.md`](agents.md): the ground rules, the **design-decision log (D1–D106)** and
    **Status** (what's built and what's next), plus working conventions and test-cloud facts.
    Read Status and the latest decisions before changing anything.
 2. `docs/REQUIREMENTS.md` (requirement IDs), `docs/PLAN.md` (phases).
@@ -80,6 +80,13 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
   - Delete the VM **and** any image it pulled into the project.
   - Never copy LXD keys into a VM unless the owner asks.
   - The snap store works inside such VMs, but the owner said **no rockcraft/chisel for now**.
+- **Kubernetes live runs** (owner, 2026-11-28 and 2026-12-06): small one-node k3s clusters
+  in `mcui-test` are fine (raise its limits for the run and restore them); the agreed
+  uplink addresses, the CSI identity and the rest are in the session memory, never in the
+  repo. **Ceph:** the test cloud's OSDs run near-full; every live run checks OSD use first
+  and has a guard that cancels it above 87.5% (ceiling 88%). Image-heavy and three-node
+  runs need the owner's say-so. Live-run scripts live in the session scratchpad; never
+  import one from another (they run on import).
 - **Phase 5 (MicroCloud 3.4 LTS support, `docs/PLAN.md`)** is done (2026-11-13); the test
   cloud runs 3.4 (MicroOVN 26.03 `flow-restore-wait` gotcha: `docs/DEPLOY.md`). **Phase 6**
   (users and project access, D81) is done and released (0.2.0). **Phase 7** (backups,
@@ -90,9 +97,15 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
   before the stable release (owner, 2026-11-28). **Phase 11** (11a break-glass account and
   two-factor with authenticator apps and security keys, D99; 11b OIDC sign-in, D98) is
   built (owner's go-ahead 2026-11-28); real providers and keys are on LIVE-TESTS. 0.5.0 is
-  released (Phase 11 and the instance's name, D100). The rest of Phase 8
-  (metric-store evaluation, export, quota history) waits for the owner. Don't start it
-  unprompted.
+  released (Phase 11 and the instance's name, D100). **Kubernetes (k3s, Phase 12, D102)**
+  is released as a **beta in 0.6.0** (2026-12-07, D105): part of the app, switched on by
+  an admin on Settings, off by default; the MicroCloud features are called stable.
+  **0.6.1** is the latest release. **Development is parked by the owner (2026-12-07)**:
+  read `agents.md` Status ("Where things stand") before picking anything up. Waiting on
+  the owner: LIVE-TESTS (Kubernetes K0–K33, several needing Ceph headroom; alerts and
+  sign-in rounds), the rest of Phase 8 (metric-store evaluation, export, quota history),
+  D104 (where a stable UI runs, HA), a Ceph-care feature, GPUs for Kubernetes (parked).
+  Don't start any of them unprompted.
 
 ## Environment (owner's Mac)
 
@@ -119,6 +132,18 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
   arguments. Use arrays or write the arguments out.
 
 ## Gotchas learned the hard way
+
+- **Ruff on `scripts/` uses the backend's settings:** run it from `backend/`
+  (`cd backend && ../.venv/bin/ruff format ../scripts/x.py`); `make format` doesn't cover
+  `scripts/`, and ruff run from the repo root reformats every script with defaults.
+- **FastAPI router dependencies** are copied into each route when it's defined: one
+  added to a router afterwards reaches none. Pass it to `app.include_router(...,
+  dependencies=…)` instead (Kubernetes' on/off check, D105).
+- **`tsc -b` type-checks test files** (stricter than `tsc -p .`): a loop over
+  `vi.spyOn(api, name)` with mixed return types fails; write the spies out.
+- **The Mac's filesystem ignores case:** `usage.ts` beside `Usage.tsx` collide on import.
+- **Moving code means moving every path that names it:** the Containerfile's build-time
+  check and CI's scripts name source files (a test now checks both, D105).
 
 - **Check before creating a test file:** `backend/tests/test_<name>.py` may already exist.
   Overwriting `test_files.py` once silently removed the files-API tests. A sudden drop in
@@ -160,3 +185,12 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
   - Podman (Quadlet) on cluster members; **never Docker on a member**.
 - Wants production paths documented and tested for real: the bundle and the container,
   both verified in VMs (D63, D64).
+- Pushing to `main` and edge builds are fine during development; **stable releases are
+  the owner's call** (cut them only when asked; RELEASING.md). Release notes come from the
+  tag message and commit subjects, so write both for a reader.
+- Kubernetes: **VMs only** (no container nodes: the owner prefers VM isolation); off by
+  default, an admin switches it on; don't add liveness probes unprompted (the owner is
+  wary of them killing pods under load); GPU support is parked until a member has one.
+- Dependabot pull requests: check the lockfile changes (new packages, install scripts,
+  sources), bring them in on `main` together and let them close, rather than merging
+  each.
