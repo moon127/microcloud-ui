@@ -427,3 +427,23 @@ export const K3S_DEMO: Record<string, unknown> = {
 export const K3S_DEMO_POST: Record<string, unknown> = {
   "/api/experimental/k3s/projects/lab/compose": COMPOSE,
 };
+
+// the node VMs' metrics (K5j): 4 CPU, 8 GiB, a 50 GiB root disk each, as the cluster says;
+// only for queries in its project, so the core pages' numbers don't change
+const GIB = 1024 ** 3;
+const VM_USE = [
+  { cpu: 0.22, mem: 0.58, disk: 0.26 },
+  { cpu: 0.14, mem: 0.46, disk: 0.24 },
+  { cpu: 0.11, mem: 0.44, disk: 0.22 },
+  { cpu: 0.41, mem: 0.71, disk: 0.2 },
+];
+const vm = (i: number) => ({ member: `node-${i === 3 ? 1 : i + 1}`, project: "lab", name: `apps-${i + 1}`, type: "virtual-machine" });
+const each = (f: (u: (typeof VM_USE)[number]) => number, wobble = 0.1) => VM_USE.map((u, i) => ({ labels: vm(i), value: f(u), wobble }));
+export const K3S_NODE_METRICS: Record<string, { labels: Record<string, string>; value: number; wobble: number }[]> = {
+  mcui_instance_cpu_busy_seconds_total: each((u) => u.cpu * 4),
+  mcui_instance_cpus: each(() => 4, 0),
+  mcui_instance_memory_used_bytes: each((u) => u.mem * 8 * GIB),
+  lxd_memory_MemTotal_bytes: each(() => 8 * GIB, 0),
+  mcui_instance_rootfs_size_bytes: each(() => 50 * GIB, 0),
+  mcui_instance_rootfs_avail_bytes: each((u) => (1 - u.disk) * 50 * GIB, 0.01),
+};

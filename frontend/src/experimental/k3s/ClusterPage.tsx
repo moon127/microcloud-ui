@@ -4,6 +4,8 @@ import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import Confirm from "../../Confirm";
 import { useApi, type ApiState } from "../../useApi";
+import { UseCell, UsageGraphs } from "./Usage";
+import { useNodeUsage } from "./nodeUsage";
 import {
   createCluster,
   deleteCluster,
@@ -94,6 +96,11 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
   // servers first, then workers: drained when there's more than one node (K5g review)
   const many = c.nodes > 1 || !!c.agent_names?.length;
   const ups = c.state === "ready" ? (c.upgrades ?? []) : [];
+  const vms = (c.nodes_live ?? []).map((n) => n.name);
+  // only running VMs: a stopped one's last figures aren't now's (review)
+  const running = (c.nodes_live ?? []).filter((n) => n.status === "Running").map((n) => n.name);
+  const { usage, error: usageError } = useNodeUsage(c.project, live ? running : []);
+  const [graphs, setGraphs] = useState(false);
   return (
     <section aria-label="Cluster">
       <p>
@@ -127,18 +134,26 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
                 <th>Address</th>
                 <th>Kubernetes</th>
                 <th>Roles</th>
+                <th>CPU</th>
+                <th>Memory</th>
+                <th>Disk</th>
                 {manage && <th />}
               </tr>
             </thead>
             <tbody>
               {c.nodes_live.map((n) => (
                 <tr key={n.name}>
-                  <td>{n.name}</td>
+                  <td>
+                    <Link to={`/instances/${encodeURIComponent(c.project)}/${encodeURIComponent(n.name)}`}>{n.name}</Link>
+                  </td>
                   <td>{n.status}</td>
                   <td>{n.location ?? ""}</td>
                   <td>{n.address}</td>
                   <td>{n.ready === "yes" ? `Ready, ${n.version}` : n.ready === "no" ? "not Ready" : "—"}</td>
                   <td>{n.roles || (c.agent_names?.includes(n.name) ? "worker" : "")}</td>
+                  <UseCell node={n.name} what="CPU" use={usage?.[n.name]} />
+                  <UseCell node={n.name} what="memory" use={usage?.[n.name]} />
+                  <UseCell node={n.name} what="disk" use={usage?.[n.name]} />
                   {manage && (
                     <td>
                       {c.agent_names?.includes(n.name) && c.state === "ready" && (
@@ -152,6 +167,18 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
               ))}
             </tbody>
           </table>
+          <p className="muted">
+            Each running VM&apos;s use of what it was given, its latest figures: CPU, memory (what the VM can&apos;t free:
+            its page cache isn&apos;t counted) and its root filesystem, which holds container images and pod logs. Volumes
+            (Ceph, local pools, network shares) aren&apos;t in it.
+            {usageError && <> The metrics can&apos;t say now: {usageError}</>}
+          </p>
+          {live && (
+            <details onToggle={(e) => setGraphs(e.currentTarget.open)}>
+              <summary>Graphs</summary>
+              {graphs && <UsageGraphs project={c.project} names={vms} />}
+            </details>
+          )}
         </div>
       )}
       {manage && c.state === "ready" && (

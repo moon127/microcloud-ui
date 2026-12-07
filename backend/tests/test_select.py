@@ -27,6 +27,9 @@ def test_lxd_samples_from_fixture():
     assert c1.labels == {"member": "m1", "project": "default", "name": "c1", "type": "container"}
     assert by[("mcui_instance_cpus", "v1", None)].value == 2  # VM vCPUs counted
     assert by[("mcui_instance_memory_used_bytes", "c1", None)].value == 5e8
+    # the root filesystem, kept as the instance's (K5j)
+    assert ("mcui_instance_rootfs_size_bytes", "c1", None) in by
+    assert ("mcui_instance_rootfs_avail_bytes", "c1", None) in by
     assert ("lxd_network_receive_bytes_total", "c1", "lo") not in by
     assert ("lxd_network_receive_bytes_total", "c1", "eth0") in by
     assert by[("lxd_disk_read_bytes_total", "c1", "sda")].kind == "counter"
@@ -87,6 +90,27 @@ def test_filesystem_filter():
     assert devices == {"sda", "rbd0", "dm-1"}  # partitions and loop devices skipped
     total = [s for s in lxd_samples("m", exp) if s.name == "mcui_instance_disk_read_bytes_total"]
     assert [(t.value, t.kind) for t in total] == [(2.0, "counter")]  # sda + rbd0; dm left out
+
+
+def test_rootfs_series_falls_back_when_no_slash():
+    """A k3s node whose root disk the agent reports at a pod's subPath bind mount, not "/":
+    the instance's root filesystem is still stored, from the largest real one (D62, K5j)."""
+    fs = (
+        'lxd_filesystem_%s_bytes{name="n1",project="p",'
+        'device="/dev/sda1",fstype="ext4",mountpoint="%s"} %s\n'
+    )
+    sub = "/var/lib/kubelet/pods/u/volume-subpaths/files/web/0"
+    exp = parse(
+        fs % ("size", sub, "5e10")
+        + fs % ("avail", sub, "3e10")
+        + fs % ("size", "/data", "1e9")
+        + fs % ("avail", "/data", "5e8")
+    )
+    got = {s.name: s.value for s in lxd_samples("m", exp) if "rootfs" in s.name}
+    assert got == {
+        "mcui_instance_rootfs_size_bytes": 5e10,
+        "mcui_instance_rootfs_avail_bytes": 3e10,
+    }
 
 
 def test_ceph_samples_from_real_cluster():

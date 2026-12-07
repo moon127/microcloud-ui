@@ -137,6 +137,11 @@ DISK_TOTALS = {
     "disk_written": "mcui_instance_disk_written_bytes_total",
 }
 
+ROOTFS = {
+    "rootfs_size": "mcui_instance_rootfs_size_bytes",
+    "rootfs_avail": "mcui_instance_rootfs_avail_bytes",
+}
+
 
 def _keep_instance_sample(name: str, labels: Mapping[str, str]) -> bool:
     if name.startswith("lxd_filesystem_"):
@@ -184,6 +189,11 @@ def lxd_samples(member: str, exp: Exposition) -> list[Sample]:
         for key, metric in DISK_TOTALS.items():
             if key in t.values:
                 out.append(Sample(metric, base, t.values[key], "counter"))
+        # its root filesystem, "/" or the D62 fallback (a bind mount of the root disk, e.g.
+        # a pod's subPath under /var/lib/kubelet, can replace "/" in the VM agent's list)
+        for key, metric in ROOTFS.items():
+            if key in t.values:
+                out.append(Sample(metric, base, t.values[key]))
     return out
 
 

@@ -3,7 +3,7 @@
 // smooth, deterministic metric history. Typed against the real API so it can't drift.
 // It runs MicroCloud 3.4 LTS (LXD 6.10, Ceph Tentacle), so the LXD 6 features show;
 // on MicroCloud 2.x (LXD 5.21) the same pages appear without them.
-import { K3S_DEMO, K3S_DEMO_POST } from "../src/experimental/k3s/demo.ts"; // experimental: k3s
+import { K3S_DEMO, K3S_DEMO_POST, K3S_NODE_METRICS } from "../src/experimental/k3s/demo.ts"; // experimental: k3s
 import type {
   AuditEntry,
   AlertRow,
@@ -982,6 +982,7 @@ export function query(params: URLSearchParams): QueryResult {
   const spec = SPECS[name];
   const sets = (spec?.sets ?? []).filter((l) => Object.entries(match).every(([k, v]) => l[k] === v));
   let series: Series[] = sets.map((l) => ({ labels: l, points: points(`${name}:${JSON.stringify(l)}`, spec.base(l), spec.wobble ?? 0.3, range) }));
+  for (const m of K3S_NODE_METRICS[name] ?? []) if (Object.entries(match).every(([k, v]) => m.labels[k] === v)) series.push({ labels: m.labels, points: points(`${name}:${JSON.stringify(m.labels)}`, m.value, m.wobble, range) }); // experimental: k3s
   if (by.length) {
     const groups = new Map<string, Series>();
     for (const s of series) {

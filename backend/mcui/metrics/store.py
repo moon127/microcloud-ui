@@ -475,13 +475,18 @@ class SQLiteMetricStore:
 
 
 def aggregate(series: list[SeriesData], by: Sequence[str], step: int) -> list[SeriesData]:
-    """Sum series sharing the ``by`` labels, aligning timestamps to ``step``."""
+    """Sum series sharing the ``by`` labels, aligning timestamps to ``step``.
+
+    Within one series a bucket keeps its latest point: two samples of a gauge 14 s apart
+    (scrape latency, or a 10 s interval) are one value, not twice it (review, K5j)."""
     groups: dict[tuple[str, ...], dict[int, float]] = {}
     for s in series:
         key = tuple(s.labels.get(k, "") for k in by)
         acc = groups.setdefault(key, {})
+        mine: dict[int, float] = {}
         for ts, v in s.points:
-            t = ts - ts % step
+            mine[ts - ts % step] = v  # points are in time order: the latest stays
+        for t, v in mine.items():
             acc[t] = acc.get(t, 0.0) + v
     return [
         SeriesData(dict(zip(by, key, strict=True)), sorted(acc.items()))

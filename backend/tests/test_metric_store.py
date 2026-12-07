@@ -85,6 +85,16 @@ def test_aggregate_aligns_to_step():
     ]
 
 
+def test_aggregate_keeps_one_point_per_series_per_bucket():
+    """Two samples of one gauge in a bucket (14 s apart) aren't summed (review, K5j)."""
+    s = [
+        SeriesData({"n": "vm", "member": "m1"}, [(90, 4.0), (104, 5.0)]),
+        SeriesData({"n": "vm", "member": "m2"}, [(91, 1.0)]),
+    ]
+    out = aggregate(s, ["n"], 15)
+    assert [(x.labels, x.points) for x in out] == [({"n": "vm"}, [(90, 6.0)])]
+
+
 def test_write_query_raw(db):
     for i in range(5):
         db.write(

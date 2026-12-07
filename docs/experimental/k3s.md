@@ -35,6 +35,20 @@ Making one takes a few minutes; the page shows each step. When it's **ready**: t
 (your own kubeconfig, below). Then `kubectl --kubeconfig <file> get nodes` from anywhere
 the API's address is reachable.
 
+**What the nodes use (K5j):** the nodes table also shows each running VM's **CPU** (% of
+its CPUs), **memory** (used of its memory, as `MemTotal` less `MemAvailable` inside the
+VM, so page cache it can free isn't counted) and **disk** (its root filesystem, which
+holds the container images and pod logs): the latest figures, refreshed every 30 seconds,
+with a meter that turns amber from 60% and red from 85%. **Graphs** under the table draws
+the three over a time range, a line per node; a node's name opens its VM's own page, with
+all its graphs (disk and network throughput, processes, OOM kills). The numbers are the
+app's own metrics of LXD's instances, so they need metrics collection on (it is by
+default) and the LXD agent in the VM (Ubuntu's images have it). A dash means no figure in
+the last 90 seconds (a stopped VM has none); when the metrics can't be read the page says
+why. Volumes (Ceph, local pools, network shares) aren't in the disk figure: the Volumes
+page has those. Kubernetes' own view (what pods ask for against what a node can give)
+isn't shown: `kubectl describe nodes` has it.
+
 **Adding and removing nodes (K5g):** under the nodes on a ready cluster's page (those who
 manage the project):
 
@@ -1342,7 +1356,8 @@ stacks for the rest, revocable, following role changes within a minute.
 | **K5e** | Helm: the cluster's releases listed (however installed); charts installed, upgraded and uninstalled by cluster admins through k3s's Helm controller, into stacks | medium |
 | **K5f** | Per-user kubeconfigs: a ServiceAccount and token each, `cluster-admin` or `view` in the stacks as the role says, revocable, kept in step with roles | small |
 | **K5g** | Nodes: a worker added (a k3s agent) or removed (drained, deleted); one server to three; upgrades take workers after servers | medium |
-| **K5** | Later: GPUs for transcoding, container nodes in unrestricted projects | each small to medium |
+| **K5j** | What the nodes use: each VM's CPU, memory and root disk in the nodes table, and graphs (the app's own instance metrics) | small |
+| **K5** | Later: GPUs for transcoding (parked: no member has one; owner, 2026-12-07). Container nodes dropped (owner, 2026-12-07: VM isolation for Kubernetes) | small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each
 pushes to edge with the feature switched off.

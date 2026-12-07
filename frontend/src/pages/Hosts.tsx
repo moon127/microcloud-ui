@@ -2,15 +2,11 @@ import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { fetchHosts, type Host } from "../api";
 import { formatBytes, formatNumber, formatPair, formatPercent, formatRate } from "../format";
+import Gauge from "../Gauge";
 import { useApi } from "../useApi";
 import { HOST_METRICS_DOC, hostMemory } from "./hostValues";
 
 const REFRESH_MS = 15_000;
-
-/** A meter that turns amber from 60% and red from 85% (the browser colours it). */
-function Gauge({ value, label }: { value: number; label: string }) {
-  return <meter min={0} max={100} low={60} high={85} optimum={0} value={Math.min(value, 100)} aria-label={label} />;
-}
 
 const pct = (part: number, whole: number) => (whole ? (part / whole) * 100 : 0);
 
