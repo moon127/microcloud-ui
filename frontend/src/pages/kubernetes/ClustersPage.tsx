@@ -22,7 +22,7 @@ export default function ClustersPage() {
       </h1>
       <p className="muted">
         k3s clusters on this MicroCloud: VMs in a project, Ceph volumes through LXD, the API on an OVN load balancer.
-        One cluster per project. See the guide, docs/experimental/k3s.md (moving to docs/KUBERNETES.md).
+        One cluster per project. See the guide, docs/KUBERNETES.md.
       </p>
       {clusters.error && <p role="alert">{clusters.error}</p>}
       {clusters.data && clusters.data.length === 0 && <p>No clusters yet.</p>}

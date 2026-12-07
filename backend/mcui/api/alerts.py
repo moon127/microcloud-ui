@@ -43,6 +43,7 @@ DESCRIPTIONS: dict[str, str] = {
     "break_glass": "The break-glass account signed in (an hour)",
     "wrong_codes": "Wrong two-factor codes after the right password (3 in an hour)",
     "experimental": "Alerts from experimental features switched on (such as a newer release)",
+    "kubernetes": "Kubernetes (beta): newer k3s releases, stopped upgrades, newer images",
 }
 THRESHOLD_OF = {"cert_expiry": "cert_days"}  # rule -> its threshold, when not its own name
 

@@ -1,12 +1,12 @@
 # Kubernetes clusters with k3s (beta)
 
-*Agreed with the owner (D102, 2026-11-28). K1 (clusters), K2 (upgrades) and K3 (apps, stacks, editing, Compose files) are built; K4 (exposing apps) next. Part of the app from 0.6.0, as a beta (D105; experimental
-feature `k3s` before, D101): off by default, switched on by a cluster admin on the
-Settings page.*
+*Agreed with the owner (D102, 2026-11-28); built in steps K1 to K5l (the phases at the
+end). Part of the app from 0.6.0, as a beta (D105; the experimental feature `k3s` before,
+D101): off by default, switched on by a cluster admin on the Settings page.*
 
 ## Using it (K1)
 
-![A k3s cluster's page](../screenshots/k3s-cluster.png)
+![A k3s cluster's page](screenshots/k3s-cluster.png)
 
 **Switch it on:** a cluster admin ticks **Kubernetes** on the **Settings** page (it's
 off by default). A **Kubernetes** link, badged beta, appears in the menu at once; no
@@ -68,7 +68,7 @@ own pods count in the figures. Pods that can't be placed are named only in the a
 stacks (which every viewer may read); elsewhere (the cluster's own namespaces, ones
 made with kubectl or Helm) they're counted. Anyone who sees the project sees it.
 
-![Room for pods, and a pod that can't be placed](../screenshots/k3s-capacity.png)
+![Room for pods, and a pod that can't be placed](screenshots/k3s-capacity.png)
 
 **etcd snapshots and restoring one (K5l):** Kubernetes keeps everything it knows (apps,
 Services, claims, secrets, its nodes) in etcd. Under **etcd snapshots and restoring one**
@@ -104,7 +104,7 @@ VM is lost, restoring is by hand (k3s's docs). A restore that fails says why and
 k3s maybe stopped on some servers: restore again, or another snapshot. Restores and
 snapshots are audited (`k3s.restore`, `k3s.snapshot`).
 
-![Restoring an etcd snapshot](../screenshots/k3s-restore.png)
+![Restoring an etcd snapshot](screenshots/k3s-restore.png)
 
 **Adding and removing nodes (K5g):** under the nodes on a ready cluster's page (those who
 manage the project):
@@ -165,7 +165,7 @@ page, each uplink lists its pools and the next free address in each, with a form
 one; under it, **Inside OVN networks** does the same for each OVN network's own subnet
 (K4c, below).
 
-![The Kubernetes page with address pools on an uplink and inside an OVN network](../screenshots/k3s-clusters.png)
+![The Kubernetes page with address pools on an uplink and inside an OVN network](screenshots/k3s-clusters.png)
 
 - **Addresses:** a subnet (`192.0.2.64/26`, without its network and broadcast
   addresses), a range (`192.0.2.11-192.0.2.49`), an open range (`192.0.2.11-`, up to the
@@ -222,7 +222,7 @@ routers the next address there without checking load balancers.
 **Apps and stacks (K3a):** a ready cluster's page lists its **Apps**, by stack, with
 **Deploy an app** for those who may manage the project (for now cluster admins).
 
-![An app's page](../screenshots/k3s-app.png)
+![An app's page](screenshots/k3s-app.png)
 
 - **A stack** is a namespace of related apps, like a Docker Compose project. The app
   makes it with Pod Security "baseline" enforced (no privileged pods, host paths, host
@@ -251,7 +251,7 @@ routers the next address there without checking load balancers.
   - CPU and memory (request and limit), a health check (HTTP path or TCP port), and the
     command and arguments, if not the image's own.
 
-  ![Deploy an app](../screenshots/k3s-deploy.png)
+  ![Deploy an app](screenshots/k3s-deploy.png)
 - **An app's page:** its image, ready replicas, what it's reached as, its volume and the
   names of its secret values; its pods (status, restarts, node); a pod's **logs**, the
   last 500 lines and **Follow** for new ones (for up to ten minutes at a time); its recent
@@ -279,7 +279,7 @@ routers the next address there without checking load balancers.
   the form, it's kept until the app is deleted (the page says so). Scale goes through
   the form too, so an edit or a new image keeps the replica count. A refused edit
   changes nothing: what it no longer needs goes only once the update is applied.
-  ![Editing an app](../screenshots/k3s-edit.png)
+  ![Editing an app](screenshots/k3s-edit.png)
 - **Update image** changes only the image (a rolling update). **Pull again** (for a tag
   that moves, such as `latest`) restarts the app, which pulls it again. **Pull the
   image** in the form: by its tag (the default: `latest` or no tag on every start, a
@@ -338,7 +338,7 @@ routers the next address there without checking load balancers.
   `local` has one replica, as on `ceph`. The local class is offered in the form only
   when the cluster has one; it can't be removed while claims use it.
 
-  ![A StatefulSet on local storage](../screenshots/k3s-statefulset.png)
+  ![A StatefulSet on local storage](screenshots/k3s-statefulset.png)
 
 **Volumes and snapshots (K5b):** the cluster page's **Storage** section links to the
 cluster's **Volumes** page. It lists every claim outside Kubernetes' own namespaces:
@@ -374,7 +374,7 @@ only):
 
 Grows, snapshots, restores and deletes are audited (`k3s.storage.*`).
 
-![Volumes and snapshots](../screenshots/k3s-storage.png)
+![Volumes and snapshots](screenshots/k3s-storage.png)
 
 **Network shares (K5c):** on the Volumes page, a cluster admin can **Add a network share**:
 an NFS export or an SMB (Windows, Samba) share on your network. The node running an app
@@ -460,7 +460,7 @@ node.
   one is installed the share's row says its driver is being installed; if it can't be,
   mounts fail with "driver name … not found". The drivers stay when the last share goes.
 
-![The cluster's network shares, and adding one](../screenshots/k3s-shares.png)
+![The cluster's network shares, and adding one](screenshots/k3s-shares.png)
 
 **Also mount (K5c):** in the deploy form, **Also mount another claim** adds another claim
 of the stack at a path, read-only by default: a network share (any number of apps can
@@ -537,9 +537,9 @@ real NAS's SMB share as a cluster share (the owner, 2026-12-06): it works.
   Paperless run as 1000 here). Paperless's consume folder on a share is looked at every
   minute (a network folder sends no file events).
 
-![Templates](../screenshots/k3s-templates.png)
+![Templates](screenshots/k3s-templates.png)
 
-![Deploying a template](../screenshots/k3s-template.png)
+![Deploying a template](screenshots/k3s-template.png)
 
 **Writing a template:** a template is a YAML file in
 `backend/mcui/kubernetes/templates/`, named after its `id`; the module
@@ -598,7 +598,7 @@ files and resources.
   `cephfs` claim.
 - **Deleting** a job deletes its runs and their pods with it.
 
-![A scheduled job: its runs, pods and logs](../screenshots/k3s-job.png)
+![A scheduled job: its runs, pods and logs](screenshots/k3s-job.png)
 
 **Image updates (K5d):** the app asks each app's image registry, every six hours (and on
 **Check images now** under the cluster's apps, by anyone who can manage the project, at
@@ -667,7 +667,7 @@ changed here. A release's values are never listed (they may hold passwords).
   chart can make anything (cluster roles, other namespaces' objects), as YAML can; its
   values are kept in the cluster as given, readable with the kubeconfig.
 
-![Helm charts](../screenshots/k3s-helm.png)
+![Helm charts](screenshots/k3s-helm.png)
 
 **MicroCloud addresses (K4a):** tick **On a MicroCloud address** for a port, and the app
 is reached from outside the cluster at an address of the cluster's **services** pool
@@ -676,7 +676,7 @@ port. Leave **The address** empty for the next free one, or give one in a servic
 the project may use. The app's page says where it's **Reached at** (or why it has no
 address yet), and the cluster's page lists every address under **Addresses**.
 
-![A cluster's apps and their addresses](../screenshots/k3s-cluster.png)
+![A cluster's apps and their addresses](screenshots/k3s-cluster.png)
 
 - The app makes an OVN load balancer for the port's own Service (`<app>-public`, of type
   LoadBalancer), to every Ready node's NodePort: Kubernetes takes it on from there to
@@ -747,7 +747,7 @@ Traefik picks the app by the name asked for.
 Encrypt**, then pick **Let's Encrypt** as an app's HTTPS. cert-manager proves each name
 one of two ways, and renews the certificate on its own:
 
-![Let's Encrypt on the cluster's page](../screenshots/k3s-letsencrypt.png)
+![Let's Encrypt on the cluster's page](screenshots/k3s-letsencrypt.png)
 
 - **HTTP-01:** Let's Encrypt fetches a file from `http://<name>/.well-known/...` on port
   80. The name must be in **public** DNS, pointing at your public address, and your
@@ -914,7 +914,7 @@ existing one or a new name), untick any you don't want, and **Deploy**: one by o
 depended on first. If one fails, those before it stay deployed, the stack is fixed, and
 Deploy again carries on with the rest. Each becomes an ordinary app you can then Edit.
 
-![Importing a Compose file](../screenshots/k3s-compose.png)
+![Importing a Compose file](screenshots/k3s-compose.png)
 
 **Volumes:** two StorageClasses, `ceph` (Ceph RBD, ReadWriteOnce, the default) and
 `cephfs` (ReadWriteMany), when the pools exist, and `local` on a local LXD pool when a
@@ -959,11 +959,12 @@ the channels in the background: a page never waits on update.k3s.io. The CSI dri
 from the cluster's page (below). Upgrades are audited (`k3s.upgrade`). While an
 upgrade is available, an **info alert** says so ("k3s v1.38.2+k3s1 available for lab's
 cluster", linking to the cluster). It stays open through the upgrade and clears when
-there's nothing newer to offer. An upgrade that stopped part-way also raises a
-**warning** until it's carried on. Don't edit the API's load balancer while an upgrade
-runs: the upgrade sets its port 6443's targets (other ports are left alone). It's sent out only to
-notification channels set to "everything, info too"; it's under the alert rule
-*Experimental features*, which can be switched off like any other.
+there's nothing newer to offer; being info, it's sent out only to notification channels
+set to "everything, info too". An upgrade that stopped part-way also raises a
+**warning** until it's carried on (sent out as warnings are). Both are under the alert
+rule *Kubernetes* (before 0.6.0, *Experimental features*), which can be switched off
+like any other. Don't edit the API's load balancer while an upgrade runs: the upgrade
+sets its port 6443's targets (other ports are left alone).
 
 **Delete the cluster:** removes its VMs, the API's load balancer and the CSI driver's
 identity. **Keep its volumes** (on by default) leaves the `csi-…` volumes in the project.
@@ -994,44 +995,8 @@ made, by name, are deleted. The project must have its own storage volumes
 
 ## Live tests
 
-Switch it on (Settings, see above), in an unrestricted project with room for the VMs. The session ran K1's create and delete jobs against `mcui-test` (one node, an API load balancer, the API reached through it); the UI itself is yours to try.
-
-| # | Steps | Expect |
-|---|---|---|
-| K0 | Kubernetes → Load balancer address pools: add an API pool below the OVN range (`first-`); a subnet outside the uplink's subnet (BGP); one inside the OVN range | The pools and their next free addresses; the last refused ("overlaps") |
-| K1 | Kubernetes → make a one-node cluster, the API on the next free address in the pools | Each step shown; ready in about five minutes; the nodes table Ready; the API on the address offered |
-| K2 | Download kubeconfig; `kubectl get nodes`, `kubectl get storageclass` | The node; `ceph` (default) and `cephfs` |
-| K3 | A PVC on `ceph` and one on `cephfs`, used by a pod | Bound; `csi-…` volumes on the Volumes page |
-| K4 | Delete the cluster, keeping volumes off | VMs, load balancer and identity gone; the `csi-…` volumes too |
-| K5 | A restricted project | The form says why it can't |
-| K6 | A cluster on an older release (e.g. the previous minor's newest): its page offers the next; Upgrade, with a volume in use | The steps shown; Ready on the new version; the volume's data and the kubeconfig still work; the snapshot listed on the first node |
-| K7 | Three nodes, Upgrade | Each node drained, upgraded and uncordoned in turn; the API answers throughout |
-| K8 | Deploy an app into a new stack: a database (postgres, a ceph volume, its password from a stack secret) and an app that uses it (another app's address, the same stack secret) | Both ready; the app's logs show it connected; the claim on the Volumes page as an LXD volume |
-| K11 | Import a Compose file with two services (an app and its database, a named volume, a password marked Secret) into a new stack | Both deployed, the database first; the app reaches it by name; the password write-only |
-| K12 | A services pool; deploy an app with a port on a MicroCloud address (empty: the next free one), then one asking for an address; `kubectl expose deployment … --type=LoadBalancer` | Each reached from the LAN on its address; `kubectl get svc` shows it; deleting the app or Service removes its load balancer (Networks → Load balancers) |
-| K13 | Switch the web address on with a CA domain; deploy an app with a host name and HTTPS from the cluster's CA, one with plain http, one with a certificate of mine; trust the CA on a laptop | Traefik on an address; each answers by its name (http to https where it's on); the browser trusts the CA's; with the cluster's CA, a name outside its domain is refused |
-| K14 | A routed OVN network with DHCP ranges leaving room: add an API pool and a Services pool inside it; make a cluster on it with the API on the next free address; an app on a MicroCloud address | The API and the app on the network's own addresses, reached from the LAN; a pool overlapping DHCP refused |
-| K15 | Let's Encrypt **staging**, HTTP-01: a public name pointing at your public address, port 80 (and 443) forwarded to the web address; an app with that host name and Let's Encrypt | Its certificate issued (staging: untrusted issuer "(STAGING)"); renewals left to cert-manager |
-| K16 | Let's Encrypt **staging**, DNS-01: the bind9 zone and key above; an app with a name in the zone, LAN-only | The TXT record written and removed by cert-manager; the certificate issued with no port open |
-| K17 | Switch to **production** for one name | A trusted certificate |
-| K18 | The MicroCloud's zone for clusters; a cluster on it with a wildcard: its key's lines added to bind9; an app on the cluster's wildcard | `*.<cluster>.<zone>` issued by DNS-01 with the cluster's own key; the app served with it, no certificate of its own |
-| K10 | Edit an app: a new image tag, a variable removed, a config file added; then Update image; Show its YAML and change replicas (cluster admin) | Each a rolling update; the removed variable gone from the pod; the file at its path; YAML applied |
-| K19 | A StatefulSet of three replicas on `ceph`; scale it to 2 and back; update its image; delete it with its volumes | One pod per node, `data-<app>-0..2` bound, each its own data; `<app>-0.<app>` resolves from another replica; scaled down, the third claim kept and its data back on scale-up; rolled one by one; claims and LXD volumes gone |
-| K21 | Volumes page: grow an app's claim, then edit the app; snapshot it, change its data, restore the snapshot to a new claim and deploy an app on it; delete the snapshot, then the unused claims | Grown online (df in the pod), the edit keeps the size; the snapshot ready and an LXD snapshot of the volume; the restored claim has the old data; LXD volumes and snapshots gone |
-| K22 | Your NAS: add an NFS export (read-only) and an SMB share with a read-only account, both for the cluster; deploy Jellyfin from its template into a new stack on the NFS share, and Plex into another stack on the same share; mount the SMB share in a third app (Use in a stack, then Also mount); change the SMB account to a wrong password, then scale its app to none and back | Both mounted, files readable, writes refused on read-only; one share in two stacks (each with its own claim); the wrong password said in the app's events (`FailedMount`); the share can't be deleted while a stack has it |
-| K23 | From a template: WordPress on a MicroCloud address, Nextcloud with a host name and HTTPS, Jellyfin and Plex on your NAS share, Immich with uploads on a share, Paperless with office documents | Each checked, then deployed in order; each starts and answers; generated passwords never shown; deploying one twice into a stack refused |
-| K24 | A scheduled job (`alpine`, `date >> /out/log` on a `cephfs` claim) every minute; Run now; Pause, then Resume; a job that exits 1 with one retry; delete both | A run a minute, Run now's marked "by hand"; paused: no runs, Run now still works; the failing job's two pods and "BackoffLimitExceeded"; deleted with their pods |
-| K25 | An app on `nginx:1.26` and one on `latest`; Check images now | 1.26: a newer version in its major (Use it updates); `latest`: current until the tag moves; a private registry's image checked with its credentials |
-| K26 | Helm: install a small chart (e.g. a single-pod one) into a new stack with a value set; change its version; uninstall it; delete a stack with a chart in it | The release listed (deployed, revision 1 then 2), its Job's log; the value in effect; uninstalled and gone from the list; the stack's chart uninstalled before the stack goes |
-| K27 | Per-user kubeconfigs: a viewer's and an admin's; `kubectl auth can-i` with each; demote the admin to viewer (wait a minute); revoke one; download in Firefox and Safari | The viewer reads pods in a stack, not Secrets, nothing in kube-system; the admin anything; demoted, the admin's can no longer create; revoked: Unauthorized within about 15 s; the file saved in each browser |
-| K29 | (Done by the session on 2026-12-07, one node, through the service; yours in the browser.) A small one-node cluster: deploy an app; Take a snapshot now; delete the app and deploy another; Restore the snapshot | The API down for a minute or two; the first app back, the second gone (its volume left in LXD); a kubeconfig made before still works; the note says what was restored |
-| K30 | (With the headroom) three servers and a worker: Restore a snapshot from before the worker was added | Every server stopped, the first restored, the others joined again (etcd three members); the worker Ready again; the API's load balancer answers |
-| K31 | Room for pods: an app asking for more memory than a node has free | Its pod listed as can't be placed, with the scheduler's reason; the figures add up with `kubectl describe nodes` |
-| K32 | Two apps in a stack named `api` and `api-2`; break `api-2`'s image | `api`'s page shows none of `api-2`'s events |
-| K33 | (0.6.0) Settings: switch Kubernetes on, then off; make a cluster and try to switch it off; upgrade an install that had `features = ["k3s"]` | On: the menu entry at once, its pages; off: gone, `/api/kubernetes/clusters` 404; refused while the cluster exists, naming its project; the upgraded install has it on, with a warning to take the line out |
-| K28 | A small one-node cluster: add a worker, deploy an app with two replicas; remove the worker; (with the headroom) make a one-node cluster highly available | The worker Ready with no control-plane role, a pod on it; removed: drained, gone from `kubectl get nodes` and LXD; HA: three servers, etcd three members, the API's load balancer on all three |
-| K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
-| K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
+In [`LIVE-TESTS.md`](LIVE-TESTS.md#kubernetes-beta-d102-d105) with the rest of the checks only the
+owner can run.
 
 ## What it's for
 
@@ -1118,11 +1083,11 @@ OVN network), then removed with everything it made:
   app's answer is the **node DNS servers** option (decision 8). That alone kept Docker Hub
   pulls failing, since each needs four lookups.
 
-## The plan, part 1: clusters (K1 built as "Using it" says; the rest planned)
+## Design notes, part 1: clusters (as planned; "Using it" says how it's built)
 
 ### Creating one
 
-**Projects → the project → Kubernetes → Create cluster** (project admins and cluster
+**Kubernetes → Make a cluster in** *a project* (project admins and cluster
 admins):
 
 - **Name.**
@@ -1202,7 +1167,7 @@ It stops at the first node that doesn't come back, and says which, leaving the r
 old version, which Kubernetes allows. The guest OS keeps its own security updates through
 `unattended-upgrades`.
 
-## The plan, part 2: apps (K3a built; the rest planned)
+## Design notes, part 2: apps (as planned; "Using it" says how it's built)
 
 Kubernetes is complicated. This part covers the common 90% with forms, and keeps YAML as
 an escape hatch.
@@ -1387,7 +1352,7 @@ stacks for the rest, revocable, following role changes within a minute.
   network's uplink ranges, in this project, counted against the project's limits.
 - **Audited:** kubeconfig downloads, image changes, exposures and upgrades.
 
-## How it's built (D101)
+## How it's built (D102, D105)
 
 - **Backend:** `backend/mcui/kubernetes/` (until 0.6.0, `backend/mcui/experimental/k3s/`), routes under `/api/kubernetes/…`.
   - It talks to each cluster's Kubernetes API over HTTPS with its admin certificate,
@@ -1395,8 +1360,16 @@ stacks for the rest, revocable, following role changes within a minute.
     Kubernetes SDK.
   - It falls back to `kubectl` run in a node through LXD exec when the API address can't
     be reached.
-  - Its tables (`exp_k3s_clusters`, `exp_k3s_exposures`…) hold each cluster's project,
-    VMs, versions, its write-only token and credentials, and the load balancers it made.
+  - Its tables (`kube_clusters`, `kube_pools`, `kube_dns`, `kube_shares`,
+    `kube_kubeconfigs`; `exp_k3s_*` before 0.6.0, renamed once at the upgrade, which is
+    why an older app then refuses the database: back it up first) hold each cluster's
+    project, VMs, versions, its write-only token and credentials, and the pools and
+    shares. Their steps are versioned in `component_versions`.
+  - Its alerts have their own rule, **Kubernetes** (on the Alerts settings; channels
+    can leave it out); before 0.6.0 they came under **Experimental features**, and where
+    that was switched off on Settings or left out of a channel, so is this one, once
+    (open ones move over, acknowledged as they were). Switched off only in the config
+    file (`[alerts] disabled`), add `kubernetes` there: a warning at start says so.
   - The load-balancer controller and the upgrade check run in the app's existing
     background loop.
 - **Frontend:** `frontend/src/pages/kubernetes/`: a **Kubernetes** tab on the project page,

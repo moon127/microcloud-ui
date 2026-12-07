@@ -25,6 +25,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
    | Checks only the owner can run | `docs/LIVE-TESTS.md` |
    | Code review by two agents (every change) | `docs/REVIEW.md` |
 | Experimental features (flags, layout, removal) | `docs/EXPERIMENTAL.md` |
+| Kubernetes (beta): clusters, apps, the Settings switch | `docs/KUBERNETES.md` |
 
 ## Rules that must hold
 

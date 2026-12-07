@@ -151,7 +151,7 @@ async def test_kubeconfigs_follow_roles(svc, k8s):  # noqa: F811
     store.remove_grant("pat", "web")
     await check(k)
     assert k.kubeconfig_rows("web", "pat") == [] and sa_path("pat") not in k8s.objects
-    k.db.execute("UPDATE exp_k3s_kubeconfigs SET expires_at = 0 WHERE username = 'admin'")
+    k.db.execute("UPDATE kube_kubeconfigs SET expires_at = 0 WHERE username = 'admin'")
     await check(k)
     assert k.kubeconfig_rows("web") == []
 
@@ -168,7 +168,7 @@ async def test_review_fixes(svc, k8s, monkeypatch):  # noqa: F811
     await k.user_kubeconfig("web", pa, 1)
     assert crb("pa") not in k8s.objects and rb("shop", "pa") in k8s.objects
     # one made as cluster-admin before: bound down by the check
-    k.db.execute("UPDATE exp_k3s_kubeconfigs SET role = 'cluster-admin' WHERE username = 'pa'")
+    k.db.execute("UPDATE kube_kubeconfigs SET role = 'cluster-admin' WHERE username = 'pa'")
     await check(k)
     assert k.kubeconfig_rows("web", "pa")[0]["role"] == "view"
     # a shorter one doesn't cut a longer one short
@@ -189,7 +189,7 @@ async def test_review_fixes(svc, k8s, monkeypatch):  # noqa: F811
     # and a kubeconfig for the new one starts from a new account
     store.delete_user("dana")
     store.add_user("dana", "danadana12", "viewer")
-    k.db.execute("INSERT INTO exp_k3s_kubeconfigs VALUES ('web', 'dana', 999, 'view', 0, 1e12)")
+    k.db.execute("INSERT INTO kube_kubeconfigs VALUES ('web', 'dana', 999, 'view', 0, 1e12)")
     k8s.objects[sa_path("dana")] = {"metadata": {"name": "x", "uid": "old"}}
     await k.user_kubeconfig("web", store.get_user("dana"), 1)
     assert k8s.objects[sa_path("dana")]["metadata"].get("uid") != "old"
@@ -263,7 +263,7 @@ async def test_review_fixes(svc, k8s, monkeypatch):  # noqa: F811
     def revoke_first(project, username=None):
         out = rows_before(project, username)
         if username == "viewer":
-            k.db.execute("DELETE FROM exp_k3s_kubeconfigs WHERE username = 'viewer'")
+            k.db.execute("DELETE FROM kube_kubeconfigs WHERE username = 'viewer'")
             return []
         return out
 
@@ -321,7 +321,7 @@ async def test_kubeconfig_problems(svc, k8s, monkeypatch):  # noqa: F811
     loop.cancel()
     assert "web" in k._access_at
     # a cluster that isn't ready, or has none, or no kubeconfigs: nothing checked
-    k.db.execute("DELETE FROM exp_k3s_kubeconfigs")
+    k.db.execute("DELETE FROM kube_kubeconfigs")
     k._access_at.clear()
     k._access_due("web")
     assert "web" not in k._access_at

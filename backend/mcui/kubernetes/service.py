@@ -26,7 +26,6 @@ from typing import Any
 import httpx
 import yaml
 
-from mcui import experimental
 from mcui.alerts.store import Alert
 from mcui.auth import policy
 from mcui.kubernetes import (
@@ -40,6 +39,7 @@ from mcui.kubernetes import (
     lbs,
     nodes,
     shares,
+    tables,
     web,
 )
 from mcui.kubernetes.kube import Kube, KubeError
@@ -51,119 +51,6 @@ from mcui.lxd.client import LXDError
 
 log = logging.getLogger(__name__)
 
-TABLES = [
-    """CREATE TABLE exp_k3s_clusters (
-        project TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        nodes INTEGER NOT NULL,
-        cpu INTEGER NOT NULL,
-        memory_gib INTEGER NOT NULL,
-        disk_gib INTEGER NOT NULL,
-        pool TEXT NOT NULL,
-        network TEXT NOT NULL,
-        version TEXT NOT NULL,
-        dns TEXT NOT NULL DEFAULT '',
-        api_address TEXT NOT NULL DEFAULT '',
-        state TEXT NOT NULL,
-        step TEXT NOT NULL DEFAULT '',
-        error TEXT NOT NULL DEFAULT '',
-        note TEXT NOT NULL DEFAULT '',
-        token TEXT NOT NULL DEFAULT '',
-        kubeconfig TEXT NOT NULL DEFAULT '',
-        lowlevel_set INTEGER NOT NULL DEFAULT 0,
-        node_names TEXT NOT NULL DEFAULT '',
-        created_by TEXT NOT NULL,
-        created_at REAL NOT NULL,
-        updated_at REAL NOT NULL
-    )""",
-    # load balancer address pools on uplinks (addresses.py); lb_address: the API load
-    # balancer's address once it's being made, so a delete removes only its own
-    """CREATE TABLE exp_k3s_pools (
-        id INTEGER PRIMARY KEY,
-        uplink TEXT NOT NULL,
-        first TEXT NOT NULL,
-        last TEXT NOT NULL,
-        use TEXT NOT NULL,
-        project TEXT NOT NULL DEFAULT '',
-        created_by TEXT NOT NULL,
-        created_at REAL NOT NULL
-    );
-    ALTER TABLE exp_k3s_clusters ADD COLUMN lb_address TEXT NOT NULL DEFAULT '';
-    UPDATE exp_k3s_clusters SET lb_address = api_address""",
-    # the version an upgrade is going to, until every node is on it: after a partial
-    # one, only that is offered, never an older one (D102 review)
-    "ALTER TABLE exp_k3s_clusters ADD COLUMN upgrade_to TEXT NOT NULL DEFAULT ''",
-    # the web address (K4b): Traefik on a MicroCloud address (web_address: asked for, ''
-    # the next free one), and the domain of the cluster's own CA ('' without one)
-    """ALTER TABLE exp_k3s_clusters ADD COLUMN web INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE exp_k3s_clusters ADD COLUMN web_address TEXT NOT NULL DEFAULT '';
-    ALTER TABLE exp_k3s_clusters ADD COLUMN ca_domain TEXT NOT NULL DEFAULT ''""",
-    # network pools (K4c): inside an OVN network's own subnet (network, the project it
-    # lives in); '' for uplink pools
-    """ALTER TABLE exp_k3s_pools ADD COLUMN network TEXT NOT NULL DEFAULT '';
-    ALTER TABLE exp_k3s_pools ADD COLUMN net_project TEXT NOT NULL DEFAULT ''""",
-    # Let's Encrypt (K4b-2): the ACME account's email and server (staging, production),
-    # HTTP-01 on, and DNS-01 through RFC2136 (a server, its zone, a TSIG key; the key's
-    # secret write-only)
-    """ALTER TABLE exp_k3s_clusters ADD COLUMN acme_email TEXT NOT NULL DEFAULT '';
-    ALTER TABLE exp_k3s_clusters ADD COLUMN acme_server TEXT NOT NULL DEFAULT 'staging';
-    ALTER TABLE exp_k3s_clusters ADD COLUMN acme_http INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_server TEXT NOT NULL DEFAULT '';
-    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_zone TEXT NOT NULL DEFAULT '';
-    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_key_name TEXT NOT NULL DEFAULT '';
-    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_key_alg TEXT NOT NULL DEFAULT 'hmac-sha256';
-    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_key_secret TEXT NOT NULL DEFAULT ''""",
-    # the MicroCloud's DNS zone for clusters (K4b-3): each cluster a subdomain of it, with
-    # a key of its own the app makes; and a cluster's Let's Encrypt wildcard
-    """CREATE TABLE exp_k3s_dns (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        server TEXT NOT NULL,
-        zone TEXT NOT NULL,
-        alg TEXT NOT NULL,
-        updated_by TEXT NOT NULL,
-        updated_at REAL NOT NULL
-    );
-    ALTER TABLE exp_k3s_clusters ADD COLUMN dns_shared INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE exp_k3s_clusters ADD COLUMN acme_wildcard INTEGER NOT NULL DEFAULT 0""",
-    # a local LXD pool for the cluster's `local` StorageClass (K5a): one copy, on the member
-    "ALTER TABLE exp_k3s_clusters ADD COLUMN local_pool TEXT NOT NULL DEFAULT ''",
-    # the cluster's network shares (K5c part 3): defined once, each stack using one gets
-    # its own claim of it; the SMB password write-only
-    """CREATE TABLE exp_k3s_shares (
-        project TEXT NOT NULL,
-        name TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        server TEXT NOT NULL,
-        path TEXT NOT NULL,
-        read_only INTEGER NOT NULL,
-        nfs_version TEXT NOT NULL,
-        uid INTEGER NOT NULL,
-        gid INTEGER NOT NULL,
-        username TEXT NOT NULL DEFAULT '',
-        password TEXT NOT NULL DEFAULT '',
-        domain TEXT NOT NULL DEFAULT '',
-        created_by TEXT NOT NULL,
-        created_at REAL NOT NULL,
-        updated_at REAL NOT NULL,
-        PRIMARY KEY (project, name)
-    )""",
-    # per-user kubeconfigs (K5f): whose, with what role, until when (the token isn't kept)
-    """CREATE TABLE exp_k3s_kubeconfigs (
-        project TEXT NOT NULL,
-        username TEXT NOT NULL,
-        person TEXT NOT NULL,
-        role TEXT NOT NULL,
-        issued_at REAL NOT NULL,
-        expires_at REAL NOT NULL,
-        PRIMARY KEY (project, username)
-    )""",
-    # its workers (K5g): k3s agents, by name, also in node_names. Steps only ever go on
-    # the end: a database runs those after the last it ran (review)
-    "ALTER TABLE exp_k3s_clusters ADD COLUMN agent_names TEXT NOT NULL DEFAULT ''",
-    # workers join with this, not the servers' token (K5g review): set for clusters made
-    # from here on; '' for older ones, whose workers use the server token
-    "ALTER TABLE exp_k3s_clusters ADD COLUMN agent_token TEXT NOT NULL DEFAULT ''",
-]
 SECRET_COLUMNS = ("token", "kubeconfig", "dns_key_secret", "agent_token")
 LOWLEVEL = "restricted.virtual-machines.lowlevel"
 RESTRICTED_REFUSAL = (
@@ -320,16 +207,16 @@ class K3s:
         self.lbs = lbs.Controller(self)  # Services' MicroCloud addresses (K4a)
         self.stacks.changed = self.lbs.kick
         self._lbs_task: asyncio.Task[None] | None = None
-        experimental.tables(self.db, "k3s", TABLES)
+        tables.migrate(self.db)  # kube_*, renamed from exp_k3s_* once (D105)
         # a job a restart cut short can't be resumed: say so, so it can be deleted
         self.db.execute(
-            "UPDATE exp_k3s_clusters SET state = 'failed', "
+            "UPDATE kube_clusters SET state = 'failed', "
             "error = 'interrupted by a restart: delete it and make it again' "
             "WHERE state IN ('creating', 'deleting')"
         )
         # adding nodes cut short (K5g): the cluster works; a node may be half made
         self.db.execute(
-            "UPDATE exp_k3s_clusters SET state = 'ready', "
+            "UPDATE kube_clusters SET state = 'ready', "
             "error = 'changing its nodes (' || step || ') was interrupted by a restart: "
             "check the nodes; a worker can be removed and added again', step = '' "
             "WHERE state = 'growing'"
@@ -337,14 +224,14 @@ class K3s:
         # a restore cut short (K5l): k3s may be stopped on some servers; restoring again
         # starts from there
         self.db.execute(
-            "UPDATE exp_k3s_clusters SET state = 'ready', "
+            "UPDATE kube_clusters SET state = 'ready', "
             "error = 'restoring etcd (' || step || ') was interrupted by a restart: k3s may "
             "be stopped on some servers. Restore again (the same snapshot is still there)', "
             "step = '' WHERE state = 'restoring'"
         )
         # an upgrade cut short leaves a working cluster, some nodes maybe on the new version
         self.db.execute(
-            "UPDATE exp_k3s_clusters SET state = 'ready', step = '', "
+            "UPDATE kube_clusters SET state = 'ready', step = '', "
             "error = 'an upgrade was interrupted by a restart: check the nodes'' versions "
             "and upgrade again (which also puts every node back behind the API''s load "
             "balancer)' WHERE state = 'upgrading'"
@@ -383,7 +270,7 @@ class K3s:
         for task in (self._lbs_task, self._access_loop):
             if task is not None:
                 task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
+                with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
         for t in self._updating.values():
             t.cancel()
@@ -410,7 +297,7 @@ class K3s:
     # --- records ----------------------------------------------------------------------
 
     def row(self, project: str, *, with_secrets: bool = False) -> dict[str, Any] | None:
-        cur = self.db.execute("SELECT * FROM exp_k3s_clusters WHERE project = ?", (project,))
+        cur = self.db.execute("SELECT * FROM kube_clusters WHERE project = ?", (project,))
         r = cur.fetchone()
         if r is None:
             return None
@@ -424,14 +311,14 @@ class K3s:
         return out
 
     def rows(self) -> list[dict[str, Any]]:
-        cur = self.db.execute("SELECT project FROM exp_k3s_clusters ORDER BY project")
+        cur = self.db.execute("SELECT project FROM kube_clusters ORDER BY project")
         return [r for (p,) in cur.fetchall() if (r := self.row(p)) is not None]
 
     def _set(self, project: str, **values: Any) -> None:
         values["updated_at"] = self.clock()
         cols = ", ".join(f"{k} = ?" for k in values)
         self.db.execute(
-            f"UPDATE exp_k3s_clusters SET {cols} WHERE project = ?",  # noqa: S608 - our keys
+            f"UPDATE kube_clusters SET {cols} WHERE project = ?",  # noqa: S608 - our keys
             (*values.values(), project),
         )
 
@@ -511,7 +398,7 @@ class K3s:
 
     def _insert(self, project: str, spec: Spec, user: str, now: float) -> None:
         self.db.execute(
-            "INSERT INTO exp_k3s_clusters (project, name, nodes, cpu, memory_gib, disk_gib, "
+            "INSERT INTO kube_clusters (project, name, nodes, cpu, memory_gib, disk_gib, "
             "pool, network, version, dns, api_address, state, step, token, node_names, "
             "created_by, created_at, updated_at, agent_token) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -713,7 +600,7 @@ class K3s:
         ``every`` pool."""
         q = (
             "SELECT id, uplink, first, last, use, project, created_by, network, net_project "
-            "FROM exp_k3s_pools"
+            "FROM kube_pools"
         )
         args: tuple[str, ...] = ()
         if network is not None:
@@ -824,7 +711,7 @@ class K3s:
         except ValueError as e:
             raise Problem(str(e)) from e
         cur = self.db.execute(
-            "INSERT INTO exp_k3s_pools (uplink, first, last, use, project, created_by, "
+            "INSERT INTO kube_pools (uplink, first, last, use, project, created_by, "
             "created_at) VALUES (?,?,?,?,?,?,?)",
             (uplink, str(lo), str(hi), use, project, user, self.clock()),
         )
@@ -837,7 +724,7 @@ class K3s:
         if not found:
             raise Problem(f"no pool {pool_id}")
         p = found[0]
-        self.db.execute("DELETE FROM exp_k3s_pools WHERE id = ?", (pool_id,))
+        self.db.execute("DELETE FROM kube_pools WHERE id = ?", (pool_id,))
         detail = {"uplink": p["uplink"], "pool": f"{p['first']}-{p['last']}", "use": p["use"]}
         if p["network"]:
             detail["network"] = f"{p['net_project']}/{p['network']}"
@@ -945,7 +832,7 @@ class K3s:
                 )
             zone = f"{row['name']}.{shared['zone']}"
             taken = self.db.execute(
-                "SELECT project FROM exp_k3s_clusters WHERE dns_zone = ? AND project != ?",
+                "SELECT project FROM kube_clusters WHERE dns_zone = ? AND project != ?",
                 (zone, project),
             ).fetchone()
             if taken:
@@ -1042,7 +929,7 @@ class K3s:
             )
 
     def dns_default(self) -> dict[str, Any] | None:
-        cur = self.db.execute("SELECT server, zone, alg, updated_by FROM exp_k3s_dns")
+        cur = self.db.execute("SELECT server, zone, alg, updated_by FROM kube_dns")
         r = cur.fetchone()
         return dict(zip([c[0] for c in cur.description], r, strict=True)) if r else None
 
@@ -1051,7 +938,7 @@ class K3s:
         subdomain of it ('' server: none)."""
         server = _dns_server(server)
         if not server:
-            self.db.execute("DELETE FROM exp_k3s_dns")
+            self.db.execute("DELETE FROM kube_dns")
             self.store.audit(user, "k3s.dns", None, detail={"server": ""})
             return
         zone = zone.strip().lower().rstrip(".")
@@ -1060,7 +947,7 @@ class K3s:
         if alg not in web.TSIG_ALGORITHMS:
             raise Problem(f"the keys' algorithm is {' or '.join(web.TSIG_ALGORITHMS)}")
         self.db.execute(
-            "INSERT INTO exp_k3s_dns (id, server, zone, alg, updated_by, updated_at) "
+            "INSERT INTO kube_dns (id, server, zone, alg, updated_by, updated_at) "
             "VALUES (1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET server = excluded.server, "
             "zone = excluded.zone, alg = excluded.alg, updated_by = excluded.updated_by, "
             "updated_at = excluded.updated_at",
@@ -1180,7 +1067,7 @@ class K3s:
     def cluster_shares(self, project: str) -> list[dict[str, Any]]:
         """Its shares as the page shows them: never the password."""
         cur = self.db.execute(
-            "SELECT * FROM exp_k3s_shares WHERE project = ? ORDER BY name", (project,)
+            "SELECT * FROM kube_shares WHERE project = ? ORDER BY name", (project,)
         )
         cols = [c[0] for c in cur.description]
         out = []
@@ -1211,7 +1098,7 @@ class K3s:
     ) -> tuple[shares.Share, tuple[str, str, str] | None] | None:
         """The share and its SMB account (None for NFS), or None if there's none."""
         cur = self.db.execute(
-            "SELECT * FROM exp_k3s_shares WHERE project = ? AND name = ?", (project, name)
+            "SELECT * FROM kube_shares WHERE project = ? AND name = ?", (project, name)
         )
         r = cur.fetchone()
         if r is None:
@@ -1250,7 +1137,7 @@ class K3s:
         now = self.clock()
         try:
             self.db.execute(
-                "INSERT INTO exp_k3s_shares (project, name, kind, server, path, read_only, "
+                "INSERT INTO kube_shares (project, name, kind, server, path, read_only, "
                 "nfs_version, uid, gid, username, password, domain, created_by, created_at, "
                 "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -1289,7 +1176,7 @@ class K3s:
             raise StackProblem(f"{name} is NFS: it has no account")
         shares.check_credentials(*credentials)
         self.db.execute(
-            "UPDATE exp_k3s_shares SET username = ?, password = ?, domain = ?, updated_at = ? "
+            "UPDATE kube_shares SET username = ?, password = ?, domain = ?, updated_at = ? "
             "WHERE project = ? AND name = ?",
             (*credentials, self.clock(), project, name),
         )
@@ -1318,9 +1205,7 @@ class K3s:
                 f"{name} is in {', '.join(s for s, _ in used)}: remove it from "
                 f"{'that stack' if len(used) == 1 else 'those stacks'} first (Volumes page)"
             )
-        self.db.execute(
-            "DELETE FROM exp_k3s_shares WHERE project = ? AND name = ?", (project, name)
-        )
+        self.db.execute("DELETE FROM kube_shares WHERE project = ? AND name = ?", (project, name))
         self.store.audit(user, "k3s.share.delete", project, detail={"share": name})
 
     async def use_cluster_share(self, project: str, stack: str, name: str, user: str) -> bool:
@@ -1485,7 +1370,7 @@ class K3s:
         except ValueError as e:
             raise Problem(str(e)) from e
         cur = self.db.execute(
-            "INSERT INTO exp_k3s_pools (uplink, first, last, use, project, created_by, "
+            "INSERT INTO kube_pools (uplink, first, last, use, project, created_by, "
             "created_at, network, net_project) VALUES (?,?,?,?,?,?,?,?,?)",
             (
                 found[0][2].get("network", ""),
@@ -1682,9 +1567,9 @@ class K3s:
             step("putting the project's low-level setting back")
             await ops.set_project_key(project, LOWLEVEL, None)
         # its shares first: a crash between leaves none for a new cluster to inherit (review)
-        self.db.execute("DELETE FROM exp_k3s_shares WHERE project = ?", (project,))
-        self.db.execute("DELETE FROM exp_k3s_kubeconfigs WHERE project = ?", (project,))
-        self.db.execute("DELETE FROM exp_k3s_clusters WHERE project = ?", (project,))
+        self.db.execute("DELETE FROM kube_shares WHERE project = ?", (project,))
+        self.db.execute("DELETE FROM kube_kubeconfigs WHERE project = ?", (project,))
+        self.db.execute("DELETE FROM kube_clusters WHERE project = ?", (project,))
         self._status.pop(project, None)
         await self.stacks.forget(project)  # its API client goes too
 
@@ -2367,7 +2252,7 @@ class K3s:
             log.warning("k3s in %s: uncordoning %s: %s", project, node, e)
 
     async def alerts(self, ctx: Any) -> list[Alert]:
-        """For the core rule ``experimental`` (D101, D103): an info alert for each cluster
+        """For the core rule ``kubernetes`` (D105; D103): an info alert for each cluster
         with a newer k3s, open until it's upgraded (through the upgrade, so it doesn't
         clear and come back); and a warning for one whose upgrade stopped part-way. From
         the releases known, asked for in the background: the alert round never waits on
@@ -2390,7 +2275,7 @@ class K3s:
             if offers and row["state"] in LIVE:
                 out.append(
                     Alert(
-                        rule="experimental",
+                        rule="kubernetes",
                         subject=f"k3s:{p}",
                         severity="info",
                         title=f"k3s {offers[-1]} available for {p}'s cluster",
@@ -2404,7 +2289,7 @@ class K3s:
             if target and row["state"] == "ready":
                 out.append(
                     Alert(
-                        rule="experimental",
+                        rule="kubernetes",
                         subject=f"k3s:upgrade-stopped:{p}",
                         severity="warning",
                         title=f"The k3s upgrade of {p}'s cluster to {target} stopped part-way",
@@ -2432,7 +2317,7 @@ class K3s:
 
     def kubeconfig_rows(self, project: str, username: str | None = None) -> list[dict[str, Any]]:
         sql = (
-            "SELECT username, person, role, issued_at, expires_at FROM exp_k3s_kubeconfigs "
+            "SELECT username, person, role, issued_at, expires_at FROM kube_kubeconfigs "
             "WHERE project = ?"
         )
         args: tuple[Any, ...] = (project,)
@@ -2491,7 +2376,7 @@ class K3s:
             keep = had[0]["expires_at"] if had and had[0]["person"] == who else 0.0
             # the longest of theirs: a shorter one doesn't cut an older one short (review)
             self.db.execute(
-                "INSERT OR REPLACE INTO exp_k3s_kubeconfigs (project, username, person, "
+                "INSERT OR REPLACE INTO kube_kubeconfigs (project, username, person, "
                 "role, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (project, user.username, who, role, now, max(keep, now + days * 86400)),
             )
@@ -2581,7 +2466,7 @@ class K3s:
 
         await self.stacks._call(project, go)
         self.db.execute(
-            "DELETE FROM exp_k3s_kubeconfigs WHERE project = ? AND username = ?",
+            "DELETE FROM kube_kubeconfigs WHERE project = ? AND username = ?",
             (project, username),
         )
 
@@ -2596,8 +2481,11 @@ class K3s:
         """Every cluster's kubeconfigs checked against people's roles, on its own loop:
         not with the alerts, which can be switched off (review)."""
         while True:
-            for row in self.rows():
-                self._access_due(row["project"])
+            try:
+                for row in self.rows():
+                    self._access_due(row["project"])
+            except Exception:  # never ends quietly: revocations depend on it (review)
+                log.exception("Kubernetes kubeconfig checks")
             await asyncio.sleep(ACCESS_TICK)
 
     def _access_due(self, project: str) -> None:
@@ -2650,7 +2538,7 @@ class K3s:
                     await self.stacks._call(project, go)
                     if role != r["role"]:
                         self.db.execute(
-                            "UPDATE exp_k3s_kubeconfigs SET role = ? WHERE project = ? AND "
+                            "UPDATE kube_kubeconfigs SET role = ? WHERE project = ? AND "
                             "username = ?",
                             (role, project, r["username"]),
                         )
@@ -2790,7 +2678,7 @@ class K3s:
         ]
         more = f" and {len(due) - 5} more" if len(due) > 5 else ""
         return Alert(
-            rule="experimental",
+            rule="kubernetes",
             subject=f"k3s:images:{project}",
             severity="info",
             title=f"Newer images for {len(due)} app{'s' if len(due) > 1 else ''} in "

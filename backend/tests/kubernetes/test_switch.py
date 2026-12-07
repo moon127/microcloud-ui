@@ -28,7 +28,7 @@ def app_with(tmp_path, features=(), store=None):
 
 async def test_off_by_default_none_of_its_api(tmp_path):
     app, services = app_with(tmp_path)
-    assert not switch.is_on(services) and "k3s" not in services.experimental
+    assert not switch.is_on(services) and not services.kubernetes.enabled()
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as c:
@@ -40,11 +40,11 @@ async def test_off_by_default_none_of_its_api(tmp_path):
 async def test_the_experimental_switch_carried_over_once(tmp_path):
     store = fast_store()
     _, services = app_with(tmp_path, ["k3s"], store)
-    assert switch.is_on(services) and services.experimental["k3s"] is services.kubernetes
+    assert switch.is_on(services) and services.kubernetes.enabled()
     # switched off on Settings since: the config line no longer turns it on
     store.set_setting(switch.KEY, False)
     _, again = app_with(tmp_path, ["k3s"], store)
-    assert not switch.is_on(again) and "k3s" not in again.experimental
+    assert not switch.is_on(again)
 
 
 async def test_on_wires_its_alerts(tmp_path, monkeypatch):
@@ -61,7 +61,11 @@ async def test_on_wires_its_alerts(tmp_path, monkeypatch):
         unknown: set = set()
 
     Ctx.services = services
-    assert await rules.experimental(Ctx()) == [] and seen
+    assert await rules.kubernetes(Ctx()) == [] and seen
+    # off: none of its alerts asked for
+    services.store.set_setting(switch.KEY, False)
+    seen.clear()
+    assert await rules.kubernetes(Ctx()) == [] and not seen
 
 
 async def test_switched_on_and_off_on_settings(tmp_path):
@@ -85,7 +89,7 @@ async def test_switched_on_and_off_on_settings(tmp_path):
         assert (await c.get(url)).json() == {"enabled": False, "clusters": []}
         r = await c.put(url, json={"enabled": True}, headers=h)
         assert r.json() == {"enabled": True, "clusters": []}
-        assert started == ["start"] and services.experimental["k3s"] is k
+        assert started == ["start"] and k.enabled()
         assert (await c.get("/api/health")).json()["kubernetes"] is True
         assert (await c.get("/api/kubernetes/clusters")).status_code == 200  # no restart
         await c.put(url, json={"enabled": True}, headers=h)  # already: nothing again
@@ -99,10 +103,10 @@ async def test_switched_on_and_off_on_settings(tmp_path):
         assert r.status_code == 409 and "delete its clusters first (in web)" in r.text
         assert switch.is_on(services)
         k._set("web", state="ready")
-        k.db.execute("DELETE FROM exp_k3s_clusters")
+        k.db.execute("DELETE FROM kube_clusters")
         r = await c.put(url, json={"enabled": False}, headers=h)
         assert r.json()["enabled"] is False and started == ["start", "pause"]
-        assert "k3s" not in services.experimental
+        assert not k.enabled()
         assert (await c.get("/api/kubernetes/clusters")).status_code == 404
     actions = [e["action"] for e in services.store.audit_entries()]
     assert actions.count("settings.kubernetes") == 2
@@ -184,18 +188,67 @@ async def test_off_and_on_at_once_leave_one_set_of_loops(tmp_path):
     await k.aclose()
 
 
-async def test_the_alert_rule_survives_a_switch_mid_round(tmp_path, monkeypatch):
-    _, services = app_with(tmp_path, ["k3s"])
-    services.experimental["other"] = services.kubernetes
+async def test_its_alert_rule_carried_over_once(tmp_path):
+    """Its alerts' rule moves from "experimental" to "kubernetes": switched off or left
+    out of a channel there, so here (once)."""
+    from mcui.alerts.service import DISABLED_KEY
+    from mcui.notify.store import NotifyStore
 
-    async def alerts(ctx):
-        switch.unhook(services)  # switched off while its alerts were asked
-        return []
+    store = fast_store()
+    store.set_setting(DISABLED_KEY, ["experimental", "host_fs"])
+    ch = NotifyStore(store.db, lambda: 0.0)
+    a = ch.add({"name": "a", "kind": "ntfy", "config": {"exclude_rules": ["experimental"]}}, "x")
+    b = ch.add({"name": "b", "kind": "ntfy", "config": {"exclude_rules": []}}, "x")
+    app_with(tmp_path, [], store)
+    assert store.get_setting(DISABLED_KEY) == ["experimental", "host_fs", "kubernetes"]
+    assert ch.channel(a)["config"]["exclude_rules"] == ["experimental", "kubernetes"]
+    assert ch.channel(b)["config"]["exclude_rules"] == []
+    # once: switched back on since, it stays so
+    store.set_setting(DISABLED_KEY, ["experimental"])
+    app_with(tmp_path, [], store)
+    assert store.get_setting(DISABLED_KEY) == ["experimental"]
 
-    monkeypatch.setattr(services.kubernetes, "alerts", alerts)
 
-    class Ctx:
-        unknown: set = set()
+async def test_open_alerts_keep_their_place_and_ack(tmp_path):
+    """Its open alerts move to the new rule acknowledged as they were (review)."""
+    store = fast_store()
+    app_with(tmp_path, [], store)  # the alerts table made
+    store.set_setting(switch.RULES_MOVED, None)
+    store.db.execute(
+        "INSERT INTO alerts (key, rule, severity, title, detail, subject, link, fired_at, "
+        "last_seen, ack_by, ack_at) VALUES ('experimental:k3s:upgrade-stopped:web', "
+        "'experimental', 'warning', 't', 'd', 'k3s:upgrade-stopped:web', '/', 1, 1, 'ann', 2)"
+    )
+    app_with(tmp_path, [], store)
+    row = store.db.execute("SELECT key, rule, ack_by FROM alerts").fetchone()
+    assert tuple(row) == ("kubernetes:k3s:upgrade-stopped:web", "kubernetes", "ann")
 
-    Ctx.services = services
-    assert await rules.experimental(Ctx()) == []
+
+async def test_rules_off_in_the_config_file_are_said(tmp_path, caplog):
+    settings = Settings(
+        server={"data_dir": str(tmp_path), "secure_cookies": False},
+        alerts={"disabled": ["experimental"]},
+    )
+    services = build_services(settings, store=fast_store())
+    create_app(services=services, static_dir=None)
+    assert 'add "kubernetes" to keep them off' in caplog.text
+
+
+async def test_a_failing_kubernetes_never_stops_the_rest_closing(tmp_path, monkeypatch):
+    _, services = app_with(tmp_path)
+    closed = []
+
+    async def boom():
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(services.kubernetes, "aclose", boom)
+    if services.notifier is not None:
+        real = services.notifier.aclose
+
+        async def notifier_close():
+            closed.append("notifier")
+            await real()
+
+        monkeypatch.setattr(services.notifier, "aclose", notifier_close)
+    await services.aclose()
+    assert services.notifier is None or closed == ["notifier"]

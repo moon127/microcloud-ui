@@ -152,7 +152,7 @@ async def test_interrupted_by_a_restart():
 
 
 async def test_review_fixes():
-    from mcui.kubernetes.service import TABLES
+    from mcui.kubernetes.tables import EXPERIMENTAL_STEPS as TABLES
 
     # steps only ever go on the end: agent_names after K5f's kubeconfigs
     assert "agent_names" in TABLES[-2] and "exp_k3s_kubeconfigs" in TABLES[-3]
@@ -293,7 +293,7 @@ def test_a_database_from_k5f_upgrades():
     import sqlite3
 
     from mcui import experimental
-    from mcui.kubernetes.service import TABLES
+    from mcui.kubernetes.tables import EXPERIMENTAL_STEPS as TABLES
 
     db = sqlite3.connect(":memory:")
     k5f = [t for t in TABLES if "agent_names" not in t and "agent_token" not in t]

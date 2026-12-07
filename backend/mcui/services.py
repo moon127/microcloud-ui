@@ -104,6 +104,12 @@ class Services:
             self.alerts.store.resolve_all()
         if self.browser is not None:
             self._housekeeping = asyncio.create_task(self._housekeep())
+        # Kubernetes (D105): its background work when it's switched on
+        if self.kubernetes is not None and self.kubernetes.enabled():
+            try:
+                await self.kubernetes.start()
+            except Exception as e:  # noqa: BLE001 - never stops the app
+                log.warning("Kubernetes didn't start: %s", e)
         # experimental features with background work start and stop with the app (D101)
         for name, feature in self.experimental.items():
             if start := getattr(feature, "start", None):
@@ -118,9 +124,11 @@ class Services:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
-        # Kubernetes switched off isn't among them, but holds clients all the same (D105)
-        if self.kubernetes is not None and self.kubernetes not in self.experimental.values():
-            await self.kubernetes.aclose()
+        if self.kubernetes is not None:  # on or off, it holds clients (D105)
+            try:
+                await self.kubernetes.aclose()
+            except Exception as e:  # noqa: BLE001 - the rest still closes (review)
+                log.warning("Kubernetes didn't stop cleanly: %s", e)
         for name, feature in self.experimental.items():
             if close := getattr(feature, "aclose", None):
                 try:

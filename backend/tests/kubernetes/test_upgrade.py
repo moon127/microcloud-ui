@@ -470,7 +470,7 @@ async def test_an_info_alert_while_an_upgrade_is_available():
     assert await k.alerts(None) == []  # the releases asked for in the background
     await k._refresh
     [a] = await k.alerts(None)
-    assert a.key == "experimental:k3s:web" and a.severity == "info"
+    assert a.key == "kubernetes:k3s:web" and a.severity == "info"
     assert a.title == "k3s v1.38.2+k3s1 available for web's cluster"
     assert a.project == "web" and a.link == "/kubernetes/web"
     assert "v1.37.4+k3s1, v1.38.2+k3s1" in a.detail
@@ -494,14 +494,14 @@ async def test_a_warning_when_an_upgrade_stopped_part_way():
     await k.upgrade("web", "v1.38.2+k3s1", "alice")
     await finish(k)
     got = {a.key: a for a in await k.alerts(None)}
-    assert set(got) == {"experimental:k3s:web", "experimental:k3s:upgrade-stopped:web"}
-    stopped = got["experimental:k3s:upgrade-stopped:web"]
+    assert set(got) == {"kubernetes:k3s:web", "kubernetes:k3s:upgrade-stopped:web"}
+    stopped = got["kubernetes:k3s:upgrade-stopped:web"]
     assert stopped.severity == "warning" and "upgrade to v1.38.2+k3s1 again" in stopped.detail
-    assert got["experimental:k3s:web"].title == "k3s v1.38.2+k3s1 available for web's cluster"
+    assert got["kubernetes:k3s:web"].title == "k3s v1.38.2+k3s1 available for web's cluster"
     ops.fail_upgrade = set()
     await k.upgrade("web", "v1.38.2+k3s1", "alice")
     await finish(k)
-    assert [a.key for a in await k.alerts(None)] == ["experimental:k3s:web"]  # 1.39 now
+    assert [a.key for a in await k.alerts(None)] == ["kubernetes:k3s:web"]  # 1.39 now
 
 
 async def test_a_load_balancer_not_put_back_is_said():

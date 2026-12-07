@@ -1,5 +1,5 @@
 """Kubernetes clusters with k3s (D102), part of the app since 0.6.0 (D105). Guide and
-plan: docs/experimental/k3s.md (moving to docs/KUBERNETES.md)."""
+plan: docs/KUBERNETES.md."""
 
 from __future__ import annotations
 
@@ -23,8 +23,7 @@ def setup(services: Services) -> None:
     services.kubernetes = make(services)
     services.kubernetes.enabled = lambda: switch.is_on(services)
     switch.carry_over(services)
-    if switch.is_on(services):
-        switch.hook(services)
+    switch.move_rule(services)
 
 
 async def _on(services: ServicesDep) -> None:

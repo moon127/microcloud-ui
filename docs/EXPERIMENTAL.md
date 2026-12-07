@@ -130,6 +130,8 @@ Commit as "Remove experimental <name>". Push the tag too if you want it on GitHu
 
 ## Adopting one
 
+Adopted so far: `k3s`, as **Kubernetes (beta)** in 0.6.0 (D105; `docs/KUBERNETES.md`).
+
 When it's proven and we choose to release it:
 
 1. Move its code into the app proper (`backend/mcui/...`, `frontend/src/pages/...`), and

@@ -173,7 +173,7 @@ async def test_review_fixes(cluster, k8s, monkeypatch):  # noqa: F811
 
     # the share changed under a stack's copy (deleted, added again elsewhere): refused
     await k.use_cluster_share("web", "media", "music", "pam")
-    k.db.execute("UPDATE exp_k3s_shares SET server = 'other.example.com'")
+    k.db.execute("UPDATE kube_shares SET server = 'other.example.com'")
     with pytest.raises(Problem, match="not the cluster's share as it is now"):
         await k.use_cluster_share("web", "media", "music", "pam")
 

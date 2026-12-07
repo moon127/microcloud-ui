@@ -1,7 +1,7 @@
 """What a k3s cluster's nodes are made of (D102): their VMs, the k3s and CSI setup, the
 scripts run in them. Pure functions; ``service`` does the doing.
 
-Found in the live spike (docs/experimental/k3s.md): nodes need ``migration.stateful``
+Found in the live spike (docs/KUBERNETES.md): nodes need ``migration.stateful``
 off (MicroCloud turns it on server-wide, and LXD then refuses the CSI driver's
 shared-filesystem disks) and DevLXD volume management on. Secrets (the join token, the
 CSI driver's token) never appear in a command, which the Operations page shows: they're

@@ -820,7 +820,7 @@ async def test_the_microclouds_zone_and_a_clusters_key(cluster, k8s):  # noqa: F
     st = await k.status("web")
     assert st["dns_shared_zone"] == "dev.k3s.example.org" and secret not in str(st)
     # another project's cluster of the same name: its subdomain is taken
-    k.db.execute("UPDATE exp_k3s_clusters SET project = 'other' WHERE project = 'web'")
+    k.db.execute("UPDATE kube_clusters SET project = 'other' WHERE project = 'web'")
     k._insert("web", __import__("tests.kubernetes.test_k3s", fromlist=["spec"]).spec(), "admin", 0)
     with pytest.raises(Exception, match="is project other's cluster's"):
         await k.set_acme("web", Acme(shared=True), "admin")

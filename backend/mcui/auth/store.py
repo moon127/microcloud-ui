@@ -131,7 +131,9 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT NOT NULL
 );
 """
-SCHEMA_VERSION = 5  # 4: security keys (D99 step 2); 5: OIDC (D98); new tables only
+# 4: security keys (D99 step 2); 5: OIDC (D98); new tables only; 6: Kubernetes adopted
+# (D105): its tables renamed to kube_* by its own module, so an older app refuses this one
+SCHEMA_VERSION = 6
 
 # 0 -> 1 (D81): the users.role CHECK gains 'project'. SQLite can't alter a CHECK, so the
 # table is rebuilt; sessions reference it, so foreign keys are off meanwhile.

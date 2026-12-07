@@ -58,6 +58,7 @@ only cluster roles see them afterwards.
 | The break-glass account | it signed in (critical, for an hour; each sign-in its own alert). Can't be switched off ([`USERS.md`](USERS.md#the-break-glass-account-041-d99)) | the audit log |
 | Wrong two-factor codes | 3 or more wrong codes for an account after its right password, in an hour: someone may know the password | the audit log |
 | Experimental features | whatever a feature switched on reports, such as a newer release of something it runs (info); see each feature's guide ([`EXPERIMENTAL.md`](EXPERIMENTAL.md)) | the feature |
+| Kubernetes | with Kubernetes (beta) switched on: a newer k3s release for a cluster and newer images for its apps (info), an upgrade stopped part-way (warning); see [`KUBERNETES.md`](KUBERNETES.md). Before 0.6.0 these came under Experimental features | the cluster |
 
 The Ceph mgr gives only a check's name, not Ceph's detail (`ceph health detail` on a
 member has that). For `MON_DISK_LOW` and `MON_DISK_CRIT` the alert names the monitors

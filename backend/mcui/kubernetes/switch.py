@@ -11,6 +11,7 @@ version.
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException
@@ -24,7 +25,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 KEY = "kubernetes.enabled"
-FEATURE = "k3s"  # its experimental name, and the alert hooks' key until dev3
+FEATURE = "k3s"  # its experimental name (the config line carried over once)
+RULES_MOVED = "kubernetes.rules_moved"  # its alerts' rule carried over once (D105)
 
 router = APIRouter(prefix="/api/settings")
 
@@ -47,13 +49,42 @@ def carry_over(services: Services) -> None:
             )
 
 
-def hook(services: Services) -> None:
-    """Its alerts and start/stop through the app's hooks for features (until dev3)."""
-    services.experimental[FEATURE] = services.kubernetes
+def move_rule(services: Services) -> None:
+    """Its alerts had the rule "experimental" (D101); now "kubernetes". Once: where
+    "experimental" was switched off, or left out of a channel, so is "kubernetes"."""
+    from mcui.alerts.service import DISABLED_KEY
+    from mcui.notify.store import NotifyStore
 
-
-def unhook(services: Services) -> None:
-    services.experimental.pop(FEATURE, None)
+    store = services.store
+    off = store.get_setting(DISABLED_KEY)
+    # switched off in the config file only: the app doesn't rewrite it; said at every
+    # start until it names kubernetes too (review)
+    in_file = services.settings.alerts.disabled
+    if off is None and "experimental" in in_file and "kubernetes" not in in_file:
+        log.warning(
+            '[alerts] disabled names "experimental", which Kubernetes\' alerts came under '
+            'before 0.6.0: add "kubernetes" to keep them off'
+        )
+    if store.get_setting(RULES_MOVED):
+        return
+    if isinstance(off, list) and "experimental" in off and "kubernetes" not in off:
+        store.set_setting(DISABLED_KEY, [*off, "kubernetes"])
+    channels = NotifyStore(store.db, time.time)
+    for ch in channels.channels(everyone=True):
+        left_out = ch["config"].get("exclude_rules") or []
+        if "experimental" in left_out and "kubernetes" not in left_out:
+            ch["config"]["exclude_rules"] = [*left_out, "kubernetes"]
+            channels.update(ch["id"], ch)
+    # its open alerts move with it, acknowledged as they were: not cleared and fired
+    # again, nor sent out twice (review)
+    if store.db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'alerts'"
+    ).fetchone():
+        store.db.execute(
+            "UPDATE alerts SET rule = 'kubernetes', key = 'kubernetes:' || subject "
+            "WHERE rule = 'experimental' AND subject GLOB 'k3s:*' AND resolved_at IS NULL"
+        )
+    store.set_setting(RULES_MOVED, True)
 
 
 class Change(BaseModel):
@@ -86,7 +117,6 @@ async def change_kubernetes(
             return _view(services)
         if body.enabled:
             services.store.set_setting(KEY, True)
-            hook(services)
             await k.start()
         else:
             projects = [r["project"] for r in k.rows()]
@@ -101,7 +131,6 @@ async def change_kubernetes(
             if k._busy():  # a cluster being made, say: let it finish
                 raise HTTPException(409, "a cluster job is running: try again when it's done")
             services.store.set_setting(KEY, False)  # a create checking now gives up
-            unhook(services)
             await k.pause()
     services.store.audit(
         session.user.username, "settings.kubernetes", None, detail={"enabled": body.enabled}

@@ -182,7 +182,7 @@ async def test_accounts_revoked_since_stay_revoked(k8s):  # noqa: F811
     store.add_user("alice", "alice-password-1", "admin")
     person = k.person("alice")
     k.db.execute(
-        "INSERT INTO exp_k3s_kubeconfigs (project, username, person, role, issued_at, "
+        "INSERT INTO kube_kubeconfigs (project, username, person, role, issued_at, "
         "expires_at) VALUES (?, ?, ?, ?, ?, ?)",
         ("web", "alice", person, "cluster-admin", k.clock(), k.clock() + 86400),
     )

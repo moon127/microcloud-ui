@@ -946,6 +946,16 @@ async def experimental(ctx: Context) -> list[Alert]:
     return out
 
 
+async def kubernetes(ctx: Context) -> list[Alert]:
+    """Kubernetes' alerts (D105), when it's switched on: newer k3s releases, stopped
+    upgrades, images with newer builds or versions."""
+    k = getattr(ctx.services, "kubernetes", None)
+    if k is None or not k.enabled():
+        return []
+    found: list[Alert] = await k.alerts(ctx)
+    return found
+
+
 Rule = Callable[[Context], Awaitable[list[Alert]]]
 
 # name -> (rule, seconds it must hold before firing)
@@ -970,6 +980,7 @@ RULES: dict[str, tuple[Rule, float]] = {
     "break_glass": (break_glass, 0),
     "wrong_codes": (wrong_codes, 0),
     "experimental": (experimental, 0),
+    "kubernetes": (kubernetes, 0),
 }
 
 

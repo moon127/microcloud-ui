@@ -260,6 +260,8 @@ ls /opt/mcui
 sudo ln -sfn /opt/mcui/<previous> /opt/mcui/current && sudo systemctl restart mcui
 ```
 A newer version may have changed the databases, so back up before upgrading (below).
+**From 0.6.0** the database can't be opened by 0.5.x or older (Kubernetes' tables moved
+into the app, D105): going back needs the backup taken before the upgrade.
 
 **Upgrading Ubuntu under the bundle** (for example 24.04 → 26.04 with
 `do-release-upgrade`): the bundle is built for one Python, and the release upgrade

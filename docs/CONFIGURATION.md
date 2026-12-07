@@ -94,7 +94,10 @@ critical]` in percent: `ceph_raw` (75, 85), `ceph_pool` (80, 90), `local_pool` (
 (30, 7). Rule names for `disabled`: `ceph_health`, `ceph_raw`, `ceph_pool`, `local_pool`,
 `host_fs`, `host_memory`, `host_clock`, `member_status`, `lxd_security`, `instance_oom`,
 `instance_rootfs`, `project_limits`, `ovn_uplink`, `network_addresses`, `cert_expiry`,
-`collection`. A cluster admin can change both on **Settings → Alerts**; values saved there
+`collection`, `notify_failing`, `wrong_codes`, `experimental`, `kubernetes` (`break_glass`
+can't be switched off). Kubernetes' alerts had the rule `experimental` before 0.6.0: a
+file that switches that off should name `kubernetes` too (a warning at start says so).
+A cluster admin can change both on **Settings → Alerts**; values saved there
 win.
 
 ### `[experimental]`: features still being tried (D101)
