@@ -930,7 +930,7 @@ made, by name, are deleted. The project must have its own storage volumes
   is fixed. Until then a project admin can see a cluster, and nothing more: making,
   upgrading and deleting one, and its kubeconfig, are for cluster admins.
 - **One cluster per project.** Nodes are VMs only.
-- **Not yet:** restoring a snapshot, adding nodes, Let's Encrypt (K4b-2).
+- **Not yet:** restoring the cluster from its etcd snapshot (the upgrade takes one; restoring is `k3s server --cluster-reset` by hand). GPUs are parked; container nodes are dropped (VMs only, owner 2026-12-07).
 
 ## Live tests
 
