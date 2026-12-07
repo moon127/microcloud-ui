@@ -147,6 +147,19 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   beta, `/api/health` says `kubernetes`; its service also registered as the
   experimental one until dev3 (alerts, start/stop). Reviewed: the CI k3s script and the
   image's build check still named the old paths (a test now checks both).
+  **dev2 (2026-12-07):** the switch on the Settings page (`kubernetes.enabled`, cluster
+  admins), off by default; on and off without a restart (on: its hooks and loops
+  started; off: paused, refused while a cluster exists, naming the projects); its API
+  always mounted, answering 404 when off; the experimental config line carried over
+  once (on if it named k3s, or clusters exist), then ignored and warned about at every
+  start; audited (`settings.kubernetes`). Reviewed by two agents; the review changed: a
+  cluster being created when switched off was still made (create checks the switch
+  again just before it's saved; off also waits for running jobs); clusters left with
+  the config line gone started with it off (on if clusters exist); off and on at once
+  could leave the loops untracked (a lock; start twice is once; pause drops only what it
+  stopped, and the per-project kubeconfig checks too); the alerts rule could break if
+  switched mid-round (iterates a copy); the switch shows refusals, is busy while it
+  saves, and its notes describe the checkbox.
 - **Phase 0 (scaffold): done 2026-11-05.** FastAPI app factory, `/api/health`, SPA
   static serving with traversal protection, `mcui` CLI (`serve`), React+TS+Vite
   frontend showing backend health, Makefile, pre-commit hook, GitHub Actions CI.

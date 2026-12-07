@@ -309,6 +309,9 @@ class K3s:
         self._access_at: dict[str, float] = {}
         self._access_task: dict[str, asyncio.Task[None]] = {}
         self._snapping: set[str] = set()  # an etcd snapshot being taken (K5l review)
+        # whether it's switched on (D105): set by the app; a K3s on its own is
+        self.enabled: Callable[[], bool] = lambda: True
+        self.switching = asyncio.Lock()  # one switch on or off at a time (review)
         # a restore's own calls to the API (its accounts), the cluster not live yet
         self._restore_api: set[str] = set()
         self._access_locks: dict[str, asyncio.Lock] = {}
@@ -352,9 +355,29 @@ class K3s:
         return self.store.db
 
     async def start(self) -> None:
-        """With the app (Services.start): Services' load balancers looked after."""
-        self._lbs_task = asyncio.create_task(self.lbs.run())
-        self._access_loop = asyncio.create_task(self.access_loop())  # K5f
+        """With the app (Services.start), or switched on: Services' load balancers looked
+        after, kubeconfigs checked. Twice is once (D105 review)."""
+        if self._lbs_task is None or self._lbs_task.done():
+            self._lbs_task = asyncio.create_task(self.lbs.run())
+        if self._access_loop is None or self._access_loop.done():
+            self._access_loop = asyncio.create_task(self.access_loop())  # K5f
+
+    async def pause(self) -> None:
+        """Switched off (D105): its background work stopped, ready to start again."""
+        lbs, access = self._lbs_task, self._access_loop
+        self._lbs_task = self._access_loop = None
+        for task in (lbs, access, *self._access_task.values()):
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+        self._access_task.clear()
+        for t in list(self._updating.values()):
+            t.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await t
+        self._updating.clear()
+        await self.stacks.aclose()  # its clients are made again when next needed
 
     async def aclose(self) -> None:
         for task in (self._lbs_task, self._access_loop):
@@ -465,6 +488,10 @@ class K3s:
 
     async def create(self, project: str, spec: Spec, user: str) -> dict[str, Any]:
         members = await self.check(project, spec)
+        # switched off while it was checked: nothing made (no await from here to the
+        # insert, so off and a new cluster can't both happen: D105 review)
+        if not self.enabled():
+            raise Problem("Kubernetes was switched off (Settings)")
         now = self.clock()
         try:
             self._insert(project, spec, user, now)

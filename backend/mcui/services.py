@@ -118,6 +118,9 @@ class Services:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+        # Kubernetes switched off isn't among them, but holds clients all the same (D105)
+        if self.kubernetes is not None and self.kubernetes not in self.experimental.values():
+            await self.kubernetes.aclose()
         for name, feature in self.experimental.items():
             if close := getattr(feature, "aclose", None):
                 try:

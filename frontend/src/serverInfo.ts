@@ -76,3 +76,9 @@ export function useKubernetes(): boolean {
   }, []);
   return on;
 }
+
+/** Switched on or off on Settings: the menu follows at once (D105). */
+export function setKubernetes(on: boolean) {
+  kubernetes = on;
+  listeners.forEach((l) => l());
+}

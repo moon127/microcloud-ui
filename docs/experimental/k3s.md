@@ -1,20 +1,24 @@
 # Kubernetes clusters with k3s (beta)
 
 *Agreed with the owner (D102, 2026-11-28). K1 (clusters), K2 (upgrades) and K3 (apps, stacks, editing, Compose files) are built; K4 (exposing apps) next. Part of the app from 0.6.0, as a beta (D105; experimental
-feature `k3s` before, D101): switched off unless the config's `[experimental]` table has
-`features = ["k3s"]`, until its Settings switch arrives (0.6.0.dev2).*
+feature `k3s` before, D101): off by default, switched on by a cluster admin on the
+Settings page.*
 
 ## Using it (K1)
 
 ![A k3s cluster's page](../screenshots/k3s-cluster.png)
 
-**Switch it on:** add this to the config file (two lines; TOML wants the table header on
-its own line), then restart. A **Kubernetes** link (badged beta) appears in the menu.
-
-```toml
-[experimental]
-features = ["k3s"]
-```
+**Switch it on:** a cluster admin ticks **Kubernetes** on the **Settings** page (it's
+off by default). A **Kubernetes** link, badged beta, appears in the menu at once; no
+restart. Off, it isn't in the menu, its API answers 404 and nothing of it runs in the
+background; MicroCloud's instances, storage and networks are the same either way. It
+can't be switched off while any cluster exists: delete them first, or their apps'
+addresses and the kubeconfig checks would stop being looked after. **Beta** means
+supported, reviewed and tested like the rest of the app, but tried on real clusters
+less. An install that had the experimental switch (`[experimental] features = ["k3s"]`,
+before 0.6.0), or clusters, has it switched on once, at its first start with 0.6.0
+(0.6.0.dev2 on edge); after that the line is ignored, and can go (a warning at start
+says so): use Settings.
 
 **Make a cluster:** **Kubernetes → Make a cluster in** *a project* → **Continue**, or go
 to `/kubernetes/<project>`. The form asks for:
@@ -990,7 +994,7 @@ made, by name, are deleted. The project must have its own storage volumes
 
 ## Live tests
 
-Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unrestricted project with room for the VMs. The session ran K1's create and delete jobs against `mcui-test` (one node, an API load balancer, the API reached through it); the UI itself is yours to try.
+Switch it on (Settings, see above), in an unrestricted project with room for the VMs. The session ran K1's create and delete jobs against `mcui-test` (one node, an API load balancer, the API reached through it); the UI itself is yours to try.
 
 | # | Steps | Expect |
 |---|---|---|
@@ -1024,6 +1028,7 @@ Switch it on (`features = ["k3s"]` under `[experimental]`, see above), in an unr
 | K30 | (With the headroom) three servers and a worker: Restore a snapshot from before the worker was added | Every server stopped, the first restored, the others joined again (etcd three members); the worker Ready again; the API's load balancer answers |
 | K31 | Room for pods: an app asking for more memory than a node has free | Its pod listed as can't be placed, with the scheduler's reason; the figures add up with `kubectl describe nodes` |
 | K32 | Two apps in a stack named `api` and `api-2`; break `api-2`'s image | `api`'s page shows none of `api-2`'s events |
+| K33 | (0.6.0) Settings: switch Kubernetes on, then off; make a cluster and try to switch it off; upgrade an install that had `features = ["k3s"]` | On: the menu entry at once, its pages; off: gone, `/api/kubernetes/clusters` 404; refused while the cluster exists, naming its project; the upgraded install has it on, with a warning to take the line out |
 | K28 | A small one-node cluster: add a worker, deploy an app with two replicas; remove the worker; (with the headroom) make a one-node cluster highly available | The worker Ready with no control-plane role, a pod on it; removed: drained, gone from `kubectl get nodes` and LXD; HA: three servers, etcd three members, the API's load balancer on all three |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |

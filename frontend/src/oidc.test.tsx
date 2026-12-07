@@ -32,6 +32,7 @@ const GOOGLE: api.OidcProvider = {
 
 beforeEach(() => {
   vi.spyOn(api, "fetchNotifyKinds").mockReturnValue(new Promise(() => {}));
+  vi.spyOn(api, "fetchKubernetesSetting").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchHostDeviceSettings").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchAlertSettings").mockReturnValue(new Promise(() => {}));
 });

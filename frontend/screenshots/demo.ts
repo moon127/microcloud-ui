@@ -1036,6 +1036,7 @@ export function answer(method: string, url: URL): unknown {
           }
         : { enabled: false, recovery_left: 0, required: true, totp: false, keys: [] },
     "/api/settings/general": { name: "microcloud-ui", default: "microcloud-ui" },
+    "/api/settings/kubernetes": { enabled: false, clusters: [] },
     "/api/settings/sign-in": {
       require_2fa: "admins",
       break_glass: "admin",

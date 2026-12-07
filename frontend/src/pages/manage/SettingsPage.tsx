@@ -5,6 +5,8 @@ import {
   deleteOidcProvider,
   fetchOidcProviders,
   fetchGeneralSettings,
+  fetchKubernetesSetting,
+  updateKubernetesSetting,
   fetchSignInSettings,
   saveOidcProvider,
   updateGeneralSettings,
@@ -27,7 +29,7 @@ import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
 import { useHashScroll } from "../../hashScroll";
-import { setInstanceName } from "../../serverInfo";
+import { setInstanceName, setKubernetes } from "../../serverInfo";
 import Notifications from "./Notifications";
 
 /** How long ago a timestamp (seconds) was, roughly. */
@@ -64,6 +66,7 @@ export default function SettingsPage() {
       <General />
       {al.data && <Alerts key={JSON.stringify(al.data)} s={al.data} />}
       <SignIn />
+      <Kubernetes />
       <Notifications />
       {s.data && <HostDevices key={JSON.stringify(s.data)} s={s.data} />}
     </>
@@ -717,5 +720,52 @@ function PasswordSignIn({ s }: { s: SignInSettings }) {
         </Confirm>
       )}
     </>
+  );
+}
+
+/** Kubernetes (beta, D105): off by default; can't go off while a cluster exists. */
+function Kubernetes() {
+  const { run, version } = useActions();
+  const s = useApi(`settings:kubernetes:${version}`, fetchKubernetesSetting);
+  const [busy, setBusy] = useState(false);
+  const on = !!s.data?.enabled;
+  const locked = on && (s.data?.clusters.length ?? 0) > 0;
+  return (
+    <section aria-label="Kubernetes">
+      <h2 id="kubernetes">
+        Kubernetes <span className="beta-badge">beta</span>
+      </h2>
+      {s.error && <p role="alert">{s.error}</p>}
+      {s.data && (
+        <>
+          <label>
+            <input
+              type="checkbox"
+              checked={on}
+              disabled={locked || busy}
+              aria-describedby={locked ? "kubernetes-beta kubernetes-locked" : "kubernetes-beta"}
+              onChange={(e) => {
+                const want = e.target.checked;
+                setBusy(true);
+                void run(want ? "Switch Kubernetes on" : "Switch Kubernetes off", () =>
+                  updateKubernetesSetting(want).then((r) => setKubernetes(r.enabled)),
+                ).finally(() => setBusy(false));
+              }}
+            />{" "}
+            Kubernetes clusters (k3s) on MicroCloud VMs, for every project
+          </label>
+          <p className="muted" id="kubernetes-beta">
+            Beta: supported, and reviewed and tested like the rest, but tried on real clusters less, so expect rough edges and say
+            what you find. Off, it isn&apos;t in the menu and nothing of it runs; MicroCloud&apos;s instances, storage and networks are
+            the same either way. Making a cluster still needs an unrestricted project.
+          </p>
+          {locked && (
+            <p className="muted" id="kubernetes-locked">
+              It can&apos;t be switched off while there are clusters (in {s.data.clusters.join(", ")}): delete them first.
+            </p>
+          )}
+        </>
+      )}
+    </section>
   );
 }

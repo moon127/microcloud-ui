@@ -49,6 +49,7 @@ describe("the instance's name (D100)", () => {
       vi.spyOn(api, f).mockReturnValue(new Promise(() => {}) as never);
     vi.spyOn(api, "fetchHealth").mockResolvedValue({ status: "ok", version: "1" });
     vi.spyOn(api, "fetchGeneralSettings").mockResolvedValue({ name: "microcloud-ui", default: "microcloud-ui" });
+vi.spyOn(api, "fetchKubernetesSetting").mockReturnValue(new Promise(() => {}));
     const save = vi.spyOn(api, "updateGeneralSettings").mockResolvedValue({ name: "Home lab", default: "microcloud-ui" });
     renderAt(
       <Routes>

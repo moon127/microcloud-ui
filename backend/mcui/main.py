@@ -130,7 +130,7 @@ def create_app(
             # their pages are shown only when on (D101)
             "experimental": trying,
             # Kubernetes (beta, D105): its pages are shown only when it's on
-            "kubernetes": services.kubernetes is not None,
+            "kubernetes": kubernetes.switch.is_on(services),
         }
 
     app.include_router(auth.router)
@@ -163,12 +163,12 @@ def create_app(
     # switched-on experimental features only (D101); removed ones' tables dropped
     experimental.drop_withdrawn(services.store.db)
     trying = experimental.mount(app, services)
-    # Kubernetes (D105): on as the experimental switch had it, until the Settings
-    # switch (dev2)
-    if "k3s" in services.settings.experimental.features:
-        kubernetes.setup(services)
-        app.include_router(kubernetes.router)
-        logging.getLogger(__name__).info("Kubernetes (beta) on, from [experimental] features")
+    # Kubernetes (beta, D105): always there, answering only when switched on (Settings)
+    kubernetes.setup(services)
+    app.include_router(kubernetes.router, dependencies=kubernetes.ON)
+    app.include_router(kubernetes.switch.router)
+    if kubernetes.switch.is_on(services):
+        logging.getLogger(__name__).info("Kubernetes (beta) is on")
 
     if static_dir is not None and (static_dir / "index.html").is_file():
         root = static_dir.resolve()

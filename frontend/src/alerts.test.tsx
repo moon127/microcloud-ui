@@ -222,6 +222,7 @@ const SETTINGS: api.AlertSettingsView = {
 describe("alert settings (D91)", () => {
   beforeEach(() => {
     vi.spyOn(api, "fetchHostDeviceSettings").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "fetchKubernetesSetting").mockReturnValue(new Promise(() => {}));
   });
 
   it("switches rules off and changes thresholds, with checks", async () => {

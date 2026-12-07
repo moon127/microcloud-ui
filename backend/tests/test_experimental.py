@@ -130,7 +130,7 @@ def test_a_retired_feature_in_the_config_still_starts(monkeypatch, caplog):
     assert s.experimental.features == ["grownup"]
     assert experimental.enabled(s.experimental.features) == []  # never mounted as one
     assert "oldone no longer experimental" in caplog.text
-    assert "grownup" not in caplog.text  # still its switch until it has its own (review)
+    assert "grownup now part of the app, switched on or off on the Settings page" in caplog.text
     with pytest.raises(ValueError, match="unknown experimental features: neverwas"):
         Settings(experimental={"features": ["oldone", "neverwas"]})
 

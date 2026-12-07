@@ -67,7 +67,8 @@ def _policies(dependant) -> set[str]:
 
 def _flat(rs):
     """FastAPI 0.16x keeps included routers wrapped; their routes carry the full path (our
-    routers set their own prefix) and every dependency (none are set per router)."""
+    routers set their own prefix) and every dependency (Kubernetes is included with its
+    on-or-off check, which declares no policy: D105)."""
     for r in rs:
         inner = getattr(r, "original_router", None)
         if inner is not None:
@@ -80,8 +81,8 @@ def routes(tmp_path):
     # every experimental feature on: their routes need a policy like the rest (D101 review)
     settings = Settings(
         server={"data_dir": str(tmp_path), "secure_cookies": False},
-        # Kubernetes too (D105), until it has its own switch
-        experimental={"features": [*experimental.FEATURES, "k3s"]},
+        # (Kubernetes' routes are always mounted, answering when it's on: D105)
+        experimental={"features": list(experimental.FEATURES)},
     )
     app = create_app(
         services=build_services(settings, store=fast_store(), clients=lxd_pair()), static_dir=None

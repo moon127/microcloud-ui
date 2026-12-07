@@ -464,6 +464,14 @@ export interface GeneralSettings {
   default: string;
 }
 export const fetchGeneralSettings = () => api<GeneralSettings>("/api/settings/general");
+
+/** Kubernetes (beta) on or off (D105); the projects with a cluster (it can't go off then) */
+export interface KubernetesSetting {
+  enabled: boolean;
+  clusters: string[];
+}
+export const fetchKubernetesSetting = () => api<KubernetesSetting>("/api/settings/kubernetes");
+export const updateKubernetesSetting = (enabled: boolean) => send<KubernetesSetting>("PUT", "/api/settings/kubernetes", { enabled });
 export const updateGeneralSettings = (name: string) => send<GeneralSettings>("PUT", "/api/settings/general", { name });
 
 export const fetchSignInSettings = () => api<SignInSettings>("/api/settings/sign-in");

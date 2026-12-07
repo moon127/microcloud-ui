@@ -931,7 +931,8 @@ async def experimental(ctx: Context) -> list[Alert]:
     offer ``alerts(ctx)``; one rule for all, so its name and switch stay put as features
     come and go."""
     out: list[Alert] = []
-    for name, feature in ctx.services.experimental.items():
+    # a copy: Kubernetes' switch (D105) can change the dict while a rule awaits (review)
+    for name, feature in list(ctx.services.experimental.items()):
         offer = getattr(feature, "alerts", None)
         if offer is None:
             continue

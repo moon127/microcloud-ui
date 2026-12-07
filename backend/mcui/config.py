@@ -303,8 +303,14 @@ class ExperimentalSettings(_Section):
                 "the app); take it out of the config",
                 ", ".join(gone),
             )
-        # an adopted one's name is still its switch until it has its own (D105): no
-        # "take it out" for it (review)
+        # adopted: its switch is now in the app (read from here once, to carry it over)
+        moved = [n for n in v if n in ADOPTED]
+        if moved:
+            logging.getLogger(__name__).warning(
+                "[experimental] features: %s now part of the app, switched on or off on the "
+                "Settings page; take it out of the config",
+                ", ".join(moved),
+            )
         unknown = sorted(set(v) - set(FEATURES) - set(gone) - set(ADOPTED))
         if unknown:
             raise ValueError(f"unknown experimental features: {', '.join(unknown)}")
