@@ -70,6 +70,30 @@ made with kubectl or Helm) they're counted. Anyone who sees the project sees it.
 
 ![Room for pods, and a pod that can't be placed](screenshots/k3s-capacity.png)
 
+**What pods use (K5m):** to find the pods running hot. **What pods use**, under room for
+pods, lists the cluster's pods by the CPU and memory they use now (from k3s's
+metrics-server), hottest first, or by memory with **Most memory**: each against its
+limit when every container has one, else its request, with a meter, its node and its
+restarts. A pod **near its memory limit** (90% or more) is killed if it goes over, and
+its restarts count up; one **over its CPU request** uses more than it reserved: fine
+while the node has spare CPU, squeezed back to its share when the node is busy, and
+capped at its limit. Memory is the working set, what counts towards the limit. A pod of
+one of your apps links to its app's page (a Helm chart's pods are named but not
+linked). Pods are named in the app's stacks (as viewers' kubeconfigs reach, K5f);
+elsewhere (the cluster's own namespaces, ones made with kubectl or Helm) a namespace's
+total is shown, figures only, so viewers see no names they couldn't read otherwise. On
+an **app's page** (one microcloud-ui deployed), its pods table shows the same for each
+pod, and **Use over time** draws each pod's CPU and memory over a time range; a job's
+runs are one line per app, as each run is a new pod. The history comes from the app
+reading each node's kubelet every 30 seconds while Kubernetes is on and the cluster is
+up, kept in the app's own metric store (as the VMs' figures), so it needs metric
+collection on (the page says when it's off); the figures now need only metrics-server,
+which says when it isn't answering (it needs a minute after the cluster starts).
+
+![The cluster's pods by what they use](screenshots/k3s-hotpods.png)
+
+![An app's pods: their use now and over time](screenshots/k3s-app-usage.png)
+
 **etcd snapshots and restoring one (K5l):** Kubernetes keeps everything it knows (apps,
 Services, claims, secrets, its nodes) in etcd. Under **etcd snapshots and restoring one**
 on a ready cluster's page (those who manage the project), the snapshots on its first
@@ -1397,6 +1421,7 @@ stacks for the rest, revocable, following role changes within a minute.
 | **K5j** | What the nodes use: each VM's CPU, memory and root disk in the nodes table, and graphs (the app's own instance metrics) | small |
 | **K5k** | Room for pods: Kubernetes' requests and limits against each node's allocatable, the pods it can't place; an app's events by ownership | small |
 | **K5l** | etcd snapshots listed and taken, and restoring one (one server or three) | medium |
+| **K5m** | What pods use: the hot pods table (now, against requests and limits) and each app's pods over time (the kubelet's metrics in the app's store) | small to medium |
 | **K5** | Later: GPUs for transcoding (parked: no member has one; owner, 2026-12-07). Container nodes dropped (owner, 2026-12-07: VM isolation for Kubernetes) | small to medium |
 
 Each step is reviewed, tested and documented, with screenshots from the demo cluster. Each

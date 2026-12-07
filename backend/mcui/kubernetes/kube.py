@@ -147,6 +147,20 @@ class Kube:
     async def get(self, path: str, **params: str) -> Any:
         return await self.request("GET", path, params=params or None)
 
+    async def text(self, path: str, **params: str) -> str:
+        """A plain-text answer (a kubelet's metrics through the API's node proxy), at most
+        ``MAX_BODY`` bytes."""
+        try:
+            async with self.http.stream(
+                "GET", path, params=params or None, headers={"accept": "text/plain"}
+            ) as r:
+                data = await _capped(r, MAX_BODY)
+        except httpx.HTTPError as e:
+            raise KubeError(f"the cluster's API: {type(e).__name__}: {e}") from e
+        if r.status_code >= 400:
+            raise KubeError(_message(data, r.status_code), r.status_code)
+        return data.decode("utf-8", "replace")
+
     async def create(self, path: str, obj: dict[str, Any]) -> Any:
         """Make ``obj`` (a 409 if it's there), owned by the app's field manager, as an
         apply would be: so a later apply can drop fields it no longer sends."""

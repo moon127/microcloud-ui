@@ -21,7 +21,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from mcui.kubernetes import apps, capacity, certs, helm, images, kube, shares, storage
+from mcui.kubernetes import apps, capacity, certs, helm, images, kube, podusage, shares, storage
 from mcui.kubernetes.apps import AppSpec
 from mcui.kubernetes.kube import Kube, KubeError
 
@@ -188,31 +188,72 @@ class Stacks:
 
         async def go(k: Kube) -> dict[str, Any]:
             nodes = (await k.get("/api/v1/nodes")).get("items") or []
-            pods: list[dict[str, Any]] = []
-            more = ""
-            for _ in range(capacity.MAX_PAGES):  # in pages: a body has a size cap (review)
-                params = {
-                    "fieldSelector": "status.phase!=Succeeded,status.phase!=Failed",
-                    "limit": str(capacity.PAGE),
-                }
-                if more:
-                    params["continue"] = more
-                got = await k.get("/api/v1/pods", **params)
-                pods += got.get("items") or []
-                more = str((got.get("metadata") or {}).get("continue") or "")
-                if not more:
-                    break
-            # named only in the app's stacks, which viewers may read (K5f; review)
-            sel = ",".join(f"{a}={b}" for a, b in apps.MANAGED.items())
-            nss = (await k.get("/api/v1/namespaces", labelSelector=sel)).get("items") or []
-            named = {
-                str((n.get("metadata") or {}).get("name"))
-                for n in nss
-                if (n.get("metadata") or {}).get("name") not in SYSTEM
-            }
-            return capacity.summary(nodes, pods, named)
+            pods = await _running_pods(k)
+            return capacity.summary(nodes, pods, await _stack_names(k))
 
         result: dict[str, Any] = await self._call(project, go)
+        return result
+
+    async def pod_usage(self, project: str, stack: str = "", app: str = "") -> dict[str, Any]:
+        """What each pod uses now, against its requests and limits (K5m): from
+        metrics-server; pods named in the app's stacks, summed per namespace elsewhere.
+        ``stack`` (and ``app``): only those."""
+        if stack:
+            _not_system(stack)
+
+        async def go(k: Kube) -> dict[str, Any]:
+            base = (
+                f"/apis/metrics.k8s.io/v1beta1{'/namespaces/' + kube.name(stack) if stack else ''}"
+            )
+            try:
+                metrics = (await k.get(f"{base}/pods")).get("items") or []
+            except KubeError as e:
+                if e.status in (404, 503):  # no metrics-server, or not ready yet
+                    return {
+                        "available": False,
+                        "why": "the cluster's metrics-server isn't answering (k3s runs it; "
+                        "it needs a minute after the cluster starts)",
+                        "rows": [],
+                        "more": 0,
+                    }
+                raise
+            pods = await _running_pods(k, stack)
+            named = await _stack_names(k)
+            return {"available": True, "why": "", **podusage.table(metrics, pods, named, app)}
+
+        result: dict[str, Any] = await self._call(project, go)
+        return result
+
+    async def usage_round(self, project: str, rates: podusage.Rates, now: float) -> list[Any]:
+        """One read of every node's kubelet resource metrics (K5m): the samples to write."""
+
+        async def go(k: Kube) -> list[Any]:
+            nodes = (await k.get("/api/v1/nodes")).get("items") or []
+            found: dict[tuple[str, str], dict[str, float]] = {}
+            for n in nodes:
+                name = str((n.get("metadata") or {}).get("name") or "")
+                if not name:
+                    continue
+                try:
+                    text = await k.text(
+                        f"/api/v1/nodes/{kube.name(name, label=False)}/proxy/metrics/resource"
+                    )
+                except (KubeError, ValueError) as e:  # a node down: the others still count
+                    log.info("k3s pod usage in %s, node %s: %s", project, name, e)
+                    continue
+                found.update(podusage.node_samples(text))
+            # finished ones too: a run that ended this round keeps its app (review)
+            pods = await _running_pods(k, finished=True)
+            apps_of = {
+                (
+                    str((p.get("metadata") or {}).get("namespace")),
+                    str((p.get("metadata") or {}).get("name")),
+                ): (podusage.app_of(p), podusage.is_run(p))
+                for p in pods
+            }
+            return podusage.samples(project, found, apps_of, await _stack_names(k), rates, now)
+
+        result: list[Any] = await self._call(project, go)
         return result
 
     async def stacks(self, project: str) -> list[dict[str, Any]]:
@@ -1978,6 +2019,57 @@ def _owned_by(obj: dict[str, Any], kind: str, meta: dict[str, Any]) -> bool:
         and r.get("uid", meta.get("uid")) == meta.get("uid")
         for r in (obj.get("metadata") or {}).get("ownerReferences") or []
     )
+
+
+async def _running_pods(
+    k: Kube, stack: str = "", *, finished: bool = False
+) -> list[dict[str, Any]]:
+    """Every pod not finished (``finished``: all), or a stack's, in pages: a body has a
+    size cap (review)."""
+    path = f"{_ns(stack)}/pods" if stack else "/api/v1/pods"
+    pods: list[dict[str, Any]] = []
+    more = ""
+    for _ in range(capacity.MAX_PAGES):
+        params = {"limit": str(capacity.PAGE)}
+        if not finished:
+            params["fieldSelector"] = "status.phase!=Succeeded,status.phase!=Failed"
+        if more:
+            params["continue"] = more
+        got = await k.get(path, **params)
+        pods += got.get("items") or []
+        more = str((got.get("metadata") or {}).get("continue") or "")
+        if not more:
+            break
+    return pods
+
+
+# never the app's stacks, whatever their labels say (K5f)
+NOT_STACKS = frozenset({*SYSTEM, "cert-manager"})
+
+
+def viewer_stacks(namespaces: list[dict[str, Any]]) -> set[str]:
+    """The app's stacks, which viewers may read (K5f): namespaces it made (its label and
+    Pod Security baseline), not being deleted, never the cluster's own. The one
+    definition: kubeconfigs, room for pods and what pods use (review)."""
+    out = set()
+    for n in namespaces:
+        meta = n.get("metadata") or {}
+        name = str(meta.get("name") or "")
+        labels = meta.get("labels") or {}
+        if (
+            name in NOT_STACKS
+            or any(labels.get(a) != b for a, b in apps.MANAGED.items())
+            or labels.get("pod-security.kubernetes.io/enforce") != "baseline"
+            or (n.get("status") or {}).get("phase") == "Terminating"
+        ):
+            continue
+        out.add(name)
+    return out
+
+
+async def _stack_names(k: Kube) -> set[str]:
+    sel = ",".join(f"{a}={b}" for a, b in apps.MANAGED.items())
+    return viewer_stacks((await k.get("/api/v1/namespaces", labelSelector=sel)).get("items") or [])
 
 
 def _about(e: dict[str, Any], o: Owned) -> bool:

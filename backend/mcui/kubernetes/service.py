@@ -38,6 +38,7 @@ from mcui.kubernetes import (
     kubeaccess,
     lbs,
     nodes,
+    podusage,
     shares,
     tables,
     web,
@@ -46,7 +47,7 @@ from mcui.kubernetes.kube import Kube, KubeError
 from mcui.kubernetes.nodes import Size
 from mcui.kubernetes.ops import LOCAL_DRIVERS, Ops, lan_ipv4
 from mcui.kubernetes.stacks import Problem as StackProblem
-from mcui.kubernetes.stacks import Stacks
+from mcui.kubernetes.stacks import Stacks, viewer_stacks
 from mcui.lxd.client import LXDError
 
 log = logging.getLogger(__name__)
@@ -199,6 +200,10 @@ class K3s:
         # whether it's switched on (D105): set by the app; a K3s on its own is
         self.enabled: Callable[[], bool] = lambda: True
         self.switching = asyncio.Lock()  # one switch on or off at a time (review)
+        # what pods use (K5m): written to the app's metric store when it has one
+        self.metric_store: Any = None
+        self._usage_task: asyncio.Task[None] | None = None
+        self._usage_rates = podusage.Rates()
         # a restore's own calls to the API (its accounts), the cluster not live yet
         self._restore_api: set[str] = set()
         self._access_locks: dict[str, asyncio.Lock] = {}
@@ -248,12 +253,14 @@ class K3s:
             self._lbs_task = asyncio.create_task(self.lbs.run())
         if self._access_loop is None or self._access_loop.done():
             self._access_loop = asyncio.create_task(self.access_loop())  # K5f
+        if self.metric_store is not None and (self._usage_task is None or self._usage_task.done()):
+            self._usage_task = asyncio.create_task(self.usage_loop())  # K5m
 
     async def pause(self) -> None:
         """Switched off (D105): its background work stopped, ready to start again."""
-        lbs, access = self._lbs_task, self._access_loop
-        self._lbs_task = self._access_loop = None
-        for task in (lbs, access, *self._access_task.values()):
+        lbs, access, usage = self._lbs_task, self._access_loop, self._usage_task
+        self._lbs_task = self._access_loop = self._usage_task = None
+        for task in (lbs, access, usage, *self._access_task.values()):
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -267,7 +274,7 @@ class K3s:
         await self.stacks.aclose()  # its clients are made again when next needed
 
     async def aclose(self) -> None:
-        for task in (self._lbs_task, self._access_loop):
+        for task in (self._lbs_task, self._access_loop, self._usage_task):
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -2430,19 +2437,7 @@ class K3s:
         """The app's stacks: namespaces it made (its label and Pod Security baseline), not
         being deleted, never the cluster's own, whatever their labels say (review)."""
         items = (await k.get("/api/v1/namespaces", labelSelector=MANAGED)).get("items") or []
-        out = []
-        for n in items:
-            meta = n.get("metadata") or {}
-            name = str(meta.get("name"))
-            labels = meta.get("labels") or {}
-            if (
-                name in SYSTEM_NAMESPACES
-                or labels.get("pod-security.kubernetes.io/enforce") != "baseline"
-                or (n.get("status") or {}).get("phase") == "Terminating"
-            ):
-                continue
-            out.append(name)
-        return sorted(out)
+        return sorted(viewer_stacks(items))
 
     async def _bound_stacks(self, k: Kube, username: str) -> list[str]:
         sel = f"{kubeaccess.USER_LABEL}={kubeaccess.account(username)}"
@@ -2476,6 +2471,35 @@ class K3s:
         await k.delete(f"/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/mcui-{sa}")
         for stack in await self._bound_stacks(k, username):
             await k.delete(_rb_path(stack, sa))
+
+    async def usage_loop(self) -> None:
+        """What pods use, written every ``podusage.EVERY`` seconds for each cluster that's
+        up (K5m); never ends quietly."""
+        while True:
+            await self.usage_once()
+            await asyncio.sleep(podusage.EVERY)
+
+    async def usage_once(self) -> int:
+        """One read of every live cluster's pods; samples written."""
+        written = 0
+        live = {r["project"] for r in self.rows() if r["state"] in LIVE}
+        # rates of clusters gone or not live: forgotten (review)
+        for key in [k for k in self._usage_rates.last if k[0] not in live]:
+            del self._usage_rates.last[key]
+        for row in self.rows():
+            if row["project"] not in live:
+                continue
+            try:
+                # one slow cluster never holds the others' round up for long (review)
+                found = await asyncio.wait_for(
+                    self.stacks.usage_round(row["project"], self._usage_rates, self.clock()),
+                    timeout=podusage.EVERY - 5,
+                )
+                if found:
+                    written += await self.metric_store.write(int(self.clock()), found)
+            except Exception as e:  # noqa: BLE001 - one cluster never stops the rest
+                log.info("k3s pod usage in %s: %s", row["project"], e)
+        return written
 
     async def access_loop(self) -> None:
         """Every cluster's kubeconfigs checked against people's roles, on its own loop:

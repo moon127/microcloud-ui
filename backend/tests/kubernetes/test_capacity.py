@@ -148,7 +148,13 @@ async def test_from_the_cluster(k8s, stacks):  # noqa: F811
         "dns", "dev-1", ns="kube-system", req={"cpu": "100m", "memory": "70Mi"}
     )
     k8s.objects["/api/v1/namespaces/shop"] = {
-        "metadata": {"name": "shop", "labels": {"app.kubernetes.io/managed-by": "microcloud-ui"}}
+        "metadata": {
+            "name": "shop",
+            "labels": {
+                "app.kubernetes.io/managed-by": "microcloud-ui",
+                "pod-security.kubernetes.io/enforce": "baseline",
+            },
+        }
     }
     k8s.objects["/api/v1/namespaces/byhand"] = {"metadata": {"name": "byhand", "labels": {}}}
     k8s.objects["/api/v1/namespaces/shop/pods/big"] = pod("big", why="no room")

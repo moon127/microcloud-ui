@@ -203,6 +203,20 @@ async def get_capacity(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> 
     return await _do(k3s.stacks.capacity(project))
 
 
+@router.get("/pod-usage")
+async def get_pod_usage(
+    project: ProjectName,
+    _: ProjectReadDep,
+    k3s: K3sDep,
+    stack: Annotated[str, Query(max_length=63, pattern=r"^$|^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")] = "",
+    app: Annotated[str, Query(max_length=63)] = "",
+) -> dict[str, Any]:
+    """What each pod uses now, against its requests and limits (K5m); ``history``:
+    whether their use over time is kept (metric collection on)."""
+    got = await _do(k3s.stacks.pod_usage(project, stack, app))
+    return {**got, "history": k3s.metric_store is not None}
+
+
 @router.get("/apps")
 async def list_apps(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> list[dict[str, Any]]:
     return await _do(k3s.stacks.apps(project))

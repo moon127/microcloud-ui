@@ -631,6 +631,39 @@ export interface Capacity {
   pending_more: number;
 }
 export const fetchCapacity = (project: string) => api<Capacity>(`${p(project)}/capacity`);
+
+/** What a pod uses now (K5m); a namespace's total outside the app's stacks (pod "") */
+export interface PodUsage {
+  namespace: string;
+  pod: string;
+  app: string;
+  node: string;
+  pods: number;
+  cpu: number;
+  memory: number;
+  cpu_request: number;
+  cpu_limit: number;
+  memory_request: number;
+  memory_limit: number;
+  restarts: number;
+  near_memory_limit: boolean;
+  over_cpu_request: boolean;
+}
+export interface PodUsageList {
+  available: boolean;
+  why: string;
+  rows: PodUsage[];
+  more: number;
+  /** their use over time kept (metric collection on) */
+  history?: boolean;
+}
+export const fetchPodUsage = (project: string, stack = "", app = "") => {
+  const q = new URLSearchParams();
+  if (stack) q.set("stack", stack);
+  if (app) q.set("app", app);
+  const qs = q.toString();
+  return api<PodUsageList>(`${p(project)}/pod-usage${qs ? `?${qs}` : ""}`);
+};
 export const checkUpdates = (project: string) => send<Updates>("POST", `${p(project)}/updates/check`);
 
 /** ``image`` pinned to ``digest``, its tag kept to read: a fixed tag's new build. */

@@ -4,6 +4,7 @@ import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import { ApiError } from "../../api";
 import Confirm from "../../Confirm";
+import { CpuCell, MemoryCell, PodGraphs } from "./HotPods";
 import { useApi } from "../../useApi";
 import {
   deleteApp,
@@ -24,6 +25,7 @@ import {
   type RunRow,
   fetchText,
   detailOf,
+  fetchPodUsage,
 } from "./api";
 
 /** One app in a cluster's stack (D102, K3a): pods, logs, events, and what can be done. */
@@ -53,6 +55,14 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
   const manage = access.can(project, "manage") && d.managed;
   const [scaling, setScaling] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // what its pods use now, and over time once asked (K5m)
+  // only the app's own workloads: another's pods aren't tracked by app (review)
+  const use = useApi(
+    `k3s:pod-usage:${project}:${d.stack}:${d.name}:${d.managed}`,
+    () => (d.managed ? fetchPodUsage(project, d.stack, d.name) : Promise.resolve(null)),
+    15_000,
+  );
+  const [graphs, setGraphs] = useState(false);
   const [keep, setKeep] = useState(true);
   const [pod, setPod] = useState("");
   const [newImage, setNewImage] = useState<string | null>(null);
@@ -320,20 +330,39 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
                 <th>Status</th>
                 <th>Restarts</th>
                 <th>Node</th>
+                <th>CPU</th>
+                <th>Memory</th>
               </tr>
             </thead>
             <tbody>
-              {d.pods.map((p) => (
-                <tr key={p.name}>
-                  <td>{p.name}</td>
-                  {batch && <td>{p.job}</td>}
-                  <td>{p.ready ? "Ready" : p.reason || p.phase}</td>
-                  <td>{p.restarts}</td>
-                  <td>{p.node}</td>
-                </tr>
-              ))}
+              {d.pods.map((p) => {
+                const u = use.data?.rows.find((r) => r.pod === p.name);
+                return (
+                  <tr key={p.name}>
+                    <td>{p.name}</td>
+                    {batch && <td>{p.job}</td>}
+                    <td>{p.ready ? "Ready" : p.reason || p.phase}</td>
+                    <td>{p.restarts}</td>
+                    <td>{p.node}</td>
+                    {u ? <CpuCell r={u} /> : <td className="muted">—</td>}
+                    {u ? <MemoryCell r={u} /> : <td className="muted">—</td>}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
+          {!d.managed && <p className="muted">What its pods use is on the cluster&apos;s page (What pods use): it isn&apos;t microcloud-ui&apos;s.</p>}
+          {use.error && <p className="muted">What its pods use: {use.error}</p>}
+          {use.data && !use.data.available && <p className="muted">{use.data.why}</p>}
+          {d.managed && (
+            <details onToggle={(e) => setGraphs(e.currentTarget.open)}>
+              <summary>Use over time</summary>
+              {use.data && use.data.history === false && (
+                <p className="muted">Not kept: metric collection is off in the app&apos;s config.</p>
+              )}
+              {graphs && use.data?.history !== false && <PodGraphs project={project} stack={d.stack} app={d.name} />}
+            </details>
+          )}
         </div>
       )}
       {shown && (

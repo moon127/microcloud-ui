@@ -345,6 +345,31 @@ export const K3S_DEMO: Record<string, unknown> = {
       { username: "ops-bot", role: "cluster-admin", issued_at: 1762500000, expires_at: 1770276000 },
     ],
   },
+  // what pods use now (K5m): the shop's, the wiki's, and namespaces outside the stacks
+  "/api/kubernetes/projects/lab/pod-usage": (() => {
+    const M = 1024 ** 2;
+    const r = (namespace: string, pod: string, app: string, node: string, cpu: number, memory: number, cpu_request: number, memory_request: number, memory_limit: number, restarts = 0, pods = 1) => ({
+      namespace, pod, app, node, pods, cpu, memory, cpu_request, cpu_limit: 0, memory_request, memory_limit, restarts,
+      near_memory_limit: !!(pod && memory_limit && memory >= 0.9 * memory_limit),
+      over_cpu_request: !!(pod && cpu_request && cpu > cpu_request),
+    });
+    return {
+      available: true,
+      why: "",
+      more: 0,
+      history: true,
+      rows: [
+        r("shop", "web-5c9f8d7b6d-q4xzt", "web", "apps-1", 0.82, 472 * M, 0.5, 256 * M, 512 * M),
+        r("shop", "db-0", "db", "apps-1", 0.41, 1900 * M, 1, 2048 * M, 4096 * M),
+        r("shop", "web-5c9f8d7b6d-w7rkm", "web", "apps-3", 0.31, 301 * M, 0.5, 256 * M, 512 * M),
+        r("wiki", "wiki-6b7d9c8f5d-k2x8p", "wiki", "apps-2", 0.06, 180 * M, 0.25, 128 * M, 0),
+        r("shop", "db-1", "db", "apps-2", 0.05, 1500 * M, 1, 2048 * M, 4096 * M),
+        r("shop", "db-2", "db", "apps-3", 0.04, 1450 * M, 1, 2048 * M, 4096 * M),
+        r("kube-system", "", "", "", 0.09, 420 * M, 0, 0, 0, 0, 7),
+        r("monitoring", "", "", "", 0.12, 610 * M, 0, 0, 0, 0, 3),
+      ],
+    };
+  })(),
   // etcd snapshots on the first server (K5l), newest first
   "/api/kubernetes/projects/lab/cluster/snapshots": {
     node: "apps-1",
@@ -488,4 +513,13 @@ export const K3S_NODE_METRICS: Record<string, { labels: Record<string, string>; 
   lxd_memory_MemTotal_bytes: each(() => 8 * GIB, 0),
   mcui_instance_rootfs_size_bytes: each(() => 50 * GIB, 0),
   mcui_instance_rootfs_avail_bytes: each((u) => (1 - u.disk) * 50 * GIB, 0.01),
+  // the web app's two pods over time (K5m)
+  mcui_pod_cpu_cores: [
+    { labels: { project: "lab", namespace: "shop", app: "web", pod: "web-5c9f8d7b6d-q4xzt" }, value: 0.78, wobble: 0.3 },
+    { labels: { project: "lab", namespace: "shop", app: "web", pod: "web-5c9f8d7b6d-w7rkm" }, value: 0.3, wobble: 0.3 },
+  ],
+  mcui_pod_memory_bytes: [
+    { labels: { project: "lab", namespace: "shop", app: "web", pod: "web-5c9f8d7b6d-q4xzt" }, value: 470 * 1024 ** 2, wobble: 0.05 },
+    { labels: { project: "lab", namespace: "shop", app: "web", pod: "web-5c9f8d7b6d-w7rkm" }, value: 300 * 1024 ** 2, wobble: 0.05 },
+  ],
 };

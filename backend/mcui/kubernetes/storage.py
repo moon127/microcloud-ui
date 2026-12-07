@@ -25,11 +25,12 @@ SYSTEM = ("kube-system", "kube-public", "kube-node-lease", "lxd-csi")
 MAX_GIB = 4096
 DRIVER = "lxd.csi.canonical.com"
 UNITS = {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "Ti": 2**40, "Pi": 2**50, "Ei": 2**60,
-         "m": 10**-3, "k": 10**3, "M": 10**6, "G": 10**9, "T": 10**12, "P": 10**15,
-         "E": 10**18, "": 1}  # fmt: skip
+         "n": 10**-9, "u": 10**-6, "m": 10**-3, "k": 10**3, "M": 10**6, "G": 10**9,
+         "T": 10**12, "P": 10**15, "E": 10**18, "": 1}  # fmt: skip
 # a number, then a suffix or an exponent (``12e6``, as Kubernetes keeps some) (review)
 QUANTITY = re.compile(
-    r"^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:([KMGTPE]i|[mkMGTPE])|[eE]([+-]?[0-9]+))?$"
+    # n and u: metrics-server gives CPU in nanocores ("1029842n"; K5m review)
+    r"^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:([KMGTPE]i|[numkMGTPE])|[eE]([+-]?[0-9]+))?$"
 )
 
 

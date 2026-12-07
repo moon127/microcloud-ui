@@ -544,8 +544,11 @@ router.include_router(apps_api.router)  # stacks and apps (K3a)
 def make(services: Services) -> K3s:
     from mcui.kubernetes.ops import Ops
 
-    return K3s(
+    k = K3s(
         services.store,
         lambda: Ops(services.lxd) if services.lxd is not None else None,
         http=services.oidc_http,
     )
+    if services.settings.metrics.collect:  # pods' use in the history too (K5m)
+        k.metric_store = services.metrics
+    return k
