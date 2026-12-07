@@ -6,7 +6,7 @@ libraries, each under its own licence:
 | Library | Version | Licence | Notes |
 |---|---|---|---|
 | React, React DOM | 19.x | MIT | |
-| React Router | 8.5.2 | MIT | |
+| React Router | 8.5.3 | MIT | |
 | uPlot | 1.6.32 | MIT | charts |
 | yaml | 2.9.1 | ISC | YAML editor |
 | qrcode-generator | 2.0.4 | MIT | QR codes for setting up two-factor sign-in (D99) |
