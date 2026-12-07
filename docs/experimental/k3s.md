@@ -567,7 +567,8 @@ cluster, so releases installed with the `helm` command show too, as do the clust
 (k3s's Traefik, cert-manager, the storage and share drivers); those are shown, never
 changed here. A release's values are never listed (they may hold passwords).
 
-- **Install a chart** (cluster admins): a release name (unique in the cluster; not one of
+- **Install a chart** (cluster admins): a release name (at most 50 characters, so its
+  install Job's name fits; unique in the cluster; not one of
   the cluster's own charts' names, `cert-manager`, `traefik`, `traefik-crd`,
   `lxd-csi-driver`, `csi-driver-nfs`, `csi-driver-smb`, which the app may install later;
   nor a release the stack has from the `helm` command, which would be taken over), a stack

@@ -48,7 +48,7 @@ def test_checks():
     helm.check(Chart("x", "web", "oci://registry.example.com/charts/thing", version="^1.2"))
     bad = [
         (Chart("Bad", "web", "redis", "https://c.example.com"), "release name"),
-        (Chart("x" * 54, "web", "redis", "https://c.example.com"), "release name"),
+        (Chart("x" * 51, "web", "redis", "https://c.example.com"), "release name"),
         (Chart("x", "Web", "redis", "https://c.example.com"), "stack name"),
         (Chart("x", "web", "oci://bad host/x"), "OCI chart"),
         (Chart("x", "web", "oci://r.example.com/a", "https://c.example.com"), "no repository"),
@@ -176,7 +176,8 @@ async def test_install_list_upgrade_uninstall(k8s, stacks, monkeypatch):  # noqa
     assert d["values"] is None and d["state"] == "failed" and "listening" in d["log"]
     assert k8s.calls[-1][1].endswith("/pods/helm-install-cache-new/log")
     obj["status"] = {}
-    assert (await stacks.helm_detail("web", "cache", values=False))["job"] == ""
+    # no jobName in its status (k3s 1.37, live): the controller's own name for it
+    assert (await stacks.helm_detail("web", "cache", values=False))["job"] == "helm-install-cache"
     # upgraded: version and values; its stack and chart stay
     up = Chart("cache", "web", "redis", "https://charts.example.com/stable", "20.2.0", "")
     await stacks.helm_upgrade("web", up, "admin")
@@ -401,3 +402,32 @@ async def test_install_review_fixes(k8s, stacks, monkeypatch):  # noqa: F811
     k8s.objects.pop("/api/v1/namespaces/web/secrets/sh.helm.release.v1.cache.v1")
     await stacks.delete_stack("web", "web", True, True, "admin")
     assert f"{HC}/late" not in k8s.objects and f"{HC}/queue" not in k8s.objects
+
+
+async def test_the_controllers_job_by_its_name(k8s, stacks):  # noqa: F811
+    """No jobName in a HelmChart's status (k3s 1.37, live): the controller's own name for
+    it, and only a Job it owns (review)."""
+    helm.check(Chart("x" * 50, "web", "redis", "https://c.example.com"))  # fits a label
+    await stacks.helm_install("web", cache(), "admin")
+    obj = k8s.objects[f"{HC}/cache"]
+    obj["metadata"]["uid"] = "chart-1"
+    job = "/apis/batch/v1/namespaces/kube-system/jobs/helm-install-cache"
+    failed = {"conditions": [{"type": "Failed", "status": "True"}]}
+    k8s.objects[job] = {
+        "metadata": {"name": "helm-install-cache", "ownerReferences": [{"uid": "chart-1"}]},
+        "status": failed,
+    }
+    got = {r["name"]: r for r in (await stacks.helm_list("web"))["releases"]}
+    assert got["cache"]["status"] == "failed"
+    assert (await stacks.helm_detail("web", "cache", values=False))["state"] == "failed"
+    # a leftover of an earlier chart of that name: not this one's
+    k8s.objects[job]["metadata"]["ownerReferences"] = [{"uid": "chart-0"}]
+    got = {r["name"]: r for r in (await stacks.helm_list("web"))["releases"]}
+    assert got["cache"]["status"] == "installing"
+    d = await stacks.helm_detail("web", "cache", values=False)
+    assert d["state"] == "gone" and d["log"] == ""
+    # a chart outside kube-system (kubectl's): never looked for there
+    from mcui.experimental.k3s.helm import _job_of
+
+    other = {"metadata": {"name": "cache", "namespace": "tools", "uid": "chart-1"}}
+    assert await _job_of(stacks._kube("web"), other) == ("helm-install-cache", None)

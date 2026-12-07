@@ -155,11 +155,12 @@ describe("k3s Helm charts (D102, K5e)", () => {
     const t = within(await screen.findByRole("table", { name: "Helm releases" }));
     fireEvent.click(t.getByRole("button", { name: "cache" }));
     expect(await screen.findByText("cache wasn't installed here")).toBeInTheDocument();
-    f.mockResolvedValue({ ...CHART, job: "", values: "", state: "", reason: "", log: "", version: "", repo: "" });
+    // what the backend gives with no job now: its name, gone (review)
+    f.mockResolvedValue({ ...CHART, job: "helm-install-cache", values: "", state: "gone", reason: "", log: "", version: "", repo: "" });
     fireEvent.click(t.getByRole("button", { name: "cache" })); // closed
     fireEvent.click(t.getByRole("button", { name: "cache" }));
     const d = within(await screen.findByRole("region", { name: "Chart cache" }));
-    expect(d.getByText(/hasn't started a job/)).toBeInTheDocument();
+    expect(d.getByText(/has no job for it now/)).toBeInTheDocument();
     expect(d.getByText(/redis, the newest version, into stack web/)).toBeInTheDocument();
     fireEvent.click(d.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("region", { name: "Chart cache" })).toBeNull();

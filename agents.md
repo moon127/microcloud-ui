@@ -741,6 +741,26 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
   folder in a share, a password with a comma; deletes left the server's files. Found:
   new credentials apply only when a node mounts the share again (a restart joins the
   existing mount), said in the guide and the dialog.
+- **K5d-K5g live (2026-12-06/07, owner: test g "with a small size cluster"):** mcui-test,
+  throwaway one-node small clusters on `legacy-infra` (API on its agreed address),
+  limits raised then restored, OSDs watched (osd.2 85.2% to 84.9%), everything deleted.
+  K5d: a scheduled job's Run now succeeded in 10 s (marked by hand, its log read), paused
+  (`suspend: true`); a failing job with one retry failed with BackoffLimitExceeded and two
+  pods; Run again and an edit made it again; image checks found nginx 1.26 → 1.31 and
+  alpine 3.21 → 3.25 (Docker Hub), an info alert. K5e: podinfo's versions from its
+  index, installed into a new stack (deployed in 6 s), upgraded to revision 2 (two pods),
+  uninstalled; the cluster's own releases (traefik, traefik-crd, gateway-api-crd,
+  lxd-csi-driver) listed, not ours. K5f: a viewer's kubeconfig read pods in the stack
+  (200), not Secrets, kube-system or nodes (403); an admin's read nodes and kube-system
+  Secrets; revoked, the viewer's got 401 within 10 s. K5g: a worker joined Ready, nginx
+  ran on both nodes, removal drained it and deleted its VM, nginx ready throughout.
+  Found and fixed live: a new worker joined the server's pod-network address (10.42.0.1,
+  cni0's: the node's address was the first interface's; now eth0's, never k3s's), and
+  k3s 1.37's HelmChart status has no jobName (its Job found as `helm-install-<name>`,
+  only one the chart owns, in kube-system; release names at most 50 so it fits a label).
+  Both fixes reviewed by two agents (the 50 and the owner check came from it).
+  Not live: one server to three (three VMs: Ceph headroom), a worker upgraded (LIVE-TESTS
+  K28), browsers' downloads (K27).
 - **K5g built (2026-12-06, owner: "you could do g as long as we test with a small size
   cluster"): nodes.** `K3s.add_nodes` / `_grow` (a worker, or two servers), `remove_node`
   / `_shrink` (a worker), `agent_names`, state `growing` (and "interrupted by a restart"

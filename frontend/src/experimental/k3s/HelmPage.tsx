@@ -17,7 +17,7 @@ import {
   type HelmRelease,
 } from "./api";
 
-const RELEASE = "[a-z]([a-z0-9\\-]{0,51}[a-z0-9])?";
+const RELEASE = "[a-z]([a-z0-9\\-]{0,48}[a-z0-9])?";
 const BLANK: ChartIn = { name: "", stack: "", chart: "", repo: "", version: "", values: "" };
 
 /** Helm charts (D102, K5e): the cluster's releases; cluster admins install, change and remove
@@ -139,9 +139,9 @@ function Detail({ project, release, onClose }: { project: string; release: strin
         {x.repo ? `${x.chart} from ${x.repo}` : x.chart}, {x.version ? `version ${x.version}` : "the newest version"}, into stack {x.stack}.
       </p>
       <p className="muted">
-        {x.job
+        {x.job && x.state !== "gone"
           ? `Its controller's last job (${x.job}): ${x.state}${x.reason ? `, ${x.reason}` : ""}.`
-          : "Its controller hasn't started a job for it yet."}
+          : "Its controller has no job for it now (not started yet, or done and cleaned up)."}
       </p>
       {x.log && <pre className="log">{x.log}</pre>}
       {editing ? (
@@ -212,7 +212,7 @@ function ChartForm({ project, editing, onDone }: { project: string; editing?: Ch
         <>
           <label className="field">
             Release name
-            <input value={f.name} required pattern={RELEASE} maxLength={53} placeholder="e.g. cache" onChange={(e) => set({ name: e.target.value })} />
+            <input value={f.name} required pattern={RELEASE} maxLength={50} placeholder="e.g. cache" onChange={(e) => set({ name: e.target.value })} />
           </label>
           <StackPicker stacks={(stacks.data ?? []).filter((s) => s.managed && !s.terminating).map((s) => s.name)} value={f.stack} onChange={(stack) => set({ stack })} />
           <label className="field">

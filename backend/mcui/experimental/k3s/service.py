@@ -44,7 +44,7 @@ from mcui.experimental.k3s import (
 )
 from mcui.experimental.k3s.kube import Kube, KubeError
 from mcui.experimental.k3s.nodes import Size
-from mcui.experimental.k3s.ops import LOCAL_DRIVERS, Ops
+from mcui.experimental.k3s.ops import LOCAL_DRIVERS, Ops, lan_ipv4
 from mcui.experimental.k3s.stacks import Problem as StackProblem
 from mcui.experimental.k3s.stacks import Stacks
 from mcui.lxd.client import LXDError
@@ -2664,14 +2664,7 @@ def _usable(version: str) -> bool:
 
 
 def _ipv4(inst: dict[str, Any]) -> str:
-    net = ((inst.get("state") or {}).get("network")) or {}
-    for name, data in net.items():
-        if name == "lo":
-            continue
-        for a in data.get("addresses") or []:
-            if a.get("family") == "inet" and a.get("scope") == "global":
-                return str(a["address"])
-    return ""
+    return lan_ipv4(((inst.get("state") or {}).get("network")) or {})
 
 
 async def _all(jobs: Iterable[Awaitable[None]]) -> None:

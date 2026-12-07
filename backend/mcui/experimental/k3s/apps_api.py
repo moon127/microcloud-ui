@@ -820,11 +820,11 @@ class TemplateIn(BaseModel):
 
 # --- Helm (K5e): listed for anyone who sees the project; cluster admins change ---------
 
-Release = Annotated[str, Path(pattern=r"^[a-z]([a-z0-9-]{0,51}[a-z0-9])?$", max_length=53)]
+Release = Annotated[str, Path(pattern=r"^[a-z]([a-z0-9-]{0,48}[a-z0-9])?$", max_length=50)]
 
 
 class ChartIn(BaseModel):
-    name: str = Field(max_length=53)
+    name: str = Field(max_length=50)
     stack: str = Field(pattern=K8S_NAME, max_length=63)
     chart: str = Field(max_length=300)
     repo: str = Field(default="", max_length=500)

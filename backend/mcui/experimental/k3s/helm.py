@@ -39,7 +39,8 @@ CHARTS = f"/apis/helm.cattle.io/v1/namespaces/{SYSTEM}/helmcharts"
 ALL_CHARTS = "/apis/helm.cattle.io/v1/helmcharts"
 RELEASE_TYPE = "helm.sh/release.v1"
 LIVE = "deployed,failed,pending-install,pending-upgrade,pending-rollback,uninstalling"
-RELEASE_NAME = re.compile(r"^[a-z]([a-z0-9-]{0,51}[a-z0-9])?$")  # Helm's limit is 53
+# at most 50: the controller's Job, helm-install-<name>, must fit a label's 63 (review)
+RELEASE_NAME = re.compile(r"^[a-z]([a-z0-9-]{0,48}[a-z0-9])?$")
 CHART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 OCI = re.compile(r"^oci://[a-z0-9.-]+(:[0-9]{1,5})?(/[a-z0-9._-]+)+$")
 VERSION = re.compile(r"^[A-Za-z0-9.+_~^<>=*,-]{1,64}$")  # a version, or a range; no spaces
@@ -72,7 +73,7 @@ def check(c: Chart) -> None:
     """ValueError says what's wrong, before anything is sent."""
     if not RELEASE_NAME.match(c.name):
         raise ValueError(
-            f"{c.name!r} isn't a release name: lower-case letters, digits and -, at most 53"
+            f"{c.name!r} isn't a release name: lower-case letters, digits and -, at most 50"
         )
     if c.name in RESERVED:
         raise ValueError(f"{c.name} is the name of one of the cluster's own charts: choose another")
@@ -170,7 +171,8 @@ def summary(obj: dict[str, Any]) -> dict[str, Any]:
         "repo": c.repo,
         "version": c.version,
         "mine": mine(obj),
-        "job": str((obj.get("status") or {}).get("jobName") or ""),
+        # the controller's Job: its status names it, or not (live, k3s 1.37): by its name
+        "job": str((obj.get("status") or {}).get("jobName") or f"helm-install-{c.name}"),
         "deleting": bool(meta.get("deletionTimestamp")),
     }
 
@@ -285,20 +287,23 @@ async def listing(k: Any) -> dict[str, Any]:
             continue
         got: dict[str, Any] | None = await asyncio.to_thread(release, full)
         latest[key] = got or r
-    charts = [summary(c) for c in (await k.get(ALL_CHARTS)).get("items") or []]
+    objs = (await k.get(ALL_CHARTS)).get("items") or []
+    charts = [summary(c) for c in objs]
     by_release = {(c["stack"] or c["namespace"], c["name"]): c for c in charts}
     out = []
     for key, r in sorted(latest.items()):
         c = by_release.pop(key, None)
         out.append({**r, "helmchart": c})
-    for c in charts:  # made, not (yet) a release: installing, or its install failed
+    for c, obj in zip(
+        charts, objs, strict=True
+    ):  # made, not (yet) a release: installing, or its install failed
         if (c["stack"] or c["namespace"], c["name"]) in by_release:
             out.append(
                 {
                     "name": c["name"],
                     "namespace": c["stack"],
                     "revision": 0,
-                    "status": "deleting" if c["deleting"] else await _pending(k, c["job"]),
+                    "status": "deleting" if c["deleting"] else await _pending(k, obj),
                     "chart": c["chart"],
                     "chart_version": c["version"],
                     "app_version": "",
@@ -310,18 +315,41 @@ async def listing(k: Any) -> dict[str, Any]:
     return {"releases": out}
 
 
-async def _pending(k: Any, job: str) -> str:
+async def _job_of(k: Any, obj: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    """A HelmChart's controller Job (its name, and itself or None): by the name its
+    status gives, else the controller's own naming, and then only a Job it owns (a
+    leftover of an earlier chart of that name isn't its; review). Only kube-system's."""
+    meta = obj.get("metadata") or {}
+    job_name = summary(obj)["job"]
+    if meta.get("namespace", SYSTEM) != SYSTEM:
+        return job_name, None
+    try:
+        got: dict[str, Any] = await k.get(
+            f"/apis/batch/v1/namespaces/{SYSTEM}/jobs/{name(job_name, label=False)}"
+        )
+    except ValueError:
+        return job_name, None
+    except KubeError as e:
+        if e.status != 404:
+            raise
+        return job_name, None
+    owners = (got.get("metadata") or {}).get("ownerReferences") or []
+    uid = meta.get("uid")
+    if uid and owners and not any(o.get("uid") == uid for o in owners):
+        return job_name, None
+    return job_name, got
+
+
+async def _pending(k: Any, obj: dict[str, Any]) -> str:
     """A chart with no release yet: installing, or its install failed (its Job says;
     review: it read "installing" for ever)."""
     from mcui.experimental.k3s import stacks  # it imports this module
 
-    if not job:
-        return "installing"
     try:
-        got = await k.get(f"/apis/batch/v1/namespaces/{SYSTEM}/jobs/{name(job, label=False)}")
-    except (KubeError, ValueError):
+        _, got = await _job_of(k, obj)
+    except KubeError:
         return "installing"
-    return "failed" if stacks._run(got)["state"] == "failed" else "installing"
+    return "failed" if got and stacks._run(got)["state"] == "failed" else "installing"
 
 
 async def mine_or_refuse(k: Any, release_name: str) -> dict[str, Any]:
@@ -339,14 +367,8 @@ async def job_state(k: Any, obj: dict[str, Any]) -> dict[str, Any]:
     """The controller's last Job for a HelmChart: its state, and its pod's log's end."""
     from mcui.experimental.k3s import stacks  # it imports this module
 
-    job_name = str((obj.get("status") or {}).get("jobName") or "")
-    if not job_name:
-        return {"job": "", "state": "", "reason": "", "log": ""}
-    try:
-        job = await k.get(f"/apis/batch/v1/namespaces/{SYSTEM}/jobs/{name(job_name)}")
-    except KubeError as e:
-        if e.status != 404:
-            raise
+    job_name, job = await _job_of(k, obj)
+    if job is None:
         return {"job": job_name, "state": "gone", "reason": "", "log": ""}
     run = stacks._run(job)
     pods = (

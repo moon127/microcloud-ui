@@ -301,3 +301,29 @@ def test_a_database_from_k5f_upgrades():
     assert experimental.tables(db, "k3s", TABLES) == len(TABLES)
     cols = [r[1] for r in db.execute("PRAGMA table_info(exp_k3s_clusters)")]
     assert "agent_names" in cols and "agent_token" in cols
+
+
+def test_a_nodes_own_address():
+    """Never k3s's pod network (live: a worker joined 10.42.0.1, cni0's)."""
+    from mcui.experimental.k3s.ops import lan_ipv4
+
+    def iface(a, scope="global", family="inet"):
+        return {"addresses": [{"family": family, "scope": scope, "address": a}]}
+
+    net = {
+        "cni0": iface("10.42.0.1"),
+        "flannel.1": iface("10.42.0.0"),
+        "lo": iface("127.0.0.1", "local"),
+        "eth0": iface("192.0.2.10"),
+        "vethabc": iface("169.254.1.1", "link"),
+    }
+    assert lan_ipv4(net) == "192.0.2.10"
+    del net["eth0"]
+    net["enp5s0"] = {
+        "addresses": [
+            iface("fe80::1", "link", "inet6")["addresses"][0],
+            iface("192.0.2.11")["addresses"][0],
+        ]
+    }
+    assert lan_ipv4(net) == "192.0.2.11"
+    assert lan_ipv4({"cni0": iface("10.42.0.1")}) == ""

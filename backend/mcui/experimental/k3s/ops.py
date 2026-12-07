@@ -177,13 +177,7 @@ class Ops:
     async def address(self, project: str, name: str) -> str | None:
         """The VM's first IPv4 address on eth0 (from its agent)."""
         st = await self.lxd.get(f"/1.0/instances/{name}/state", project=project)
-        for iface, data in ((st or {}).get("network") or {}).items():
-            if iface == "lo":
-                continue
-            for a in data.get("addresses") or []:
-                if a.get("family") == "inet" and a.get("scope") == "global":
-                    return str(a["address"])
-        return None
+        return lan_ipv4((st or {}).get("network") or {}) or None
 
     async def wait_agent(self, project: str, name: str, timeout: float = 600) -> None:
         """Until the VM's agent answers (it's booted) and cloud-init is done."""
@@ -450,3 +444,21 @@ class Ops:
         except LXDError as e:
             if e.status != 404:
                 raise
+
+
+# k3s's own interfaces (its pod network: flannel, the bridge, pods' veths) and others a
+# node may grow: never the node's address (live, K5g: a worker joined 10.42.0.1)
+VIRTUAL = ("lo", "cni", "flannel", "veth", "cali", "vxlan", "kube", "docker", "tunl", "wg")
+
+
+def lan_ipv4(network: dict[str, Any]) -> str:
+    """A node's own IPv4 address: eth0's, else the first other interface's that isn't
+    k3s's (an image may name the NIC enp5s0)."""
+    names = sorted(network, key=lambda n: (n != "eth0", n))
+    for iface in names:
+        if iface.startswith(VIRTUAL):
+            continue
+        for a in (network[iface] or {}).get("addresses") or []:
+            if a.get("family") == "inet" and a.get("scope") == "global":
+                return str(a["address"])
+    return ""
