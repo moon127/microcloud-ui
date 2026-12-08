@@ -91,19 +91,32 @@ steps to set it up.
 
 **What the read-only key can do:** read the cluster's state and its settings (`ceph
 config dump`), which can include addresses and module settings, so treat the key as
-you would any read access to Ceph. It can't change anything: Ceph refuses every command
-that would (tried on a test cluster: reweighting an OSD, muting a warning, changing a
-setting, the balancer's own plans). Nor can it read the secrets in Ceph's key store
-(`ceph config-key`, also tried on a test cluster), or other keys. Its manager rights name
-each command it reads: the broader `mgr 'allow r'` would also let it apply a balancer
-plan, which moves data.
+you would any read access to Ceph. Its manager rights list the five commands it reads,
+one by one: the shorter `mgr 'allow r'` would also let it start Ceph's balancer, which
+moves data between disks, not something a read-only key should do. With these rights it
+can't change anything we know of: Ceph refuses the changes tried on a test cluster
+(reweighting an OSD, muting a warning, changing a setting, running a balancer plan). Nor
+can it read the secrets in Ceph's key store (`ceph config-key`, also tried on a test
+cluster), or other keys.
 
-**Made the key with `mgr 'allow r'`?** Earlier versions of this guide said so. Narrow it,
-on a member (the key itself stays the same, nothing to copy again):
+### Narrow a key made with `mgr 'allow r'`
+
+Check what your key may do, on a member (the `grep` keeps the secret key off your screen):
+
+```
+sudo microceph.ceph auth get client.mcui | grep caps
+```
+
+If its `caps mgr` line says `allow r`, or Ceph care says `Error EACCES` because a newer
+version reads something more, give it the current rights (the key itself stays the same,
+nothing to copy again):
 
 ```
 sudo microceph.ceph auth caps client.mcui mon 'allow r' mgr 'allow command "osd df", allow command "pg stat", allow command "pg ls-by-pool", allow command "balancer status", allow command "osd pool autoscale-status"'
 ```
+
+It applies at once, with nothing to restart: the **Connection** section still shows four
+ticks.
 
 To take the key away again, on a member: `sudo microceph.ceph auth rm client.mcui`.
 
@@ -301,7 +314,7 @@ running further lines.
 | `cannot read key file … Permission denied` | The folder or file isn't the app's: `sudo chown -R mcui:mcui /etc/mcui/ceph` |
 | `… is accessible by group/other … chmod 600` | `sudo chmod 600 /etc/mcui/ceph/mcui.keyring` |
 | `the monitors' addresses aren't known yet` | Turn Ceph's metrics on, or wait a minute after starting |
-| `Error EACCES: access denied` | The key lacks read rights. On a member: `sudo microceph.ceph auth caps client.mcui mon 'allow r' mgr 'allow command "osd df", allow command "pg stat", allow command "pg ls-by-pool", allow command "balancer status", allow command "osd pool autoscale-status"'` (the key itself stays the same) |
+| `Error EACCES: access denied` | The key lacks a right Ceph care needs (a newer version may read something more): give it the current ones, under [Narrow a key](#narrow-a-key-made-with-mgr-allow-r) (the key itself stays the same) |
 | `couldn't reach the Ceph monitors` | The server can't reach them: check ports 3300 and 6789 (above) |
 
 ## Limits

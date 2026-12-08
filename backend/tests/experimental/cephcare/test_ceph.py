@@ -372,6 +372,6 @@ def test_the_guide_and_the_demo_give_the_same_rights():
     """The guide's commands and the demo are typed out: they must match the code (review)."""
     root = Path(__file__).parents[4]
     guide = (root / "docs/experimental/cephcare.md").read_text()
-    assert guide.count(cc.CAPS) == 3  # making the key, narrowing it, the EACCES row
+    assert guide.count(cc.CAPS) == 2  # making the key, narrowing it
     demo = (root / "frontend/src/experimental/cephcare/demo.ts").read_text()
     assert json.dumps(cc.CAPS)[1:-1] in demo

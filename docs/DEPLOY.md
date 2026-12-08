@@ -391,10 +391,11 @@ sudo snap refresh lxd --cohort=+      # later, when you choose
 
 ## Upgrading from older releases
 
+**Ceph care (experimental), a key made on an edge build before 0.6.5:** that key can also start Ceph's balancer, which moves data between disks. Narrow it with one command on a member ([how](experimental/cephcare.md#narrow-a-key-made-with-mgr-allow-r)); the key and the app keep working, with nothing to copy again or restart. <!-- experimental: cephcare -->
+
 Upgrading from the previous release needs nothing beyond the usual steps. Skipping
 releases, note:
 
-- **Ceph care (experimental), a key made before 0.6.5:** narrow its rights, as [its guide](experimental/cephcare.md#give-it-a-key) says: `mgr 'allow r'` also lets it apply balancer plans. <!-- experimental: cephcare -->
 - **To 0.6.0 or later from 0.5.x or older:** the database moves on (Kubernetes' tables
   join the app's own), and older versions can't open it afterwards. Back up first.
   Kubernetes, if you used it as an experimental feature (`[experimental] features =
