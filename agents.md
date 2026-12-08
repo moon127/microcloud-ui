@@ -147,11 +147,11 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
 Read this first when picking the project up again; the dated entries below are the
 history.
 
-- **Releases:** 0.6.3 is the latest (2026-12-07: the docs rework, Kubernetes refused below
-  LXD 6.6, SHA256SUMS with the bundles; D108); 0.6.2 brought K5m (what pods use, D107).
-  `main` is on 0.6.4.dev0.
-- **0.6.4 under way (D109):** a cluster's own health: known k3s fixes applied by the app,
-  its charts failing reported, nodes running hot alerted.
+- **Releases:** 0.6.4 is the latest (2026-12-08: a cluster's own health, D109: known k3s
+  fixes applied by the app, charts failing reported, nodes running hot alerted; live-checked
+  in mcui-test, where the fix was already in place on v1.37.2 so the loop never started;
+  and a DEPLOY.md note on an LXD snap refresh stuck partway). 0.6.3 brought the docs rework,
+  Kubernetes refused below LXD 6.6 and SHA256SUMS (D108). `main` is on 0.6.5.dev0.
 - **Docs (owner, 2026-12-07, D108), done and released in 0.6.3.** The README, a docs
   index, getting started, the Kubernetes guide split by task, developer docs moved to
   `docs/dev/`. Drafted, then reviewed by two persona agents (IT engineer, newcomer); their
