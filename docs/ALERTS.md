@@ -58,7 +58,8 @@ only cluster roles see them afterwards.
 | The break-glass account | it signed in (critical, for an hour; each sign-in its own alert). Can't be switched off ([`USERS.md`](USERS.md#the-break-glass-account)) | the audit log |
 | Wrong two-factor codes | 3 or more wrong codes for an account after its right password, in an hour: someone may know the password | the audit log |
 | Experimental features | whatever a feature switched on reports, such as a newer release of something it runs (info); see the feature's guide | the feature |
-| Kubernetes | with Kubernetes (beta) switched on: a newer k3s release for a cluster and newer images for its apps (info), an upgrade stopped part-way (warning); see [`KUBERNETES.md`](KUBERNETES.md) | the cluster |
+| Kubernetes | with Kubernetes (beta) switched on: a newer k3s release for a cluster and newer images for its apps (info), an upgrade stopped part-way, one of the cluster's charts failing for 10 minutes (warning); see [`KUBERNETES.md`](KUBERNETES.md) | the cluster |
+| Kubernetes nodes | a Kubernetes node VM's CPU over the last hour, or its memory over the last 15 minutes, at 85% (warning) or 95% (critical) of what it was given: the cluster may need scaling ([monitoring](kubernetes/monitoring.md#alerts)) | the cluster |
 
 The Ceph mgr gives only a check's name, not Ceph's detail (`ceph health detail` on a
 member has that). For `MON_DISK_LOW` and `MON_DISK_CRIT` the alert names the monitors

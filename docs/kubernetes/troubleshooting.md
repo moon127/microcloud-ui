@@ -7,6 +7,7 @@ Common problems and what to do about them. Back to the
 - [The cluster's API can't be reached](#the-clusters-api-cant-be-reached)
 - [Images won't pull](#images-wont-pull)
 - [A pod won't start or can't be placed](#a-pod-wont-start-or-cant-be-placed)
+- [A chart keeps failing](#a-chart-keeps-failing)
 - [A certificate is stuck](#a-certificate-is-stuck)
 - [A share won't mount](#a-share-wont-mount)
 - [An upgrade stopped part-way](#an-upgrade-stopped-part-way)
@@ -85,6 +86,23 @@ Pods stuck in `ImagePullBackOff` or `ErrImagePull`:
   app itself.
 - **Keeps restarting:** check **What pods use** for **near its memory limit**: a pod that
   goes over is killed.
+
+## A chart keeps failing
+
+**Health** on the cluster's page lists the chart, and a warning says how long and how many
+times Helm has tried. The reason is on the cluster's **Helm charts** list (click a chart you
+installed for its job's log).
+
+- **One of k3s's own charts** (`traefik`, `traefik-crd`, `gateway-api-crd`): often a bug
+  in that k3s release. microcloud-ui works round the ones it knows
+  ([the cluster's own health](monitoring.md#the-clusters-own-health)); for another, look
+  for the error in [k3s's issues](https://github.com/k3s-io/k3s/issues), and upgrade k3s
+  when a fixed release is out.
+- **A chart you installed:** fix its values or version (**Change version or values**), or
+  uninstall it. A chart that needs privileged pods or host paths can't run in a stack.
+
+While it fails, k3s retries it every few seconds, which keeps the nodes busy: a node may
+also show as [running hot](monitoring.md#alerts).
 
 ## A certificate is stuck
 

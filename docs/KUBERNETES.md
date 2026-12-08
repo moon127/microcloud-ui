@@ -16,8 +16,8 @@ and joins it to the rest of your MicroCloud:
 - **Networking:** apps get addresses on your LAN from OVN load balancers, and web apps get
   host names with HTTPS (the cluster's own certificate authority, or Let's Encrypt).
 - **Looking after it:** rolling upgrades with a snapshot first, snapshots of the cluster's
-  database you can restore, worker nodes added and removed, and graphs of what the nodes
-  and apps use.
+  database you can restore, worker nodes added and removed, graphs of what the nodes and
+  apps use, alerts when a node runs hot, and known k3s bugs worked round for you.
 
 Then run apps on it from a form, one of twelve ready-made [templates](kubernetes/templates.md)
 (Nextcloud, Immich, Jellyfin, Plex, Paperless-ngx and others), a Docker Compose file, or a

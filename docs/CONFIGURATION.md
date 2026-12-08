@@ -94,11 +94,11 @@ browse_refresh_days = 7                     # a helper is made again from the cu
 Rules and their defaults are in [`ALERTS.md`](ALERTS.md). Thresholds, as `[warning,
 critical]` in percent: `ceph_raw` (75, 85), `ceph_pool` (80, 90), `local_pool` (80, 90),
 `host_fs` (85, 95), `host_memory` (90, 95), `instance_rootfs` (90, 95), `project_limits`
-(90, 98), `ovn_uplink` (80, 95), `network_addresses` (80, 95); `cert_days` is days left
+(90, 98), `ovn_uplink` (80, 95), `network_addresses` (80, 95), `kubernetes_nodes` (85, 95); `cert_days` is days left
 (30, 7). Rule names for `disabled`: `ceph_health`, `ceph_raw`, `ceph_pool`, `local_pool`,
 `host_fs`, `host_memory`, `host_clock`, `member_status`, `lxd_security`, `instance_oom`,
 `instance_rootfs`, `project_limits`, `ovn_uplink`, `network_addresses`, `cert_expiry`,
-`collection`, `notify_failing`, `wrong_codes`, `experimental`, `kubernetes` (`break_glass`
+`collection`, `notify_failing`, `wrong_codes`, `experimental`, `kubernetes`, `kubernetes_nodes` (`break_glass`
 can't be switched off).
 A cluster admin can change both on **Settings → Alerts**; values saved there
 win.

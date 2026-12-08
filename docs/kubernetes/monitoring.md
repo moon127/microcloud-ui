@@ -89,11 +89,41 @@ any alert):
 
 - **info:** a k3s upgrade is available;
 - **info:** apps have a new image build or version ([image updates](apps.md#image-updates));
-- **warning:** an upgrade stopped part-way, until it's finished.
+- **warning:** an upgrade stopped part-way, until it's finished;
+- **warning:** one of the cluster's charts has kept failing for 10 minutes
+  ([below](#the-clusters-own-health));
+- **warning or critical: a node running hot.** A node VM's CPU has averaged 85% or more of
+  what it was given over the last hour, or its memory 85% or more over the last 15 minutes
+  (critical from 95%). The cluster may need [another worker or a bigger
+  size](clusters.md#add-and-remove-nodes), or an app is using more than it should (see
+  [what pods use](#what-pods-use)). A node just started isn't judged until it has half an
+  hour of figures (memory: a few minutes).
 
-They come under the alert rule **Kubernetes**, which can be switched off on **Settings →
-Alerts** like any other. Info alerts go only to channels set to "everything, info too".
-See [alerts](../ALERTS.md).
+The first four come under the alert rule **Kubernetes**, the hot nodes under **Kubernetes
+nodes**, whose thresholds you can change. Both can be switched off on **Settings → Alerts**
+like any other rule. Info alerts go only to channels set to "everything, info too". See
+[alerts](../ALERTS.md).
+
+## The cluster's own health
+
+k3s installs some charts of its own (Traefik, the Gateway API definitions) and
+microcloud-ui adds others (cert-manager, the storage drivers), all through k3s's Helm
+controller. Every minute, microcloud-ui looks at them:
+
+- **A chart that keeps failing** is listed under **Health** on the cluster's page, and
+  after 10 minutes raises a warning. That's a release Helm marked failed, an install whose
+  job failed before Helm recorded anything (a wrong repository or version, say), or an
+  install or upgrade stuck pending for 3 minutes or more. k3s retries a failing chart at once, for ever, so
+  the nodes stay busy doing it. Its reason is on the cluster's **Helm charts** list.
+- **Known k3s problems are worked round.** When a k3s release ships a chart that can't
+  install, and the fix is known, microcloud-ui applies it, lists it under **Health** with a
+  link to the k3s issue, and takes it away again once k3s fixes the chart. Today there's
+  one: k3s v1.37.3's `gateway-api-crd` chart asks Helm for an option that only works with
+  server-side apply while turning that off, so every upgrade failed and was retried every
+  few seconds ([k3s#15097](https://github.com/k3s-io/k3s/issues/15097)). microcloud-ui
+  gives it a `HelmChartConfig` turning the option off, k3s's own way to override a chart.
+
+![The Health section, with a k3s problem worked round](../screenshots/k3s-health.png)
 
 ---
 

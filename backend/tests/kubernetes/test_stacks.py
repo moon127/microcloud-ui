@@ -26,6 +26,7 @@ COLLECTIONS = {
     "jobs",
     "cronjobs",
     "helmcharts",
+    "helmchartconfigs",
     "serviceaccounts",
     "clusterrolebindings",
     "rolebindings",

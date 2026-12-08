@@ -58,6 +58,8 @@ export interface Cluster {
   /** DNS-01 in the MicroCloud's zone with a key made here; a Let's Encrypt wildcard (K4b-3) */
   dns_shared?: number;
   acme_wildcard?: number;
+  /** its own health (D109): known k3s fixes applied, its charts failing */
+  health?: ClusterHealth;
   /** the local LXD pool behind the `local` class (K5a); "": none */
   local_pool?: string;
   /** the subdomain it'd have in the MicroCloud's zone ("" without one) */
@@ -783,3 +785,10 @@ export async function fetchText(url: string): Promise<string> {
   return res.text();
 }
 
+
+/** A cluster's own health (D109). */
+export interface ClusterHealth {
+  fixes: { chart: string; fix: string; title: string; link: string }[];
+  failing: { chart: string; namespace: string; status: string; revision: number; since: number; attempts: number }[];
+  error: string;
+}

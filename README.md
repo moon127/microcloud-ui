@@ -85,7 +85,9 @@ Uptime Kuma**, PostgreSQL, MariaDB and Valkey.
   machines), with snapshots, and media apps can read your NAS's shares. Back up to
   somewhere else as well: [storage](docs/kubernetes/storage.md#backing-up-your-apps-data).
 - **Upgrades, backups of the cluster, and more machines** are a click each.
-- **Graphs** show what each machine and each app uses, so you can find the busy ones.
+- **Graphs** show what each machine and each app uses, so you can find the busy ones, and
+  an alert says when a node runs hot and the cluster needs scaling. Known k3s bugs are
+  worked round for you.
 - Everyone you give access to gets their own `kubectl` login, limited to their role.
 - Not yet: GPUs, so media apps transcode in software.
 

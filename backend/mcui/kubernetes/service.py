@@ -32,6 +32,7 @@ from mcui.kubernetes import (
     addresses,
     certs,
     dnstest,
+    health,
     helm,
     images,
     kube,
@@ -174,6 +175,46 @@ class Spec:
     api_address: str = ""
 
 
+async def node_use(
+    store: Any, project: str, names: set[str], end: int
+) -> dict[str, tuple[float | None, float | None]]:
+    """Each node VM's CPU (% of its CPUs, the last hour's average) and memory (% used,
+    the last 15 minutes' average), from the app's own instance metrics (K5j). A figure
+    needs half its window covered, so a VM just started or stopped isn't judged on a
+    few minutes."""
+    m = {"project": project}
+    q = store.query
+    busy, cpus, used, total = (
+        await q("mcui_instance_cpu_busy_seconds_total", m, end - 3600, end, fn="rate", by=["name"]),
+        await q("mcui_instance_cpus", m, end - 3600, end, by=["name"]),
+        await q("mcui_instance_memory_used_bytes", m, end - 900, end, by=["name"]),
+        await q("lxd_memory_MemTotal_bytes", m, end - 900, end, by=["name"]),
+    )
+
+    def series(res: Any) -> dict[str, list[tuple[float, float]]]:
+        return {s.labels.get("name", ""): s.points for s in res.series if s.points}
+
+    def mean(points: list[tuple[float, float]], window: int) -> float | None:
+        # half the window covered, and recent: a VM stopped isn't judged on its past
+        if not points or points[-1][0] - points[0][0] < window / 2 or end - points[-1][0] > 90:
+            return None
+        return sum(v for _, v in points) / len(points)
+
+    b, c, u, t = series(busy), series(cpus), series(used), series(total)
+    out: dict[str, tuple[float | None, float | None]] = {}
+    for vm in names:
+        cpu = mem = None
+        n = c.get(vm, [])
+        if (avg := mean(b.get(vm, []), 3600)) is not None and n and n[-1][1] > 0:
+            cpu = 100 * avg / n[-1][1]
+        tot = t.get(vm, [])
+        if (avg := mean(u.get(vm, []), 900)) is not None and tot and tot[-1][1] > 0:
+            mem = 100 * avg / tot[-1][1]
+        if cpu is not None or mem is not None:
+            out[vm] = (cpu, mem)
+    return out
+
+
 class K3s:
     def __init__(
         self,
@@ -214,6 +255,9 @@ class K3s:
         self.metric_store: Any = None
         self._usage_task: asyncio.Task[None] | None = None
         self._usage_rates = podusage.Rates()
+        # a cluster's own health (D109): known k3s fixes applied, its charts failing
+        self._health: dict[str, dict[str, Any]] = {}
+        self._health_task: asyncio.Task[None] | None = None
         # a restore's own calls to the API (its accounts), the cluster not live yet
         self._restore_api: set[str] = set()
         self._access_locks: dict[str, asyncio.Lock] = {}
@@ -265,12 +309,16 @@ class K3s:
             self._access_loop = asyncio.create_task(self.access_loop())  # K5f
         if self.metric_store is not None and (self._usage_task is None or self._usage_task.done()):
             self._usage_task = asyncio.create_task(self.usage_loop())  # K5m
+        if self._health_task is None or self._health_task.done():
+            self._health_task = asyncio.create_task(self.health_loop())  # D109
 
     async def pause(self) -> None:
         """Switched off (D105): its background work stopped, ready to start again."""
         lbs, access, usage = self._lbs_task, self._access_loop, self._usage_task
-        self._lbs_task = self._access_loop = self._usage_task = None
-        for task in (lbs, access, usage, *self._access_task.values()):
+        hl = self._health_task
+        self._lbs_task = self._access_loop = self._usage_task = self._health_task = None
+        self._health.clear()  # switched on again: looked at afresh (review)
+        for task in (lbs, access, usage, hl, *self._access_task.values()):
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -284,7 +332,7 @@ class K3s:
         await self.stacks.aclose()  # its clients are made again when next needed
 
     async def aclose(self) -> None:
-        for task in (self._lbs_task, self._access_loop, self._usage_task):
+        for task in (self._lbs_task, self._access_loop, self._usage_task, self._health_task):
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -2318,7 +2366,79 @@ class K3s:
                         project=p,
                     )
                 )
+        for row in rows:  # its own charts failing (D109)
+            p = row["project"]
+            if p not in self._health:  # not looked at since the app started: its open
+                if ctx is not None:  # ones stay (review)
+                    ctx.unknown.add(f"kubernetes:k3s:chart:{p}:")
+                continue
+            for f in self.health_view(p)["failing"]:
+                subject = f"k3s:chart:{p}:{f['namespace']}/{f['chart']}"
+                # one already open stays while the chart fails, however recent our first
+                # sighting (an app restart starts the clock again; review)
+                young = self.clock() - f["since"] < health.FAILING_FOR
+                if young and f"kubernetes:{subject}" not in getattr(ctx, "open", {}):
+                    continue
+                tried = f" (Helm has tried {f['attempts']} times since)" if f["attempts"] else ""
+                out.append(
+                    Alert(
+                        rule="kubernetes",
+                        subject=subject,
+                        severity="warning",
+                        title=f"Chart {f['chart']} in {p}'s cluster keeps failing",
+                        detail=f"Its Helm release has been {f['status']} for "
+                        f"{int((self.clock() - f['since']) // 60)} minutes{tried}. k3s retries "
+                        "a failing chart at once, which loads the cluster's nodes. Its reason "
+                        "is on the cluster's Helm charts list (Kubernetes guide: "
+                        "troubleshooting).",
+                        link=f"/kubernetes/{p}",
+                        project=p,
+                        data={"chart": f["chart"], "status": f["status"]},
+                    )
+                )
         return out + out_images
+
+    async def node_alerts(self, ctx: Any) -> list[Alert]:
+        """For the core rule ``kubernetes_nodes`` (D109): a node VM running hot, its CPU
+        over the last hour on average, or its memory over the last 15 minutes, against
+        the rule's thresholds (% of what the VM was given). From the app's own metrics of
+        LXD's instances (K5j): none collected, nothing said."""
+        store = self.metric_store
+        if store is None:
+            return []
+        end = int(self.clock())
+        out = []
+        for row in self.rows():
+            if row["state"] not in LIVE:
+                continue
+            p = row["project"]
+            names = set(row["node_names"])
+            use = await node_use(store, p, names, end)
+            for vm, (cpu, mem) in sorted(use.items()):
+                for kind, value, span in (("cpu", cpu, "an hour"), ("memory", mem, "15 minutes")):
+                    if value is None:
+                        continue
+                    key = f"kubernetes_nodes:k3s:node:{p}:{vm}:{kind}"
+                    sev = ctx.level("kubernetes_nodes", key, value)
+                    if sev is None:
+                        continue
+                    what = "CPU" if kind == "cpu" else "memory"
+                    out.append(
+                        Alert(
+                            rule="kubernetes_nodes",
+                            subject=f"k3s:node:{p}:{vm}:{kind}",
+                            severity=sev,
+                            title=f"Node {vm} of {p}'s cluster: {what} at {value:.0f}%",
+                            detail=f"Its {what} has averaged {value:.0f}% of what the VM has "
+                            f"over the last {span}. The cluster may need another worker node "
+                            "or a bigger size, or an app is using more than it should (What "
+                            "pods use, on the cluster's page).",
+                            link=f"/kubernetes/{p}",
+                            project=p,
+                            data={"value": round(value, 1), "kind": kind},
+                        )
+                    )
+        return out
 
     # --- per-user kubeconfigs (K5f) -----------------------------------------------------
 
@@ -2512,6 +2632,56 @@ class K3s:
             except Exception as e:  # noqa: BLE001 - one cluster never stops the rest
                 log.info("k3s pod usage in %s: %s", row["project"], e)
         return written
+
+    async def health_loop(self) -> None:
+        """Each live cluster's own health, every ``health.EVERY`` seconds (D109): known
+        k3s fixes applied, its charts' releases watched. Never ends quietly."""
+        while True:
+            await self.health_once()
+            await asyncio.sleep(health.EVERY)
+
+    async def health_once(self) -> None:
+        """One look at every live cluster; one failing never stops the others."""
+        live = {r["project"] for r in self.rows() if r["state"] in LIVE}
+        for gone in [p for p in self._health if p not in live]:
+            del self._health[gone]
+        for p in sorted(live):
+            seen = (self._health.get(p) or {}).get("failing") or {}
+            try:
+                self._health[p] = await asyncio.wait_for(
+                    health.check(self.stacks.client(p), seen, self.clock()),
+                    timeout=health.EVERY - 5,
+                )
+            except Exception as e:  # noqa: BLE001 - one cluster never stops the rest
+                log.info("k3s health in %s: %s", p, e)
+                self._health[p] = {
+                    **(self._health.get(p) or {}),
+                    "error": str(e) or type(e).__name__,
+                }
+
+    def health_view(self, project: str) -> dict[str, Any]:
+        """For the cluster's page: fixes in place, charts failing (and since when)."""
+        h = self._health.get(project) or {}
+        failing = h.get("failing") or {}
+        now = self.clock()
+        return {
+            "fixes": h.get("fixes") or [],
+            # failed at once; pending (an ordinary install or upgrade) only once it's
+            # stuck (review)
+            "failing": [
+                {
+                    "chart": f.chart,
+                    "namespace": f.namespace,
+                    "status": f.status,
+                    "revision": f.revision,
+                    "since": f.since,
+                    "attempts": max(0, f.revision - f.first_revision),
+                }
+                for _, f in sorted(failing.items())
+                if f.shown(now)
+            ],
+            "error": h.get("error") or "",
+        }
 
     async def access_loop(self) -> None:
         """Every cluster's kubeconfigs checked against people's roles, on its own loop:
@@ -2757,7 +2927,13 @@ class K3s:
             and seen.web_key == web.key(self.row(project, with_secrets=True) or row)
             and not seen.web_step,
         }
-        return {**row, **live, **web_state, "upgrades": self._offers(row, self.cached_channels())}
+        return {
+            **row,
+            **live,
+            **web_state,
+            "upgrades": self._offers(row, self.cached_channels()),
+            "health": self.health_view(project),
+        }
 
     async def _live(self, project: str, row: dict[str, Any]) -> dict[str, Any]:
         ops = self.ops()

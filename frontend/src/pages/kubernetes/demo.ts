@@ -30,6 +30,18 @@ const LAB: Cluster = {
   dns_shared: 1,
   acme_wildcard: 1,
   local_pool: "local",
+  health: {
+    fixes: [
+      {
+        chart: "gateway-api-crd",
+        fix: "force-conflicts",
+        title: "k3s's chart asks Helm for forceConflicts without server-side apply, which Helm refuses: forceConflicts turned off",
+        link: "https://github.com/k3s-io/k3s/issues/15097",
+      },
+    ],
+    failing: [],
+    error: "",
+  },
   dns_shared_zone: "apps.k3s.example.com",
   default_zone: "apps.k3s.example.com",
   dns_key_alg: "hmac-sha256",

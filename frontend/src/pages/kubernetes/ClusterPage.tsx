@@ -5,6 +5,7 @@ import { useAccess } from "../../access";
 import Confirm from "../../Confirm";
 import { useApi, type ApiState } from "../../useApi";
 import Capacity from "./Capacity";
+import Health from "./Health";
 import HotPods from "./HotPods";
 import Snapshots from "./Snapshots";
 import { UseCell, UsageGraphs } from "./Usage";
@@ -232,6 +233,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
           )}
         </Confirm>
       )}
+      {live && <Health h={c.health} />}
       {live && <Capacity project={c.project} />}
       {live && <HotPods project={c.project} />}
       {live && <Kubeconfigs project={c.project} adminFile={manage && c.kubeconfig_set} />}

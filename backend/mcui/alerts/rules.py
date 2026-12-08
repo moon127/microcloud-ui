@@ -956,6 +956,16 @@ async def kubernetes(ctx: Context) -> list[Alert]:
     return found
 
 
+async def kubernetes_nodes(ctx: Context) -> list[Alert]:
+    """Kubernetes nodes running hot (D109): a node VM's CPU over an hour, or its memory
+    over 15 minutes, against the thresholds (%)."""
+    k = getattr(ctx.services, "kubernetes", None)
+    if k is None or not k.enabled():
+        return []
+    found: list[Alert] = await k.node_alerts(ctx)
+    return found
+
+
 Rule = Callable[[Context], Awaitable[list[Alert]]]
 
 # name -> (rule, seconds it must hold before firing)
@@ -981,6 +991,7 @@ RULES: dict[str, tuple[Rule, float]] = {
     "wrong_codes": (wrong_codes, 0),
     "experimental": (experimental, 0),
     "kubernetes": (kubernetes, 0),
+    "kubernetes_nodes": (kubernetes_nodes, 0),  # its own averages are the wait
 }
 
 
