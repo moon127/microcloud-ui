@@ -52,7 +52,7 @@ describe("k3s templates (D102, K5c)", () => {
     const deploy = vi.spyOn(api, "deployTemplate").mockResolvedValue({ deployed: ["jellyfin"], failed: null });
     renderAt(<TemplatesPage />, at);
     const cards = within(await screen.findByRole("list", { name: "Templates" }));
-    expect(cards.getByText(/a \(a:1\) optional/)).toBeInTheDocument();
+    expect(await cards.findByText(/a \(a:1\) optional/)).toBeInTheDocument(); // its card fills in after the list
     fireEvent.click(cards.getByRole("button", { name: "Use Jellyfin" }));
     const form = within(screen.getByRole("form", { name: "Deploy Jellyfin" }));
     expect(form.getByText("Add the media share first.")).toBeInTheDocument();
