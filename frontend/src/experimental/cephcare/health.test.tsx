@@ -28,6 +28,7 @@ describe("Ceph care: health explained", () => {
     expect(await screen.findByRole("heading", { name: "Health: warnings" })).toBeInTheDocument();
     const down = card("OSD_DOWN");
     expect(within(down).getByRole("heading", { name: /A disk \(OSD\) is down/ })).toBeInTheDocument();
+    expect(within(down).getByText("warning")).toHaveClass("badge", "warning");
     expect(within(down).getByText(/Ceph says: 1 osds down/)).toBeInTheDocument();
     expect(within(down).getByText("What to do:")).toBeInTheDocument();
     expect(within(down).getByText("sudo snap services microceph")).toBeInTheDocument(); // as code
@@ -65,7 +66,7 @@ describe("Ceph care: health explained", () => {
     renderAt(<CephCarePage />);
     const c = await screen.findByRole("article", { name: /NEW_THING/ });
     expect(within(c).getByText(/no explanation here for this one yet/)).toBeInTheDocument();
-    expect(within(c).getByText("error")).toHaveClass("critical");
+    expect(within(c).getByText("critical")).toHaveClass("badge", "critical"); // Ceph's HEALTH_ERR
     expect(within(c).getByText(/Ceph's detail \(4 lines\)/)).toBeInTheDocument();
     expect(within(c).getByText(/… and 3 more/)).toBeInTheDocument();
     expect(screen.getByText(/0.40% of copies missing; 10.0% in the wrong place; copying 2(\.0)? KiB\/s/)).toBeInTheDocument();

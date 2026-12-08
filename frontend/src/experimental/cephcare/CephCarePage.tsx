@@ -158,10 +158,13 @@ function Health() {
 }
 
 function HealthCheck({ c }: { c: CephCheck }) {
+  // Ceph's HEALTH_ERR shows as "critical", the word the space cards use (owner)
+  const level = c.severity === "error" ? "critical" : "warning";
   return (
     <article className="card" aria-labelledby={`cc-check-${c.code}`}>
       <h3 id={`cc-check-${c.code}`}>
-        <span className={`badge ${c.severity === "error" ? "critical" : "warning"}`}>{c.severity}</span> {c.title || c.summary}{" "}
+        <span className={`badge ${level}`}>{level}</span>{" "}
+        {c.title || c.summary}{" "}
         <code className="muted">{c.code}</code>
       </h3>
       {c.title && <p>Ceph says: {c.summary}</p>}
