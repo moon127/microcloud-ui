@@ -1,0 +1,234 @@
+{
+ "error": "",
+ "status": "HEALTH_WARN",
+ "checks": [
+  {
+   "code": "OSD_DOWN",
+   "severity": "warning",
+   "summary": "1 osds down",
+   "detail": [
+    "osd.2 (root=default,host=node-1) is down"
+   ],
+   "more": 0,
+   "muted": false,
+   "known": true,
+   "title": "A disk (OSD) is down",
+   "meaning": "One or more of Ceph's disks stopped answering: the disk failed, its service stopped, or its member is down or cut off.",
+   "matters": "Its data is still there in the other copies, but with one copy fewer. After 10 minutes down Ceph marks it out and starts copying its data elsewhere, which fills the other disks.",
+   "todo": "Find its member with `sudo microceph.ceph osd tree down`, then check the member is up and the disk is there. On that member: `sudo snap services microceph` and `sudo snap logs microceph.osd -n 100`. For planned maintenance, `sudo microceph.ceph osd set noout` run first stops Ceph moving data while you work; `sudo microceph.ceph osd unset noout` afterwards, or a disk that really dies is never replaced by copies elsewhere.",
+   "docs": "https://docs.ceph.com/en/latest/rados/operations/health-checks/#osd-down"
+  },
+  {
+   "code": "PG_DEGRADED",
+   "severity": "warning",
+   "summary": "Degraded data redundancy: 9/27 objects degraded (33.333%), 7 pgs degraded",
+   "detail": [
+    "pg 1.0 is active+undersized+degraded, acting [1,3]",
+    "pg 2.0 is active+undersized+degraded, acting [3,1]",
+    "pg 2.11 is active+undersized+degraded, acting [3,1]",
+    "pg 2.12 is active+undersized+degraded, acting [3,1]",
+    "pg 2.16 is active+undersized+degraded, acting [1,3]",
+    "pg 2.18 is active+undersized+degraded, acting [3,1]",
+    "pg 2.1f is active+undersized+degraded, acting [3,1]"
+   ],
+   "more": 0,
+   "muted": false,
+   "known": true,
+   "title": "Some data has fewer copies than it should",
+   "meaning": "Some placement groups are missing a copy, usually because a disk is down or data is still being copied after a change.",
+   "matters": "The data is safe while the other copies last, but one more failure in the same PGs could make it unavailable or lose it.",
+   "todo": "Usually Ceph fixes it itself: watch the recovery below. If a disk is down, bring it back or let Ceph mark it out.",
+   "docs": "https://docs.ceph.com/en/latest/rados/operations/health-checks/#pg-degraded"
+  },
+  {
+   "code": "OSD_NEARFULL",
+   "severity": "warning",
+   "summary": "2 nearfull osd(s)",
+   "detail": [
+    "osd.1 is near full",
+    "osd.3 is near full"
+   ],
+   "more": 0,
+   "muted": false,
+   "known": true,
+   "title": "A disk (OSD) is nearly full",
+   "meaning": "At least one disk has passed Ceph's nearfull ratio (85% unless changed).",
+   "matters": "At the backfillfull ratio (90%) Ceph stops moving data onto it, and at the full ratio (95%) Ceph stops all writes to the pools that use it: instances on Ceph freeze.",
+   "todo": "Free space (delete old snapshots, backups or unused volumes and images), or add a disk. If one disk is much fuller than the others, the data isn't spread evenly: the balancer can even it out (check it's on: `sudo microceph.ceph balancer status`). Don't raise the ratios to make the warning go away (the one exception: briefly, to delete data when a disk is already full).",
+   "docs": "https://docs.ceph.com/en/latest/rados/operations/health-checks/#osd-nearfull"
+  },
+  {
+   "code": "POOL_NEARFULL",
+   "severity": "warning",
+   "summary": "3 pool(s) nearfull",
+   "detail": [
+    "pool '.mgr' is nearfull",
+    "pool 'labdata' is nearfull",
+    "pool 'labone' is nearfull"
+   ],
+   "more": 0,
+   "muted": false,
+   "known": true,
+   "title": "A pool is nearly full",
+   "meaning": "A pool is near its quota, or the disks under it are nearly full.",
+   "matters": "When it's full, writes to it stop.",
+   "todo": "Free space (delete old snapshots, backups or unused volumes and images), or add a disk. If one disk is much fuller than the others, the data isn't spread evenly: the balancer can even it out (check it's on: `sudo microceph.ceph balancer status`). Don't raise the ratios to make the warning go away (the one exception: briefly, to delete data when a disk is already full).",
+   "docs": "https://docs.ceph.com/en/latest/rados/operations/health-checks/#pool-near-full"
+  },
+  {
+   "code": "POOL_NO_REDUNDANCY",
+   "severity": "warning",
+   "summary": "1 pool(s) have no replicas configured",
+   "detail": [
+    "pool 'labone' has no replicas configured"
+   ],
+   "more": 0,
+   "muted": false,
+   "known": true,
+   "title": "A pool keeps only one copy",
+   "meaning": "A pool's size is 1: its data exists once.",
+   "matters": "Any disk failure loses data in that pool.",
+   "todo": "Unless it's scratch data on purpose, keep more copies, but check first: each copy needs as much room again as the pool uses (`sudo microceph.ceph df`), so 3 copies need three times its space, and Ceph needs that many members with disks (with fewer, the data stays a copy short). Then, e.g. with three members: `sudo microceph.ceph osd pool set <pool> size 3` (or `size 2` with two). Ceph copies the data in the background, which adds load. On a one-machine cluster, size 1 may be on purpose.",
+   "docs": "https://docs.ceph.com/en/latest/rados/operations/health-checks/"
+  },
+  {
+   "code": "RECENT_CRASH",
+   "severity": "warning",
+   "summary": "1 daemons have recently crashed",
+   "detail": [
+    "osd.2 crashed on host node-1 at 2026-12-08T12:00:00.000000Z"
+   ],
+   "more": 0,
+   "muted": false,
+   "known": true,
+   "title": "A Ceph daemon crashed recently",
+   "meaning": "A daemon (OSD, monitor, manager\u2026) crashed in the last two weeks.",
+   "matters": "It may have restarted fine, but repeated crashes mean a real problem.",
+   "todo": "See them with `sudo microceph.ceph crash ls` and `sudo microceph.ceph crash info <id>`. Once looked at, `sudo microceph.ceph crash archive-all` clears the warning.",
+   "docs": "https://docs.ceph.com/en/latest/rados/operations/health-checks/#recent-crash"
+  },
+  {
+   "code": "OSDMAP_FLAGS",
+   "severity": "warning",
+   "summary": "noout flag(s) set",
+   "detail": [],
+   "more": 0,
+   "muted": false,
+   "known": true,
+   "title": "A cluster flag is set",
+   "meaning": "Someone (or a tool) set a flag such as noout, norebalance or pause on the whole cluster, usually for maintenance.",
+   "matters": "Flags change how Ceph heals: with noout a dead disk is never replaced by copies elsewhere; with pause nothing can read or write.",
+   "todo": "If the maintenance is over, unset it, e.g. `sudo microceph.ceph osd unset noout`. The flags set are in Ceph's message.",
+   "docs": "https://docs.ceph.com/en/latest/rados/operations/health-checks/#osdmap-flags"
+  },
+  {
+   "code": "POOL_APP_NOT_ENABLED",
+   "severity": "warning",
+   "summary": "2 pool(s) do not have an application enabled",
+   "detail": [
+    "application not enabled on pool 'labdata'",
+    "application not enabled on pool 'labone'",
+    "use 'ceph osd pool application enable <pool-name> <app-name>', where <app-name> is 'cephfs', 'rbd', 'rgw', or freeform for custom applications."
+   ],
+   "more": 0,
+   "muted": true,
+   "known": true,
+   "title": "A pool isn't tagged for its use",
+   "meaning": "A pool with data has no application (rbd, cephfs or rgw) set.",
+   "matters": "Nothing breaks; it's a guard against mistakes.",
+   "todo": "`sudo microceph.ceph osd pool application enable <pool> rbd` (or what it's used for).",
+   "docs": "https://docs.ceph.com/en/latest/rados/operations/health-checks/#pool-app-not-enabled"
+  }
+ ],
+ "now": {
+  "osds": {
+   "total": 3,
+   "up": 2,
+   "in": 3
+  },
+  "mons": {
+   "total": 3,
+   "quorum": 3
+  },
+  "pgs": {
+   "total": 65,
+   "states": [
+    {
+     "state": "active+undersized",
+     "count": 26,
+     "words": [
+      {
+       "word": "active",
+       "means": "serving reads and writes"
+      },
+      {
+       "word": "undersized",
+       "means": "fewer disks than copies wanted"
+      }
+     ],
+     "ok": false
+    },
+    {
+     "state": "active+undersized+degraded",
+     "count": 7,
+     "words": [
+      {
+       "word": "active",
+       "means": "serving reads and writes"
+      },
+      {
+       "word": "undersized",
+       "means": "fewer disks than copies wanted"
+      },
+      {
+       "word": "degraded",
+       "means": "a copy short"
+      }
+     ],
+     "ok": false
+    },
+    {
+     "state": "stale+active+clean",
+     "count": 7,
+     "words": [
+      {
+       "word": "stale",
+       "means": "no recent report from its main disk: the rest is the last known state"
+      },
+      {
+       "word": "active",
+       "means": "serving reads and writes"
+      },
+      {
+       "word": "clean",
+       "means": "every copy in place"
+      }
+     ],
+     "ok": false
+    },
+    {
+     "state": "active+clean",
+     "count": 25,
+     "words": [
+      {
+       "word": "active",
+       "means": "serving reads and writes"
+      },
+      {
+       "word": "clean",
+       "means": "every copy in place"
+      }
+     ],
+     "ok": true
+    }
+   ]
+  },
+  "recovery": {
+   "degraded_ratio": 0.33333333333333326,
+   "misplaced_ratio": 0.0,
+   "recovering_bytes_per_sec": 0.0,
+   "recovering_objects_per_sec": 0.0
+  },
+  "progress": []
+ }
+}

@@ -1,0 +1,225 @@
+{
+ "checks": {
+  "OSDMAP_FLAGS": {
+   "detail": [],
+   "muted": false,
+   "severity": "HEALTH_WARN",
+   "summary": {
+    "count": 5,
+    "message": "noout flag(s) set"
+   }
+  },
+  "OSD_DOWN": {
+   "detail": [
+    {
+     "message": "osd.2 (root=default,host=node-1) is down"
+    }
+   ],
+   "muted": false,
+   "severity": "HEALTH_WARN",
+   "summary": {
+    "count": 1,
+    "message": "1 osds down"
+   }
+  },
+  "OSD_FULL": {
+   "detail": [
+    {
+     "message": "osd.1 is full"
+    },
+    {
+     "message": "osd.3 is full"
+    }
+   ],
+   "muted": false,
+   "severity": "HEALTH_ERR",
+   "summary": {
+    "count": 2,
+    "message": "2 full osd(s)"
+   }
+  },
+  "PG_DEGRADED": {
+   "detail": [
+    {
+     "message": "pg 1.0 is stuck undersized for 77s, current state active+undersized+degraded, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.0 is stuck undersized for 77s, current state active+undersized+degraded, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.1 is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.2 is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.3 is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.4 is stuck undersized for 77s, current state active+undersized, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.5 is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.6 is stuck undersized for 77s, current state active+undersized, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.7 is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.8 is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.9 is stuck undersized for 77s, current state active+undersized, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.a is stuck undersized for 77s, current state active+undersized, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.b is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.c is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.d is stuck undersized for 77s, current state active+undersized, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.e is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.f is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.10 is stuck undersized for 77s, current state active+undersized, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.11 is stuck undersized for 77s, current state active+undersized+degraded, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.12 is stuck undersized for 77s, current state active+undersized+degraded, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.13 is stuck undersized for 77s, current state active+undersized, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.14 is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.15 is stuck undersized for 77s, current state active+undersized, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.16 is stuck undersized for 77s, current state active+undersized+degraded, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.17 is stuck undersized for 77s, current state active+undersized, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.18 is stuck undersized for 77s, current state active+undersized+degraded, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.19 is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.1a is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.1b is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.1c is stuck undersized for 77s, current state active+undersized, last acting [1,3]"
+    },
+    {
+     "message": "pg 2.1d is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.1e is stuck undersized for 77s, current state active+undersized, last acting [3,1]"
+    },
+    {
+     "message": "pg 2.1f is stuck undersized for 77s, current state active+undersized+degraded, last acting [3,1]"
+    }
+   ],
+   "muted": false,
+   "severity": "HEALTH_WARN",
+   "summary": {
+    "count": 40,
+    "message": "Degraded data redundancy: 9/27 objects degraded (33.333%), 7 pgs degraded, 33 pgs undersized"
+   }
+  },
+  "POOL_APP_NOT_ENABLED": {
+   "detail": [
+    {
+     "message": "application not enabled on pool 'labdata'"
+    },
+    {
+     "message": "application not enabled on pool 'labone'"
+    },
+    {
+     "message": "use 'ceph osd pool application enable <pool-name> <app-name>', where <app-name> is 'cephfs', 'rbd', 'rgw', or freeform for custom applications."
+    }
+   ],
+   "muted": true,
+   "severity": "HEALTH_WARN",
+   "summary": {
+    "count": 2,
+    "message": "2 pool(s) do not have an application enabled"
+   }
+  },
+  "POOL_FULL": {
+   "detail": [
+    {
+     "message": "pool '.mgr' is full (no space)"
+    },
+    {
+     "message": "pool 'labdata' is full (no space)"
+    },
+    {
+     "message": "pool 'labone' is full (no space)"
+    }
+   ],
+   "muted": false,
+   "severity": "HEALTH_WARN",
+   "summary": {
+    "count": 3,
+    "message": "3 pool(s) full"
+   }
+  },
+  "POOL_NO_REDUNDANCY": {
+   "detail": [
+    {
+     "message": "pool 'labone' has no replicas configured"
+    }
+   ],
+   "muted": false,
+   "severity": "HEALTH_WARN",
+   "summary": {
+    "count": 1,
+    "message": "1 pool(s) have no replicas configured"
+   }
+  },
+  "RECENT_CRASH": {
+   "detail": [
+    {
+     "message": "osd.2 crashed on host node-1 at 2026-12-08T12:00:00.000000Z"
+    }
+   ],
+   "muted": false,
+   "severity": "HEALTH_WARN",
+   "summary": {
+    "count": 1,
+    "message": "1 daemons have recently crashed"
+   }
+  }
+ },
+ "mutes": [
+  {
+   "code": "POOL_APP_NOT_ENABLED",
+   "count": 0,
+   "sticky": true,
+   "summary": "",
+   "ttl": "2026-12-08T17:05:56.643031+0000"
+  }
+ ],
+ "status": "HEALTH_ERR"
+}

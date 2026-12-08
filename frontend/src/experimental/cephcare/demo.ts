@@ -1,4 +1,7 @@
-/** Ceph care's demo data (experimental, D110), for the screenshots. */
+import health from "./health.demo.json" with { type: "json" };
+
+/** Ceph care's demo data (experimental, D110), for the screenshots. The health answer is
+ *  the backend's, for a lab cluster with a disk down (test_health.py keeps it current). */
 export const CEPHCARE_DEMO: Record<string, unknown> = {
   "/api/experimental/cephcare/status": {
     command: "ceph",
@@ -13,4 +16,5 @@ export const CEPHCARE_DEMO: Record<string, unknown> = {
       versions: ["ceph version 20.2.1 (6a49aff47758778a5f5951e731d437c317f72fb2) tentacle (stable)"],
     },
   },
+  "/api/experimental/cephcare/health": health,
 };

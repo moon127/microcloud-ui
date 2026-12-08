@@ -26,7 +26,7 @@ examples.
 
 **Experimental** (switched off unless you turn it on, and may change or go): <!-- experimental: cephcare -->
 
-- [Ceph care](experimental/cephcare.md): Ceph's own view of your storage, with a key of its own <!-- experimental: cephcare -->
+- [Ceph care](experimental/cephcare.md): Ceph's warnings explained, with what to do <!-- experimental: cephcare -->
 
 Security issues: [SECURITY.md](../SECURITY.md).
 

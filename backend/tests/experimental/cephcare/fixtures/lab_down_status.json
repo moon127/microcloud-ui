@@ -1,0 +1,154 @@
+{
+ "election_epoch": 5,
+ "fsid": "00000000-0000-4000-8000-000000000001",
+ "fsmap": {
+  "btime": "2026-12-08T08:49:15:301657+0000",
+  "by_rank": [],
+  "epoch": 2,
+  "up:standby": 1
+ },
+ "health": {
+  "checks": {
+   "OSDMAP_FLAGS": {
+    "muted": false,
+    "severity": "HEALTH_WARN",
+    "summary": {
+     "count": 5,
+     "message": "noout flag(s) set"
+    }
+   },
+   "OSD_DOWN": {
+    "muted": false,
+    "severity": "HEALTH_WARN",
+    "summary": {
+     "count": 1,
+     "message": "1 osds down"
+    }
+   },
+   "OSD_NEARFULL": {
+    "muted": false,
+    "severity": "HEALTH_WARN",
+    "summary": {
+     "count": 2,
+     "message": "2 nearfull osd(s)"
+    }
+   },
+   "PG_DEGRADED": {
+    "muted": false,
+    "severity": "HEALTH_WARN",
+    "summary": {
+     "count": 7,
+     "message": "Degraded data redundancy: 9/27 objects degraded (33.333%), 7 pgs degraded"
+    }
+   },
+   "POOL_APP_NOT_ENABLED": {
+    "muted": true,
+    "severity": "HEALTH_WARN",
+    "summary": {
+     "count": 2,
+     "message": "2 pool(s) do not have an application enabled"
+    }
+   },
+   "POOL_NEARFULL": {
+    "muted": false,
+    "severity": "HEALTH_WARN",
+    "summary": {
+     "count": 3,
+     "message": "3 pool(s) nearfull"
+    }
+   },
+   "POOL_NO_REDUNDANCY": {
+    "muted": false,
+    "severity": "HEALTH_WARN",
+    "summary": {
+     "count": 1,
+     "message": "1 pool(s) have no replicas configured"
+    }
+   },
+   "RECENT_CRASH": {
+    "muted": false,
+    "severity": "HEALTH_WARN",
+    "summary": {
+     "count": 1,
+     "message": "1 daemons have recently crashed"
+    }
+   }
+  },
+  "mutes": [
+   {
+    "code": "POOL_APP_NOT_ENABLED",
+    "count": 0,
+    "sticky": true,
+    "summary": "",
+    "ttl": "2026-12-08T17:05:56.643031+0000"
+   }
+  ],
+  "status": "HEALTH_WARN"
+ },
+ "mgrmap": {
+  "available": true,
+  "modules": [
+   "iostat",
+   "nfs"
+  ],
+  "num_standbys": 0,
+  "services": {}
+ },
+ "monmap": {
+  "epoch": 2,
+  "min_mon_release_name": "tentacle",
+  "num_mons": 1
+ },
+ "osdmap": {
+  "epoch": 39,
+  "num_in_osds": 3,
+  "num_osds": 3,
+  "num_remapped_pgs": 0,
+  "num_up_osds": 2,
+  "osd_in_since": 1796719766,
+  "osd_up_since": 1796735156
+ },
+ "pgmap": {
+  "bytes_avail": 7196360704,
+  "bytes_total": 9663676416,
+  "bytes_used": 2467315712,
+  "data_bytes": 793182736,
+  "degraded_objects": 9,
+  "degraded_ratio": 0.33333333333333326,
+  "degraded_total": 27,
+  "num_objects": 9,
+  "num_pgs": 65,
+  "num_pools": 3,
+  "pgs_by_state": [
+   {
+    "count": 26,
+    "state_name": "active+undersized"
+   },
+   {
+    "count": 25,
+    "state_name": "active+clean"
+   },
+   {
+    "count": 7,
+    "state_name": "active+undersized+degraded"
+   },
+   {
+    "count": 7,
+    "state_name": "stale+active+clean"
+   }
+  ]
+ },
+ "progress_events": {},
+ "quorum": [
+  0
+ ],
+ "quorum_age": 15441,
+ "quorum_names": [
+  "node-1"
+ ],
+ "servicemap": {
+  "epoch": 68,
+  "modified": "2026-12-08T13:05:21.069554+0000",
+  "services": {}
+ }
+}

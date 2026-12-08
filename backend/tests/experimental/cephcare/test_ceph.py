@@ -46,7 +46,10 @@ if mode == "garbage":
 if mode == "slow":
     time.sleep(30)
 cmd = args[args.index("--connect-timeout") + 2 : args.index("--format")]
-if cmd == ["status"]:
+recorded = here / ("_".join(cmd) + ".json")  # a recorded answer beside it, if any
+if recorded.exists():
+    print(recorded.read_text())
+elif cmd == ["status"]:
     print(json.dumps({"fsid": "f-1", "health": {"status": "HEALTH_WARN"}}))
 elif cmd == ["versions"]:
     print(json.dumps({"overall": {"ceph version 20.2.1 (x) tentacle (stable)": 9}}))

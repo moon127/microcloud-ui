@@ -6,11 +6,10 @@ The Ceph page already shows the symptoms from Ceph's metrics; Ceph care asks Cep
 with a key of its own, for the reasons.
 
 **It's experimental:** switched off unless you turn it on, and it may change or be removed.
-**What it does today:** it connects to Ceph and shows that it can, nothing more yet.
-Explaining warnings, capacity and balance, suggestions and, if you allow it, actions come
-next.
+**What it does today:** it explains Ceph's warnings and shows what Ceph is doing right
+now. Capacity and balance, suggestions and, if you allow it, actions come next.
 
-![Ceph care's connection check](../screenshots/cephcare-connection.png)
+![Ceph care explaining a down disk and its degraded data](../screenshots/cephcare-health.png)
 
 ## Before you start
 
@@ -82,9 +81,12 @@ Who else can read it: anyone with root on that server. If that server is a Micro
 member, that includes anyone who can give an instance access to the member's own files
 (the same is true of the app's LXD certificate kept there).
 
-**What success looks like:** the **Connection** section on the Ceph care page shows four
-ticks: the command and its version, the key, the monitors, and the cluster's health
-and version.
+**What success looks like:** the **Connection** section at the bottom of the Ceph care
+page shows four ticks: the command and its version, the key, the monitors, and the
+cluster's health and version. Until it does, that section is all the page shows, with the
+steps to set it up.
+
+![Ceph care's whole page, its connection at the bottom](../screenshots/cephcare-connection.png)
 
 **What the read-only key can do:** read the cluster's state and its settings (`ceph
 config dump`), which can include addresses and module settings, so treat the key as
@@ -94,6 +96,29 @@ setting). Nor can it read the secrets in Ceph's key store (`ceph config-key`, al
 on a test cluster), or other keys.
 
 To take the key away again, on a member: `sudo microceph.ceph auth rm client.mcui`.
+
+## Read Ceph's warnings
+
+The page asks Ceph for its health every 30 seconds. With nothing wrong it says **Ceph
+reports nothing wrong**. Otherwise each warning gets a card, the most urgent first
+(errors, then data out of reach or at risk, then what can lead there), with:
+
+- a plain title and **Ceph says:** Ceph's own one-line summary;
+- **What it means**, **Why it matters** and **What to do**, with commands to run on a
+  member where one helps;
+- **Ceph's detail**, the lines Ceph gives (which disks, which pools), and a link to
+  Ceph's own page on that check.
+
+A warning Ceph has no explanation for here yet shows Ceph's words and the link. Warnings
+someone muted (`ceph health mute`) are folded away at the end.
+
+**Right now** shows how many disks (OSDs) are up (answering) and in (holding data), how many monitors are in
+quorum, any recovery under way (how much data is a copy short, how fast it's being
+copied), and Ceph's placement groups (PGs) by state, each state in plain words. Healthy
+ones are `active+clean`; the rest are listed first.
+
+The page only reads: it changes nothing in Ceph, and the commands it shows are for you
+to run on a member if you choose.
 
 ## When it doesn't connect
 

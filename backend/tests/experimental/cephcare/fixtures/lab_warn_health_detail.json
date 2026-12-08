@@ -1,0 +1,66 @@
+{
+ "checks": {
+  "OSDMAP_FLAGS": {
+   "detail": [],
+   "muted": false,
+   "severity": "HEALTH_WARN",
+   "summary": {
+    "count": 5,
+    "message": "noout flag(s) set"
+   }
+  },
+  "OSD_NEARFULL": {
+   "detail": [
+    {
+     "message": "osd.1 is near full"
+    },
+    {
+     "message": "osd.2 is near full"
+    },
+    {
+     "message": "osd.3 is near full"
+    }
+   ],
+   "muted": false,
+   "severity": "HEALTH_WARN",
+   "summary": {
+    "count": 3,
+    "message": "3 nearfull osd(s)"
+   }
+  },
+  "POOL_NEARFULL": {
+   "detail": [
+    {
+     "message": "pool '.mgr' is nearfull"
+    },
+    {
+     "message": "pool 'labdata' is nearfull"
+    },
+    {
+     "message": "pool 'labone' is nearfull"
+    }
+   ],
+   "muted": false,
+   "severity": "HEALTH_WARN",
+   "summary": {
+    "count": 3,
+    "message": "3 pool(s) nearfull"
+   }
+  },
+  "POOL_NO_REDUNDANCY": {
+   "detail": [
+    {
+     "message": "pool 'labone' has no replicas configured"
+    }
+   ],
+   "muted": false,
+   "severity": "HEALTH_WARN",
+   "summary": {
+    "count": 1,
+    "message": "1 pool(s) have no replicas configured"
+   }
+  }
+ },
+ "mutes": [],
+ "status": "HEALTH_WARN"
+}

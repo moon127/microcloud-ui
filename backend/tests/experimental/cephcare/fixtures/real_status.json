@@ -1,0 +1,31 @@
+{
+ "fsid": "00000000-0000-4000-8000-000000000001",
+ "health": {
+  "checks": {},
+  "mutes": [],
+  "status": "HEALTH_OK"
+ },
+ "monmap": {
+  "num_mons": 3
+ },
+ "osdmap": {
+  "num_in_osds": 6,
+  "num_osds": 6,
+  "num_up_osds": 6
+ },
+ "pgmap": {
+  "num_pgs": 193,
+  "pgs_by_state": [
+   {
+    "count": 193,
+    "state_name": "active+clean"
+   }
+  ]
+ },
+ "progress_events": {},
+ "quorum_names": [
+  "node-1",
+  "node-3",
+  "node-2"
+ ]
+}

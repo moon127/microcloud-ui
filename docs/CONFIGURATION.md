@@ -117,7 +117,7 @@ experimental, is now switched on or off on the **Settings** page
 ([upgrading](DEPLOY.md#upgrading-from-older-releases)).
 The features there are: <!-- experimental: cephcare -->
 
-- `cephcare`: [Ceph care](experimental/cephcare.md), Ceph's own view of your storage, with a key of its own <!-- experimental: cephcare -->
+- `cephcare`: [Ceph care](experimental/cephcare.md), Ceph's warnings explained, with what to do <!-- experimental: cephcare -->
 
 ### Set only on Settings: this installation's name
 
