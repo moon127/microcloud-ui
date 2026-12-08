@@ -49,7 +49,7 @@ in SQLite.
   log. [Users and project access](docs/USERS.md)
 - **Kubernetes (beta):** Kubernetes clusters on your MicroCloud, with apps deployed from a
   form, a ready-made template or a Docker Compose file. [Below](#kubernetes-beta).
-- **Ceph care (experimental):** Ceph's warnings explained in plain words, with what to do, read with a key of its own. [Guide](docs/experimental/cephcare.md) <!-- experimental: cephcare -->
+- **Ceph care (experimental):** Ceph's warnings explained in plain words, with what to do about each. It only reads. [Guide](docs/experimental/cephcare.md) <!-- experimental: cephcare -->
 
 How-tos with screenshots: [workflows](docs/WORKFLOWS.md).
 

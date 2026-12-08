@@ -1,13 +1,13 @@
 # Ceph care (experimental)
 
-Ceph care shows Ceph's own view of your MicroCloud's storage: what its warnings mean,
-where the space goes and why one disk fills before the others, and what to do about it.
-The Ceph page already shows the symptoms from Ceph's metrics; Ceph care asks Ceph itself,
-with a key of its own, for the reasons.
+Ceph care asks Ceph itself what's wrong with your MicroCloud's storage and explains it in
+plain words, with what to do. The Ceph page already shows the symptoms from Ceph's
+metrics; Ceph care asks Ceph, with a key of its own, for the reasons.
 
 **It's experimental:** switched off unless you turn it on, and it may change or be removed.
 **What it does today:** it explains Ceph's warnings and shows what Ceph is doing right
-now. Capacity and balance, suggestions and, if you allow it, actions come next.
+now. Where the space goes and why one disk fills before the others, suggestions and, if
+you allow it, actions come next.
 
 ![Ceph care explaining a down disk and its degraded data](../screenshots/cephcare-health.png)
 
@@ -86,7 +86,7 @@ page shows four ticks: the command and its version, the key, the monitors, and t
 cluster's health and version. Until it does, that section is all the page shows, with the
 steps to set it up.
 
-![Ceph care's whole page, its connection at the bottom](../screenshots/cephcare-connection.png)
+![Ceph care's Right now section and its connection check](../screenshots/cephcare-connection.png)
 
 **What the read-only key can do:** read the cluster's state and its settings (`ceph
 config dump`), which can include addresses and module settings, so treat the key as
@@ -107,18 +107,32 @@ reports nothing wrong**. Otherwise each warning gets a card, the most urgent fir
 - **What it means**, **Why it matters** and **What to do**, with commands to run on a
   member where one helps;
 - **Ceph's detail**, the lines Ceph gives (which disks, which pools), and a link to
-  Ceph's own page on that check.
+  Ceph's own page on that check (for Ceph's latest release, which may be newer than
+  yours).
 
-A warning Ceph has no explanation for here yet shows Ceph's words and the link. Warnings
-someone muted (`ceph health mute`) are folded away at the end.
+A warning this page has no explanation for yet shows Ceph's own words and the link.
+Warnings someone muted (`sudo microceph.ceph health mute <CODE>`) are folded away at the
+end; to bring one back, on a member: `sudo microceph.ceph health unmute <CODE>`.
 
 **Right now** shows how many disks (OSDs) are up (answering) and in (holding data), how many monitors are in
 quorum, any recovery under way (how much data is a copy short, how fast it's being
 copied), and Ceph's placement groups (PGs) by state, each state in plain words. Healthy
-ones are `active+clean`; the rest are listed first.
+ones are `active+clean` (sometimes also scrubbing or trimming snapshots, which is
+routine); the rest are listed first.
 
-The page only reads: it changes nothing in Ceph, and the commands it shows are for you
-to run on a member if you choose.
+**Not sure where to start?** Read the top card first: the list is ordered so that fixing
+it often clears the ones below (a down disk causes the card about data a copy short).
+Ceph usually heals itself; when **Right now** shows no recovery and every PG
+`active+clean`, you're healthy again.
+
+**The page only reads:** it changes nothing in Ceph. The commands it shows run on a
+MicroCloud member with `sudo`, and many of them change the cluster (unset a flag, repair
+data, change a pool). Read the whole card, and Ceph's own page for the check, before
+running one. Ceph care's own key can't run them.
+
+Ceph's detail lines can name members and their addresses (a monitor that's down, a slow
+network link). Everyone with a cluster-wide role sees them, as they see the members on
+other pages.
 
 ## When it doesn't connect
 

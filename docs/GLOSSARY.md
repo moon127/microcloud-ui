@@ -39,6 +39,12 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **OSD** | One disk in Ceph |
 | **Monitor** | One of the Ceph services that keep the map of the cluster; clients ask them first. A MicroCloud runs one on each of its first three machines <!-- experimental: cephcare -->
 | **Keyring** | A file holding a Ceph key (cephx) and the client's name, e.g. `client.mcui`; whoever has it can do what that key allows <!-- experimental: cephcare -->
+| **Up, in, out (an OSD)** | *Up*: running and answering. *In*: Ceph keeps data on it. A disk that's been down 10 minutes is marked *out*, and Ceph copies its data to the others <!-- experimental: cephcare -->
+| **Placement group (PG)** | A slice of a pool's data; Ceph places, copies and checks data a PG at a time. Healthy ones are *active+clean* <!-- experimental: cephcare -->
+| **Degraded, recovery** | *Degraded*: data a copy short, e.g. while a disk is down. *Recovery*: Ceph copying it back <!-- experimental: cephcare -->
+| **Scrub, deep scrub** | Ceph's regular check that the copies match; a deep scrub reads every byte <!-- experimental: cephcare -->
+| **Quorum** | More than half of the monitors agreeing (two of three); without it Ceph stops <!-- experimental: cephcare -->
+| **Muted warning** | A Ceph health warning someone told Ceph to stop reporting for a while (`sudo microceph.ceph health mute`) <!-- experimental: cephcare -->
 | **Storage pool** | Where LXD keeps instances' disks: on Ceph (shared by all members) or on one member's local disks (ZFS, LVM, btrfs or a folder) |
 | **Volume** | A disk in a storage pool. A **custom volume** is one you make yourself and attach to instances |
 | **Snapshot** | A copy of an instance or volume as it was at a moment, to go back to |
