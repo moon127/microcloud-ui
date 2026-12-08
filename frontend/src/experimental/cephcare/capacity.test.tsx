@@ -87,6 +87,21 @@ describe("Ceph care: space and balance", () => {
     expect(screen.getByRole("article", { name: /change a's PGs/ })).toBeInTheDocument();
   });
 
+  it("a critical card, and a level it doesn't know, are never shown as fine", async () => {
+    mock({
+      findings: [
+        { level: "critical", kind: "fullest", title: "The fullest disk is osd.2, at 91.0%", text: "x", osd: "osd.2" },
+        { level: "severe" as cc.CephFinding["level"], kind: "new", title: "Something new", text: "y" },
+      ],
+    });
+    renderAt(<CephCarePage />);
+    const crit = await screen.findByRole("article", { name: /The fullest disk/ });
+    expect(within(crit).getByText("critical")).toHaveClass("badge", "critical");
+    const odd = screen.getByRole("article", { name: /Something new/ });
+    expect(within(odd).getByText("severe")).toHaveClass("badge", "warning");
+    for (const card of [crit, odd]) expect(within(card).queryByRole("img", { name: "fine" })).toBeNull();
+  });
+
   it("says why there's nothing, and a finding that's fine", async () => {
     const f = mock({ error: "Error EACCES: access denied" });
     const { unmount } = renderAt(<CephCarePage />);

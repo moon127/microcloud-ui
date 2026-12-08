@@ -252,7 +252,7 @@ function Now({ n }: { n: CephCareHealth["now"] }) {
   );
 }
 
-const LEVEL: Record<string, string> = { error: "critical", warning: "warning", info: "info" };
+const LEVEL: Record<string, string> = { critical: "critical", warning: "warning", info: "info" };
 
 function Capacity() {
   const { data, error } = useApi("cephcare-capacity", fetchCephCareCapacity, 60_000);
@@ -284,12 +284,13 @@ function Capacity() {
         // by position: two findings can share a kind (the autoscaler's, one per pool; review)
         <article key={i} className="card" aria-labelledby={`cc-f-${i}`}>
           <h3 id={`cc-f-${i}`}>
-            {LEVEL[f.level] ? (
-              <span className={`badge ${LEVEL[f.level]}`}>{f.level}</span>
-            ) : (
+            {f.level === "ok" ? (
               <span role="img" aria-label="fine">
                 ✓
               </span>
+            ) : (
+              // a level this page doesn't know is never shown as fine (review)
+              <span className={`badge ${LEVEL[f.level] ?? "warning"}`}>{f.level}</span>
             )}{" "}
             {f.title}
           </h3>

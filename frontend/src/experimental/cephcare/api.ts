@@ -62,7 +62,9 @@ export const fetchCephCareHealth = () => api<CephCareHealth>("/api/experimental/
 
 /** One plain-words finding about space and balance (C2). */
 export interface CephFinding {
-  level: "ok" | "info" | "warning" | "error";
+  /** the fullest disk: ok well under nearfull, info close to it, warning from it, critical
+   *  from backfillfull */
+  level: "ok" | "info" | "warning" | "critical";
   kind: string;
   title: string;
   text: string;

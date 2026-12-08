@@ -214,8 +214,10 @@ def test_a_failed_disk_past_backfillfull_but_not_over():
 @pytest.mark.parametrize(
     ("used", "level", "said"),
     [
-        (96, "error", "writes are stopped"),
-        (91, "warning", "past backfillfull"),
+        (96, "critical", "writes to the pools on it are stopped. Free space now"),
+        (91, "critical", "at or past backfillfull"),
+        (90, "critical", "Free space or add a disk now"),
+        (85, "warning", "at or past nearfull"),
         (86, "warning", "past nearfull"),
         (81, "info", "close to nearfull"),
         (50, "ok", "well under nearfull"),
@@ -496,3 +498,9 @@ async def test_a_failed_answer_is_kept_only_briefly(fake, tmp_path, monkeypatch)
     _recorded(tmp_path, "real")
     clock[0] += api.FRESH + 1  # well inside FRESH_CAPACITY, past FRESH
     assert (await _capacity(app)).json()["error"] == ""
+
+
+def test_every_disk_past_backfillfull_is_named():
+    r = cp.capacity(*build({"m1": [(1, 100, 93)], "m2": [(2, 100, 91)], "m3": [(3, 100, 20)]}))
+    f = kinds(r)["fullest"]
+    assert f["osd"] == "osd.1" and "Also at or past backfillfull: osd.2." in f["text"]

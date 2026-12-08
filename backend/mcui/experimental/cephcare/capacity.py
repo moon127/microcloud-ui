@@ -363,12 +363,27 @@ def capacity(
     if fullest:
         r = fullest.ratio
         where = f"{fullest.name} on {fullest.host}" if fullest.host else fullest.name
+        # ok well under nearfull, info within 5 points of it, warning from nearfull, critical
+        # from backfillfull: early enough to act before full, where writes to its pools stop
+        # (owner, 2026-12-08). At the ratio counts (Ceph's own check is strictly above):
+        # erring early.
         if r >= full:
-            level, said = "error", f"past the full ratio ({pct(full)}): writes are stopped"
+            level, said = (
+                "critical",
+                f"at or past the full ratio ({pct(full)}): writes to the pools on it are "
+                "stopped. Free space now: delete snapshots, backups, unused volumes or images "
+                "(see the Health section's card for the last resort)",
+            )
         elif r >= backfill:
-            level, said = "warning", f"past backfillfull ({pct(backfill)})"
+            level, said = (
+                "critical",
+                f"at or past backfillfull ({pct(backfill)}): Ceph no longer copies data onto it, "
+                "and "
+                f"at the full ratio ({pct(full)}) writes to the pools on it stop. Free space or "
+                "add a disk now",
+            )
         elif r >= near:
-            level, said = "warning", f"past nearfull ({pct(near)})"
+            level, said = "warning", f"at or past nearfull ({pct(near)})"
         elif r >= near - 0.05:
             level, said = "info", f"close to nearfull ({pct(near)})"
         else:
@@ -381,6 +396,9 @@ def capacity(
                 f"spread the way the current data is). Ceph's own figure for what fits before "
                 f"the first disk is full is {size(main.max_avail)}; don't plan on all of it."
             )
+        others = [o.name for o in active if o is not fullest and o.ratio >= backfill]
+        if others:
+            more += f" Also at or past backfillfull: {', '.join(others)}."
         lo = min(active, key=lambda o: o.ratio)
         spread = (
             f"The disks range from {pct(lo.ratio)} ({lo.name}) to {pct(r)}"
@@ -470,7 +488,7 @@ def capacity(
             )
         findings.append(
             _finding(
-                "warning" if o.ratio >= near else "info",
+                "critical" if o.ratio >= backfill else "warning" if o.ratio >= near else "info",
                 "uneven",
                 f"{o.name} holds more than its share",
                 text,
@@ -657,7 +675,7 @@ def capacity(
                 )
             )
 
-    order = {"error": 0, "warning": 1, "info": 2, "ok": 3}
+    order = {"critical": 0, "warning": 1, "info": 2, "ok": 3}
     findings.sort(key=lambda f: order.get(f["level"], 9))
     return {
         "ratios": {"nearfull": near, "backfillfull": backfill, "full": full},
