@@ -217,6 +217,65 @@
    "pg_bytes": 18253611008.0
   }
  ],
+ "suggestions": [
+  {
+   "kind": "balancer-pause",
+   "title": "Turn the balancer off, to move PGs by hand",
+   "why": "The balancer removes hand-made moves it disagrees with, usually within a minute, and it says it has nothing more it can do here anyway.",
+   "effect": "The balancer stops moving data, for every pool, until you turn it on again; Ceph shows no warning while it's off, so note that you did it. The moves below stay.",
+   "before": "",
+   "commands": [
+    "sudo microceph.ceph balancer off"
+   ],
+   "undo": [
+    "sudo microceph.ceph balancer on"
+   ],
+   "note": "Turn it on again when the disks change, e.g. after adding one; it may then undo hand-made moves."
+  },
+  {
+   "kind": "move-pgs",
+   "title": "Move 3 of lxd_remote's PGs from osd.2 to osd.3 on node-2",
+   "why": "osd.2 holds more than its share of node-2's data and osd.3 less. Each line moves one placement group's copy between the two disks of node-2, so every member still holds one copy.",
+   "effect": "About 51.0 GiB moves: osd.2 from 82.0% to about 71.8%, osd.3 from 68.2% to about 73.3%. Ceph copies it in the background and keeps the old copy in use until the new one is complete, so the data never has a copy fewer; disk-heavy instances may be slower meanwhile.",
+   "before": "Turn the balancer off first (the suggestion above), then reload this page, so the commands match the map as it is now. Run them when Right now shows every placement group active+clean and nothing recovering (`sudo microceph.ceph pg stat`). They can all go at once; to go slower, run one and wait for active+clean before the next.",
+   "commands": [
+    "sudo microceph.ceph osd pg-upmap-items 1.0 2 3",
+    "sudo microceph.ceph osd pg-upmap-items 1.1 2 3",
+    "sudo microceph.ceph osd pg-upmap-items 1.2 2 3"
+   ],
+   "undo": [
+    "sudo microceph.ceph osd rm-pg-upmap-items 1.0",
+    "sudo microceph.ceph osd rm-pg-upmap-items 1.1",
+    "sudo microceph.ceph osd rm-pg-upmap-items 1.2"
+   ],
+   "note": "If a PG already had moves (by hand or by the balancer), the command keeps them, and Undo restores them as they were when the page loaded. Undoing copies the data back. If the balancer is turned on again, it may undo these moves.",
+   "osd": "osd.2"
+  },
+  {
+   "kind": "failure-room",
+   "title": "Make room for a failed disk",
+   "why": "If a disk failed, its member's other disks would have to take its data, and on node-1, node-2, node-3 they couldn't. Nothing is wrong now: until you do this, a failed disk would leave some data a copy short (still readable) until it's replaced.",
+   "effect": "Free about 642 GiB of stored data (every member holds a copy, so that frees as much on each), or add a new disk of at least 713 GiB on node-1, a new disk of at least 713 GiB on node-2, a new disk of at least 213 GiB on node-3, so its other disks could take the biggest one's data. An estimate.",
+   "before": "Replace /dev/sdX with an empty disk on that member: `sudo microceph disk list` shows the ones it can use, and `lsblk` which is which; prefer its /dev/disk/by-id/ name. Everything on it is lost.",
+   "commands": [
+    "sudo microceph disk add /dev/sdX"
+   ],
+   "undo": [],
+   "note": "Adding a disk moves data onto it for a while; it has no one-line undo."
+  },
+  {
+   "kind": "use-spare",
+   "title": "Use the bigger member's spare space",
+   "why": "Every member holds a copy, so the smallest sets the limit.",
+   "effect": "Add about 500 GiB to node-1 and 500 GiB to node-2 to match the biggest member; the pool can then use all of it. A disk big enough for this and the one above covers both.",
+   "before": "Replace /dev/sdX with an empty disk on that member: `sudo microceph disk list` shows the ones it can use, and `lsblk` which is which; prefer its /dev/disk/by-id/ name. Everything on it is lost.",
+   "commands": [
+    "sudo microceph disk add /dev/sdX"
+   ],
+   "undo": [],
+   "note": "Adding a disk moves data onto it for a while; it has no one-line undo."
+  }
+ ],
  "balancer": {
   "active": true,
   "mode": "upmap",

@@ -26,7 +26,7 @@ examples.
 
 **Experimental** (switched off unless you turn it on, and may change or go): <!-- experimental: cephcare -->
 
-- [Ceph care](experimental/cephcare.md): Ceph's warnings explained, and why one disk fills first <!-- experimental: cephcare -->
+- [Ceph care](experimental/cephcare.md): Ceph's warnings explained, why one disk fills first, and what to do <!-- experimental: cephcare -->
 
 Security issues: [SECURITY.md](../SECURITY.md).
 

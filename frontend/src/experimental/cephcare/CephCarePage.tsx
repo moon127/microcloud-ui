@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { formatBytes } from "../../format";
 import { useApi } from "../../useApi";
 import {
@@ -10,6 +10,7 @@ import {
   type CephCareStatus,
   type CephCheck,
   type CephDisk,
+  type CephSuggestion,
 } from "./api";
 
 /** Ceph care (experimental, D110): Ceph's health checks explained and what Ceph is doing
@@ -301,6 +302,7 @@ function Capacity() {
           <p>{f.text}</p>
         </article>
       ))}
+      {data.suggestions.length > 0 && <Suggestions list={data.suggestions} />}
       <Disks c={data} />
       <Pools c={data} />
     </section>
@@ -411,5 +413,64 @@ function Pools({ c }: { c: CephCareCapacity }) {
         </table>
       </div>
     </>
+  );
+}
+
+function Suggestions({ list }: { list: CephSuggestion[] }) {
+  return (
+    <>
+      <h3>Suggestions</h3>
+      <p className="muted">
+        Commands to run yourself on a MicroCloud member, one step at a time: Ceph care only reads, and its key can&apos;t run them. Most
+        have an undo.
+      </p>
+      {list.map((t, i) => (
+        <article key={i} className="card" aria-labelledby={`cc-s-${i}`}>
+          <h4 id={`cc-s-${i}`}>{t.title}</h4>
+          <p>{t.why}</p>
+          <p>
+            <strong>What it changes:</strong> {t.effect}
+          </p>
+          {t.before && (
+            <p>
+              <strong>First:</strong> <Words text={t.before} />
+            </p>
+          )}
+          <Commands lines={t.commands} label={`Commands: ${t.title}`} />
+          {t.undo.length > 0 && (
+            <details>
+              <summary>Undo</summary>
+              <Commands lines={t.undo} label={`Undo: ${t.title}`} />
+            </details>
+          )}
+          {t.note && <p className="muted">{t.note}</p>}
+        </article>
+      ))}
+    </>
+  );
+}
+
+/** Commands to copy. The clipboard is only there on https (or localhost): say so. */
+function Commands({ lines, label }: { lines: string[]; label: string }) {
+  const [said, setSaid] = useState("");
+  const copy = () => {
+    setSaid(""); // so a second copy is announced again
+    if (!navigator.clipboard) return setSaid("Can't copy here (the page isn't on https): select the text instead.");
+    // no newline at the end: nothing runs on paste until you press Enter (review)
+    navigator.clipboard.writeText(lines.join("\n")).then(
+      () => setSaid("Copied."),
+      () => setSaid("Couldn't copy: select the text instead."),
+    );
+  };
+  return (
+    <div role="group" aria-label={label}>
+      <pre className="log">{lines.join("\n")}</pre>
+      <button type="button" onClick={copy} aria-label={`Copy ${label}`}>
+        Copy
+      </button>{" "}
+      <span role="status" className="muted">
+        {said}
+      </span>
+    </div>
   );
 }

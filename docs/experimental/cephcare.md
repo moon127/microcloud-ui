@@ -6,9 +6,9 @@ metrics; Ceph care asks Ceph, with a key of its own, for the reasons.
 
 **It's experimental:** switched off unless you turn it on, and it may change or be removed.
 **What it does today:** it explains Ceph's warnings, shows what Ceph is doing right now,
-and shows [where the space goes](#see-where-the-space-goes) and why one disk fills before
-the others. Suggestions and,
-if you allow it, actions come next.
+shows [where the space goes](#see-where-the-space-goes) and why one disk fills before the
+others, and [suggests what to do](#follow-a-suggestion), with the commands. Running them
+for you, if you allow it, comes next.
 
 ![Ceph care explaining a down disk and its degraded data](../screenshots/cephcare-health.png)
 
@@ -206,6 +206,47 @@ These are numbers to plan with. To act on them:
 To see the same numbers yourself, on a member: `sudo microceph.ceph df detail` (pools and
 what fits), `sudo microceph.ceph osd df tree` (each disk, its PGs and how full it is),
 `sudo microceph.ceph balancer status` and `sudo microceph.ceph osd pool autoscale-status`.
+
+## Follow a suggestion
+
+Under the space cards, **Suggestions** lists what would help, one step at a time, each
+with the commands to run on a MicroCloud member. Ceph care never runs them: its key can
+only read. While the balancer can still do more, the suggestion is about the balancer;
+moving data by hand comes only once it can't.
+
+![Ceph care suggesting how to move data off a full disk](../screenshots/cephcare-suggest.png)
+
+Each suggestion says why, what it changes (with an estimate of how full the disks end
+up), what to check first, the commands with a **Copy** button, and under **Undo** the
+commands that put things back, where there are any. Copying needs the page on https (or
+on the machine itself); otherwise select the text. Nothing runs when you paste: press
+Enter yourself.
+
+The suggestions you may see:
+
+- **Move some of a pool's placement groups (PGs) to the other disk on a member.** When a
+  disk holds more than its share and the balancer can't fix it (members of different
+  sizes, each holding a copy), the page picks the PGs to move to the emptier disk on the
+  same member, so every member still holds a copy. Each line is
+  `sudo microceph.ceph osd pg-upmap-items <pg> <from> <to>` and moves one PG; Ceph copies
+  it in the background. Moves Ceph already has for those PGs are kept, and the undo puts
+  them back.
+- **Turn the balancer off, to move PGs by hand.** With the balancer on, it removes
+  hand-made moves it disagrees with, usually within a minute. Only when it says it has
+  nothing more it can do does the page suggest turning it off
+  (`sudo microceph.ceph balancer off`, for every pool, until you turn it on). Turn it on
+  again when the disks change, e.g. after adding one; it may then undo hand-made moves.
+- **Turn the balancer on**, or **let it even out the disks more closely** (its tolerance,
+  `upmap_max_deviation`, down to 1 PG): tried before anything by hand.
+- **Make room for a failed disk:** how much data to free, or how big a disk to add to each
+  member, so a failed disk's data would fit on its member's other disks.
+- **Use the bigger member's spare space:** how much to add to the smaller members.
+
+Before moving data, reload the page so the commands match the cluster as it is, and make
+sure **Right now** shows every PG active+clean and nothing recovering
+(`sudo microceph.ceph pg stat`). The page suggests no moves while a disk is down or a
+pool's PG count is changing. `sudo microceph.ceph -s` shows the progress; after a while
+the page shows the new spread.
 
 ## When it doesn't connect
 

@@ -1,0 +1,70 @@
+{
+ "backfillfull_ratio": 0.8999999761581421,
+ "full_ratio": 0.949999988079071,
+ "nearfull_ratio": 0.7799999713897705,
+ "osds": [
+  {
+   "in": 1,
+   "osd": 1,
+   "up": 1
+  },
+  {
+   "in": 1,
+   "osd": 2,
+   "up": 1
+  },
+  {
+   "in": 1,
+   "osd": 3,
+   "up": 1
+  },
+  {
+   "in": 1,
+   "osd": 4,
+   "up": 1
+  },
+  {
+   "in": 1,
+   "osd": 5,
+   "up": 1
+  },
+  {
+   "in": 1,
+   "osd": 6,
+   "up": 1
+  }
+ ],
+ "pg_upmap": [],
+ "pg_upmap_items": [],
+ "pools": [
+  {
+   "application_metadata": {
+    "mgr": {}
+   },
+   "crush_rule": 1,
+   "min_size": 2,
+   "pg_num": 1,
+   "pg_num_target": 1,
+   "pool": 1,
+   "pool_name": ".mgr",
+   "quota_max_bytes": 0,
+   "size": 3,
+   "type": 1
+  },
+  {
+   "application_metadata": {
+    "rbd": {}
+   },
+   "crush_rule": 2,
+   "min_size": 2,
+   "pg_num": 128,
+   "pg_num_target": 128,
+   "pool": 5,
+   "pool_name": "labdata",
+   "quota_max_bytes": 0,
+   "size": 3,
+   "type": 1
+  }
+ ],
+ "require_min_compat_client": "luminous"
+}

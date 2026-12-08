@@ -1,0 +1,38 @@
+{
+ "pools": [
+  {
+   "id": 1,
+   "name": ".mgr",
+   "stats": {
+    "bytes_used": 1851392,
+    "max_avail": 1297385856,
+    "objects": 2,
+    "percent_used": 0.0004754462861455977,
+    "quota_bytes": 0,
+    "stored": 612373
+   }
+  },
+  {
+   "id": 5,
+   "name": "labdata",
+   "stats": {
+    "bytes_used": 9437184000,
+    "max_avail": 1297385856,
+    "objects": 30,
+    "percent_used": 0.7080007791519165,
+    "quota_bytes": 0,
+    "stored": 3145728000
+   }
+  }
+ ],
+ "stats": {
+  "num_osds": 6,
+  "num_per_pool_omap_osds": 6,
+  "num_per_pool_osds": 6,
+  "total_avail_bytes": 8192462848,
+  "total_bytes": 18253611008,
+  "total_used_bytes": 10061148160,
+  "total_used_raw_bytes": 10061148160,
+  "total_used_raw_ratio": 0.551186740398407
+ }
+}

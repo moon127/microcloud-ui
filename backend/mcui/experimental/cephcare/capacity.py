@@ -21,6 +21,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
+from mcui.experimental.cephcare.suggest import suggestions
+
 OVER = 9.99  # "would be full many times over": no room at all
 ERASURE = 3  # a pool's type in ``osd dump``: 1 replicated, 3 erasure coded
 
@@ -675,6 +677,21 @@ def capacity(
                 )
             )
 
+    tips = suggestions(
+        main=main,
+        domain=domain,
+        one_each=one_each,
+        buckets=buckets,
+        eligible=eligible,
+        down=any(o.weight > 0 and not o.active for o in osds),
+        pgs=pgs,
+        dump=dump,
+        autoscale_busy=bool(main and main.would_adjust),
+        balancer=b_,
+        deviation=dev,
+        near=near,
+        backfill=backfill,
+    )
     order = {"critical": 0, "warning": 1, "info": 2, "ok": 3}
     findings.sort(key=lambda f: order.get(f["level"], 9))
     return {
@@ -713,6 +730,7 @@ def capacity(
             }
             for p in sorted(pools, key=lambda p: -p.stored)
         ],
+        "suggestions": tips,
         "balancer": {
             "active": bool(b_.get("active")),
             "mode": str(b_.get("mode") or ""),

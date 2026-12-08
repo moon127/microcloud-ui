@@ -94,6 +94,20 @@ export interface CephDisk {
   fails_to: string;
 }
 
+/** A suggestion with the commands to run on a member (C3): never run by the app. */
+export interface CephSuggestion {
+  kind: string;
+  title: string;
+  why: string;
+  effect: string;
+  /** what to check first; may hold `commands` */
+  before: string;
+  commands: string[];
+  undo: string[];
+  note: string;
+  osd?: string;
+}
+
 export interface CephCareCapacity {
   error: string;
   ratios: { nearfull: number; backfillfull: number; full: number };
@@ -120,6 +134,7 @@ export interface CephCareCapacity {
     pg_bytes: number;
   }[];
   balancer: { active: boolean; mode: string; deviation: number; result: string };
+  suggestions: CephSuggestion[];
 }
 
 export const fetchCephCareCapacity = () => api<CephCareCapacity>("/api/experimental/cephcare/capacity");
