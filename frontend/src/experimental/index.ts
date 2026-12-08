@@ -1,4 +1,5 @@
 import type { ComponentType, LazyExoticComponent } from "react";
+import cephcare from "./cephcare"; // experimental: cephcare
 
 /** An experimental feature's pages (D101). Each lives in its own folder,
  * src/experimental/<name>/, whose index exports one of these; nothing outside that folder
@@ -16,6 +17,7 @@ export interface ExperimentalFeature {
 // one line per feature, each marked so scripts/experimental.py can take it out
 export const FEATURES: ExperimentalFeature[] = [
   // example, // experimental: example
+  cephcare, // experimental: cephcare
 ];
 
 /** The listed features the server has switched on. */

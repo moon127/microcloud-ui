@@ -24,6 +24,10 @@ examples.
 | [Kubernetes (beta)](KUBERNETES.md) | Clusters, apps, templates, networking, storage, monitoring, access and troubleshooting |
 | [Glossary](GLOSSARY.md) | MicroCloud, LXD, Ceph, OVN, Kubernetes and certificate terms, in a line each |
 
+**Experimental** (switched off unless you turn it on, and may change or go): <!-- experimental: cephcare -->
+
+- [Ceph care](experimental/cephcare.md): Ceph's own view of your storage, with a key of its own <!-- experimental: cephcare -->
+
 Security issues: [SECURITY.md](../SECURITY.md).
 
 ---

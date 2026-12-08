@@ -112,9 +112,12 @@ features = []   # names of experimental features to switch on; none by default
 
 An experimental feature may change or be removed, its data with it. Switched off (the
 default), its pages and API don't exist. Unknown names stop the app at start; a feature
-since removed is skipped with a warning. There are none at the moment. Kubernetes, once
+since removed is skipped with a warning. Kubernetes, once
 experimental, is now switched on or off on the **Settings** page
 ([upgrading](DEPLOY.md#upgrading-from-older-releases)).
+The features there are: <!-- experimental: cephcare -->
+
+- `cephcare`: [Ceph care](experimental/cephcare.md), Ceph's own view of your storage, with a key of its own <!-- experimental: cephcare -->
 
 ### Set only on Settings: this installation's name
 

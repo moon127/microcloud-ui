@@ -142,6 +142,8 @@ project`, `mcui user grant <name> <project> viewer|operator|admin` and `mcui use
 `/api/users` endpoints ([`docs/USERS.md`](../USERS.md)). Users live in the config's `data_dir`, so a server started with another
 config (or none) doesn't know them.
 
+Ceph care (experimental) on a Mac, through a Lima VM: [its guide](../experimental/cephcare.md#for-developers). <!-- experimental: cephcare -->
+
 ## Live tests and fixtures (run on a machine that reaches the cluster)
 
 ```bash

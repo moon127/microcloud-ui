@@ -49,6 +49,7 @@ in SQLite.
   log. [Users and project access](docs/USERS.md)
 - **Kubernetes (beta):** Kubernetes clusters on your MicroCloud, with apps deployed from a
   form, a ready-made template or a Docker Compose file. [Below](#kubernetes-beta).
+- **Ceph care (experimental):** Ceph's own view of your storage, with a key of its own. [Guide](docs/experimental/cephcare.md) <!-- experimental: cephcare -->
 
 How-tos with screenshots: [workflows](docs/WORKFLOWS.md).
 

@@ -1,0 +1,16 @@
+/** Ceph care's demo data (experimental, D110), for the screenshots. */
+export const CEPHCARE_DEMO: Record<string, unknown> = {
+  "/api/experimental/cephcare/status": {
+    command: "ceph",
+    keyring: { path: "/etc/mcui/ceph/mcui.keyring", ok: true, client: "client.mcui", problem: "" },
+    client_version: "20.2.0 tentacle",
+    mons: 3,
+    connected: true,
+    error: "",
+    cluster: {
+      fsid: "8d0c7a5e-3f1b-4c2d-9e6a-1b2c3d4e5f60",
+      health: "HEALTH_WARN",
+      versions: ["ceph version 20.2.1 (6a49aff47758778a5f5951e731d437c317f72fb2) tentacle (stable)"],
+    },
+  },
+};

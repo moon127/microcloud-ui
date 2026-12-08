@@ -4,6 +4,7 @@
 // It runs MicroCloud 3.4 LTS (LXD 6.10, Ceph Tentacle), so the LXD 6 features show;
 // on MicroCloud 2.x (LXD 5.21) the same pages appear without them.
 import { K3S_DEMO, K3S_DEMO_POST, K3S_NODE_METRICS } from "../src/pages/kubernetes/demo.ts";
+import { CEPHCARE_DEMO } from "../src/experimental/cephcare/demo.ts"; // experimental: cephcare
 import type {
   AuditEntry,
   AlertRow,
@@ -1021,6 +1022,7 @@ export function answer(method: string, url: URL): unknown {
   if (method !== "GET") return {};
   const fixed: Record<string, unknown> = {
     ...K3S_DEMO,
+    ...CEPHCARE_DEMO, // experimental: cephcare
     "/api/auth/me": { user: signedIn, csrf: "demo" },
     // the admin is shown setting it up; the auditor has an app and two keys (D99)
     "/api/auth/2fa":
