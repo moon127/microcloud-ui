@@ -50,6 +50,9 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Reweight** | A number from 0 to 1 that tells Ceph to put less on a disk than its size (its *weight*) suggests; 1 is normal. Set with `ceph osd reweight`, often as a quick fix for a full disk <!-- experimental: cephcare -->
 | **Ceph pool** | A named share of Ceph's space with its own number of copies. MicroCloud makes `lxd_remote` for LXD's instances and volumes; LXD's storage pool sits on top of it <!-- experimental: cephcare -->
 | **Autoscaler** | The part of Ceph that picks how many placement groups a pool has, and changes it as the pool grows <!-- experimental: cephcare -->
+| **Upmap (`pg-upmap-items`)** | A note in Ceph's map saying "keep this PG's copy on that disk instead". The balancer makes them; you can too. `rm-pg-upmap-items` removes them <!-- experimental: cephcare -->
+| **Remapped, backfilling, misplaced** | A PG being copied to a new disk (remapped, backfilling), and the data not yet where it should be (misplaced). The old copies serve the data until it's done <!-- experimental: cephcare -->
+| **Balancer tolerance (`upmap_max_deviation`)** | How close, in PGs, the balancer brings each disk to its target before it stops: 5 by default, 1 for the closest <!-- experimental: cephcare -->
 | **Storage pool** | Where LXD keeps instances' disks: on Ceph (shared by all members) or on one member's local disks (ZFS, LVM, btrfs or a folder) |
 | **Volume** | A disk in a storage pool. A **custom volume** is one you make yourself and attach to instances |
 | **Snapshot** | A copy of an instance or volume as it was at a moment, to go back to |

@@ -7,8 +7,8 @@ metrics; Ceph care asks Ceph, with a key of its own, for the reasons.
 **It's experimental:** switched off unless you turn it on, and it may change or be removed.
 **What it does today:** it explains Ceph's warnings, shows what Ceph is doing right now,
 shows [where the space goes](#see-where-the-space-goes) and why one disk fills before the
-others, and [suggests what to do](#follow-a-suggestion), with the commands. Running them
-for you, if you allow it, comes next.
+others, and [suggests what to do](#follow-a-suggestion), with the commands (you run them
+yourself). Ceph care may later offer to run them for you, if you allow it.
 
 ![Ceph care explaining a down disk and its degraded data](../screenshots/cephcare-health.png)
 
@@ -222,31 +222,66 @@ commands that put things back, where there are any. Copying needs the page on ht
 on the machine itself); otherwise select the text. Nothing runs when you paste: press
 Enter yourself.
 
+The balancer suggestions are steps, in order. The last two (room for a failed disk, the
+spare space) are separate, longer-term options: pick what suits you.
+
 The suggestions you may see:
 
-- **Move some of a pool's placement groups (PGs) to the other disk on a member.** When a
-  disk holds more than its share and the balancer can't fix it (members of different
-  sizes, each holding a copy), the page picks the PGs to move to the emptier disk on the
-  same member, so every member still holds a copy. Each line is
-  `sudo microceph.ceph osd pg-upmap-items <pg> <from> <to>` and moves one PG; Ceph copies
-  it in the background. Moves Ceph already has for those PGs are kept, and the undo puts
-  them back.
+- **Turn the balancer on**, or **let it even out the disks more closely** (its
+  [tolerance](../GLOSSARY.md), `upmap_max_deviation`, down to 1 PG): tried before anything
+  by hand. If `sudo microceph.ceph osd dump | grep require_min_compat_client` says older
+  than luminous, `sudo microceph.ceph features` shows whether any older clients are
+  connected; if none are, `sudo microceph.ceph osd set-require-min-compat-client
+  luminous`, otherwise ask first. Moving PGs by hand needs the same.
 - **Turn the balancer off, to move PGs by hand.** With the balancer on, it removes
   hand-made moves it disagrees with, usually within a minute. Only when it says it has
   nothing more it can do does the page suggest turning it off
-  (`sudo microceph.ceph balancer off`, for every pool, until you turn it on). Turn it on
-  again when the disks change, e.g. after adding one; it may then undo hand-made moves.
-- **Turn the balancer on**, or **let it even out the disks more closely** (its tolerance,
-  `upmap_max_deviation`, down to 1 PG): tried before anything by hand.
+  (`sudo microceph.ceph balancer off`). It stays off for every pool, across restarts,
+  until you turn it on, and Ceph shows no warning meanwhile (the space section's balancer
+  card says it's off). Turn it on again when the disks change, e.g. after adding one; it
+  may then undo hand-made moves.
+- **Move some of a pool's placement groups (PGs) to the other disk on a member.** When one
+  disk on a member is much fuller than the other disk there, and the balancer can't fix it
+  (common when your members differ in size), the page picks a few PGs to move from the
+  fuller disk to the emptier one. They stay on the same member, so every member still
+  holds a copy. Each line is `sudo microceph.ceph osd pg-upmap-items <pg> <from> <to>`:
+  for example `… 1.0 2 9` moves PG `1.0`'s copy from `osd.2` to `osd.9` (the disks' numbers,
+  as in the **Disks** table). Each line replaces any moves already set on that PG, so the
+  command includes them, and the undo restores them as they were when the page loaded.
 - **Make room for a failed disk:** how much data to free, or how big a disk to add to each
-  member, so a failed disk's data would fit on its member's other disks.
-- **Use the bigger member's spare space:** how much to add to the smaller members.
+  member, so a failed disk's data would fit on its member's other disks. Nothing is wrong
+  now; it's about being ready.
+- **Use the bigger member's spare space:** how much to add to the smaller members. A disk
+  big enough for this and the suggestion above covers both.
 
-Before moving data, reload the page so the commands match the cluster as it is, and make
-sure **Right now** shows every PG active+clean and nothing recovering
+To add a disk, find it on that member with `sudo microceph disk list` (the ones it can
+use) and `lsblk` (which is which), prefer its `/dev/disk/by-id/…` name (`sdX` names can
+change after a reboot), and replace `/dev/sdX` in the command. Everything on that disk is
+lost. Ceph then moves data onto it for a while.
+
+### Before you run a move
+
+Reload the page so the commands match the cluster as it is now (don't keep them for
+later), and make sure **Right now** shows every PG active+clean and nothing recovering
 (`sudo microceph.ceph pg stat`). The page suggests no moves while a disk is down or a
-pool's PG count is changing. `sudo microceph.ceph -s` shows the progress; after a while
-the page shows the new spread.
+pool's PG count is changing. Pasting all the lines at once is fine, as Ceph limits how
+much it copies at a time; to go slower, run one, wait for every PG to be active+clean
+again, then run the next.
+
+### What happens next
+
+Each line returns at once; Ceph then copies that PG in the background, from minutes to
+hours depending on its size, the disks and the network. Your instances keep working, if a
+little slower on busy disks. Ceph keeps the old copy in use until the new one is
+complete, so your data never has a copy fewer while it moves. `sudo microceph.ceph -s`
+shows the progress: PGs *remapped* and *backfilling*, and objects *misplaced*. It's done
+when every PG is active+clean again; this page then shows the disks nearer each other.
+
+To back out, even halfway, run the **Undo** lines: Ceph cancels the moves and the PGs go
+back where they were. Undoing a move that has finished copies the data back, which takes
+as long as the move did; undoing a setting (the balancer, its tolerance) changes only the
+setting, and data already moved stays. If a new warning appears while it's copying, stop
+running further lines.
 
 ## When it doesn't connect
 
