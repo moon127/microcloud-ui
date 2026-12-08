@@ -131,7 +131,7 @@ describe("Host devices tab", () => {
     const add = vi.spyOn(api, "addHostDevice").mockResolvedValue(ok);
     open();
     fireEvent.click(await screen.findByRole("button", { name: "Add host path" }));
-    expect(dialog().getByText(/Evacuating m1 will stop it/)).toBeInTheDocument();
+    expect(await dialog().findByText(/Evacuating m1 will stop it/)).toBeInTheDocument(); // after the member loads (flaky on CI)
     fireEvent.click(dialog().getByRole("button", { name: "Add" }));
     expect(dialog().getByRole("alert")).toHaveTextContent("absolute, without ..");
     fireEvent.change(dialog().getByLabelText(/^Path on m1/), { target: { value: "/srv/../etc" } });
