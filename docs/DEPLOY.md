@@ -319,6 +319,76 @@ sudo microovn.ovs-vsctl set open . other_config:flow-restore-wait=false
 Seen after an upgrade to Ubuntu 26.04; clearing it on all three members brought DHCP,
 gateways and external traffic back.
 
+### The app says LXD can't be reached, or `lxc` hangs (an LXD update stuck partway)
+
+LXD is installed as a *snap*: a package that updates itself in the background (snap calls
+an update a *refresh*). In a cluster, a member that has refreshed waits for all the others
+to reach the same version. Until then its API accepts connections but never replies:
+`lxc` commands on it hang, and the app's pages time out or say LXD can't be reached. If
+one member can't refresh, the others can wait for days, until snapd forces the refresh.
+
+The usual reason is an `lxc` command still running on that member, such as a shell
+opened with `lxc exec … bash` or `lxc shell` and left open, or a script or cron job
+calling `lxc`: snapd won't refresh a snap while one of its commands is running.
+
+Log in to each member (each machine in your MicroCloud) and run:
+
+```
+snap list lxd
+snap warnings
+```
+
+Read the **Notes** column. A member that refreshed shows `waiting`; the stuck one shows
+`error` and an older **Rev**:
+
+```
+Name  Version         Rev    Tracking   Publisher   Notes
+lxd   6.10.3-294ca4a  41632  6/stable   canonical✓  in-cohort,waiting    (refreshed)
+lxd   6.10.2-fa810fd  41487  6/stable   canonical✓  in-cohort,error      (stuck)
+```
+
+On the stuck member, `snap warnings` says `cannot refresh (lxd) due running apps`. (An
+older snapd may not show these notes: the member whose Rev differs from the others is the
+stuck one, and `snap changes lxd` shows its failed refresh.)
+
+On the stuck member:
+
+1. Close any terminal still running `lxc exec` or `lxc shell`. If you can't find it, list
+   the `lxc` commands still running and stop them with `sudo kill <number>`, using the
+   first column. Your instances keep running: this only ends those commands.
+
+   ```
+   pgrep -af '/snap/lxd/.*/lxc|lxc (exec|shell|console|monitor)'
+   ```
+
+2. Refresh LXD by hand. `--cohort=+` keeps every member on exactly the same version; it
+   also sticks for later refreshes, which is what LXD advises for clusters
+   (`--leave-cohort` undoes it).
+
+   ```
+   sudo snap refresh lxd --cohort=+
+   ```
+
+The other members carry on by themselves within a few minutes. From a member that answers
+(`lxc` hangs on one still waiting), `lxc cluster list` shows every member ONLINE again.
+
+**To keep refreshes out of working hours**, give every member the same maintenance window
+(here Sundays 02:00 to 04:00). It applies to every snap on the machine, not just LXD.
+Members don't refresh at the same moment, so a short wait inside the window is normal.
+Keep every member on the same timezone.
+
+```
+sudo snap set system refresh.timer=sun,02:00-04:00
+```
+
+Or hold LXD and refresh it yourself, one member at a time. `--hold` stops LXD's
+automatic updates until you refresh it, so remember to:
+
+```
+sudo snap refresh --hold lxd
+sudo snap refresh lxd --cohort=+      # later, when you choose
+```
+
 ## Upgrading from older releases
 
 Upgrading from the previous release needs nothing beyond the usual steps. Skipping
