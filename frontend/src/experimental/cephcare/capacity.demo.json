@@ -1,0 +1,226 @@
+{
+ "error": "",
+ "ratios": {
+  "nearfull": 0.85,
+  "backfillfull": 0.9,
+  "full": 0.95
+ },
+ "raw": {
+  "total": 5368709120000.0,
+  "used": 3517578215424.0
+ },
+ "layout": {
+  "pool": "lxd_remote",
+  "copies": 3,
+  "erasure": false,
+  "domain": "host",
+  "buckets": 3,
+  "one_each": true
+ },
+ "headroom": {
+  "to_nearfull": 42897295310.04878,
+  "first": "osd.2",
+  "to_full": 193273528320.0,
+  "pool": "lxd_remote"
+ },
+ "unusable": [
+  {
+   "host": "node-3",
+   "bytes": 536870912000.0
+  }
+ ],
+ "findings": [
+  {
+   "level": "warning",
+   "kind": "failure",
+   "title": "A failed disk's data wouldn't fit",
+   "text": "If osd.1 failed, Ceph would copy its data to the other disks on its member once it marks the disk out (normally after 10 minutes): osd.0 would need more than it can hold. Ceph stops copying onto a disk at backfillfull (90.0%), so the data would stay a copy short until the disk is replaced or space is freed, and the disks taking it would be left at about backfillfull, with little room before the full ratio (95.0%), where Ceph stops writes. The same is true of every disk. Nothing is lost while every disk works; if one fails, replace it promptly. To be ready for a failure, add a disk to that member or free space. (An estimate.)"
+  },
+  {
+   "level": "info",
+   "kind": "fullest",
+   "title": "The fullest disk is osd.2 on node-2, at 82.0%",
+   "text": "That's close to nearfull (85.0%). The disks range from 54.6% (osd.4) to 82.0%; all together they're 65.5% used, counting every copy. About 40.0 GiB more data in lxd_remote takes osd.2 to nearfull, the first warning (an estimate: new data spread the way the current data is). Ceph's own figure for what fits before the first disk is full is 180 GiB; don't plan on all of it.",
+   "osd": "osd.2"
+  },
+  {
+   "level": "info",
+   "kind": "one-copy-each",
+   "title": "Bigger members can't use all their space",
+   "text": "lxd_remote keeps 3 copies, one on each of the 3 members, so every member holds the same data, whatever the size of its disks. The smallest member sets the limit: the extra on node-3 (500 GiB) can't be filled by this pool, so those members' disks look emptier than the others. That's expected, not a fault. Adding a disk to a smaller member, or adding a member, lets this pool use more of it."
+  },
+  {
+   "level": "info",
+   "kind": "uneven",
+   "title": "osd.2 holds more than its share",
+   "text": "osd.2 holds 46.0 GiB more than its share of node-2's data (shared out by disk size): 82.0% full, where an even spread would make it 72.8%. It carries 24 of lxd_remote's placement groups (PGs) where its size calls for about 21; each is about 17.0 GiB, so a few extra make a big difference.",
+   "osd": "osd.2"
+  },
+  {
+   "level": "info",
+   "kind": "pg-size",
+   "title": "lxd_remote's placement groups are big for the smallest disk",
+   "text": "Each of its 64 PGs holds about 17.0 GiB, 3.4% of osd.0. Ceph places and moves data a whole PG at a time, so each disk's fill moves in steps about that big. More PGs make each one smaller: Ceph's autoscaler would pick 128, but only changes a pool's PG count by itself when it's off by a factor of three (by default). Changing it by hand moves a lot of data."
+  },
+  {
+   "level": "info",
+   "kind": "balancer",
+   "title": "The balancer",
+   "text": "It's on, and stops once each disk is within 1 PG of its target. Ceph's own words: \"Unable to find further optimization, or pool(s) pg_num is decreasing, or distribution is already perfect\". Yet osd.2 carries more PGs than its share on its member. The balancer works out each disk's target from the sizes of all the disks (times any reweight), but with one copy per member, members of different sizes can't all meet those targets, which can leave it with nothing it can do. Turning it off and on won't change that."
+  }
+ ],
+ "hosts": [
+  {
+   "name": "node-1",
+   "total": 1610612736000.0,
+   "used": 1172526071808.0,
+   "osds": [
+    {
+     "id": 0,
+     "name": "osd.0",
+     "total": 536870912000.0,
+     "used": 385473314816.0,
+     "ratio": 0.718,
+     "fair_ratio": 0.728,
+     "up": true,
+     "in": true,
+     "reweight": 1.0,
+     "weight": 0.48828125,
+     "pgs": 10,
+     "pool_pgs": 21,
+     "fair_pgs": 21.333333333333332,
+     "device_class": "ssd",
+     "if_fails": 1.092,
+     "fails_to": "osd.1"
+    },
+    {
+     "id": 1,
+     "name": "osd.1",
+     "total": 1073741824000.0,
+     "used": 787052756992.0,
+     "ratio": 0.733,
+     "fair_ratio": 0.728,
+     "up": true,
+     "in": true,
+     "reweight": 1.0,
+     "weight": 0.9765625,
+     "pgs": 10,
+     "pool_pgs": 43,
+     "fair_pgs": 42.666666666666664,
+     "device_class": "ssd",
+     "if_fails": 2.184,
+     "fails_to": "osd.0"
+    }
+   ]
+  },
+  {
+   "name": "node-2",
+   "total": 1610612736000.0,
+   "used": 1172526071808.0,
+   "osds": [
+    {
+     "id": 2,
+     "name": "osd.2",
+     "total": 536870912000.0,
+     "used": 440234147840.0,
+     "ratio": 0.82,
+     "fair_ratio": 0.728,
+     "up": true,
+     "in": true,
+     "reweight": 1.0,
+     "weight": 0.48828125,
+     "pgs": 10,
+     "pool_pgs": 24,
+     "fair_pgs": 21.333333333333332,
+     "device_class": "ssd",
+     "if_fails": 1.092,
+     "fails_to": "osd.3"
+    },
+    {
+     "id": 3,
+     "name": "osd.3",
+     "total": 1073741824000.0,
+     "used": 732291923968.0,
+     "ratio": 0.682,
+     "fair_ratio": 0.728,
+     "up": true,
+     "in": true,
+     "reweight": 1.0,
+     "weight": 0.9765625,
+     "pgs": 10,
+     "pool_pgs": 40,
+     "fair_pgs": 42.666666666666664,
+     "device_class": "ssd",
+     "if_fails": 2.184,
+     "fails_to": "osd.2"
+    }
+   ]
+  },
+  {
+   "name": "node-3",
+   "total": 2147483648000.0,
+   "used": 1172526071808.0,
+   "osds": [
+    {
+     "id": 4,
+     "name": "osd.4",
+     "total": 1073741824000.0,
+     "used": 586263035904.0,
+     "ratio": 0.546,
+     "fair_ratio": 0.546,
+     "up": true,
+     "in": true,
+     "reweight": 1.0,
+     "weight": 0.9765625,
+     "pgs": 10,
+     "pool_pgs": 32,
+     "fair_pgs": 32.0,
+     "device_class": "ssd",
+     "if_fails": 1.092,
+     "fails_to": "osd.5"
+    },
+    {
+     "id": 5,
+     "name": "osd.5",
+     "total": 1073741824000.0,
+     "used": 586263035904.0,
+     "ratio": 0.546,
+     "fair_ratio": 0.546,
+     "up": true,
+     "in": true,
+     "reweight": 1.0,
+     "weight": 0.9765625,
+     "pgs": 10,
+     "pool_pgs": 32,
+     "fair_pgs": 32.0,
+     "device_class": "ssd",
+     "if_fails": 1.092,
+     "fails_to": "osd.4"
+    }
+   ]
+  }
+ ],
+ "pools": [
+  {
+   "name": "lxd_remote",
+   "app": "rbd",
+   "copies": 3,
+   "min_copies": 2,
+   "erasure": false,
+   "stored": 1172526071808.0,
+   "used": 3517578215424.0,
+   "max_avail": 193273528320.0,
+   "quota": 0.0,
+   "pgs": 64,
+   "pg_ideal": 128,
+   "autoscale": "on",
+   "pg_bytes": 18253611008.0
+  }
+ ],
+ "balancer": {
+  "active": true,
+  "mode": "upmap",
+  "deviation": 1,
+  "result": "Unable to find further optimization, or pool(s) pg_num is decreasing, or distribution is already perfect"
+ }
+}

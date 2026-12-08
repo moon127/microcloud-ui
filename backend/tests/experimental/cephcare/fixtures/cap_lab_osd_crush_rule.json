@@ -1,0 +1,82 @@
+[
+ {
+  "rule_id": 0,
+  "rule_name": "replicated_rule",
+  "steps": [
+   {
+    "item": -1,
+    "item_name": "default",
+    "op": "take"
+   },
+   {
+    "num": 0,
+    "op": "chooseleaf_firstn",
+    "type": "host"
+   },
+   {
+    "op": "emit"
+   }
+  ],
+  "type": 1
+ },
+ {
+  "rule_id": 1,
+  "rule_name": "microceph_auto_osd",
+  "steps": [
+   {
+    "item": -1,
+    "item_name": "default",
+    "op": "take"
+   },
+   {
+    "num": 0,
+    "op": "choose_firstn",
+    "type": "osd"
+   },
+   {
+    "op": "emit"
+   }
+  ],
+  "type": 1
+ },
+ {
+  "rule_id": 2,
+  "rule_name": "microceph_auto_host",
+  "steps": [
+   {
+    "item": -1,
+    "item_name": "default",
+    "op": "take"
+   },
+   {
+    "num": 0,
+    "op": "chooseleaf_firstn",
+    "type": "host"
+   },
+   {
+    "op": "emit"
+   }
+  ],
+  "type": 1
+ },
+ {
+  "rule_id": 3,
+  "rule_name": "microceph_auto_rack",
+  "steps": [
+   {
+    "item": -1,
+    "item_name": "default",
+    "op": "take"
+   },
+   {
+    "num": 0,
+    "op": "chooseleaf_firstn",
+    "type": "rack"
+   },
+   {
+    "op": "emit"
+   }
+  ],
+  "type": 1
+ }
+]

@@ -45,6 +45,9 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Scrub, deep scrub** | Ceph's regular check that the copies match; a deep scrub reads every byte <!-- experimental: cephcare -->
 | **Quorum** | More than half of the monitors agreeing (two of three); without it Ceph stops <!-- experimental: cephcare -->
 | **Muted warning** | A Ceph health warning someone told Ceph to stop reporting for a while (`sudo microceph.ceph health mute`) <!-- experimental: cephcare -->
+| **Nearfull, backfillfull, full** | The three fill levels Ceph acts on for each disk: a warning (85%), no more data copied onto it (90%), and writes stopped (95%) <!-- experimental: cephcare -->
+| **Balancer** | Ceph's tool that evens out how full the disks are by moving placement groups between them <!-- experimental: cephcare -->
+| **Reweight** | A number from 0 to 1 that tells Ceph to put less on a disk than its size suggests; 1 is normal <!-- experimental: cephcare -->
 | **Storage pool** | Where LXD keeps instances' disks: on Ceph (shared by all members) or on one member's local disks (ZFS, LVM, btrfs or a folder) |
 | **Volume** | A disk in a storage pool. A **custom volume** is one you make yourself and attach to instances |
 | **Snapshot** | A copy of an instance or volume as it was at a moment, to go back to |

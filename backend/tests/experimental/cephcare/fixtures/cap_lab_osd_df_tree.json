@@ -1,0 +1,89 @@
+{
+ "nodes": [
+  {
+   "children": [
+    -2
+   ],
+   "id": -1,
+   "kb": 9437184,
+   "kb_used": 1984760,
+   "name": "default",
+   "pgs": 0,
+   "reweight": -1,
+   "type": "root",
+   "utilization": 21.031273735894096,
+   "var": 1
+  },
+  {
+   "children": [
+    3,
+    2,
+    1
+   ],
+   "id": -2,
+   "kb": 9437184,
+   "kb_used": 1984760,
+   "name": "node-1",
+   "pgs": 0,
+   "reweight": -1,
+   "type": "host",
+   "utilization": 21.031273735894096,
+   "var": 1
+  },
+  {
+   "crush_weight": 0.002899169921875,
+   "device_class": "hdd",
+   "id": 1,
+   "kb": 3145728,
+   "kb_used": 661584,
+   "name": "osd.1",
+   "pgs": 33,
+   "reweight": 1,
+   "status": "up",
+   "type": "osd",
+   "utilization": 21.03118896484375,
+   "var": 0.999995969285959
+  },
+  {
+   "crush_weight": 0.002899169921875,
+   "device_class": "hdd",
+   "id": 2,
+   "kb": 3145728,
+   "kb_used": 661584,
+   "name": "osd.2",
+   "pgs": 33,
+   "reweight": 1,
+   "status": "up",
+   "type": "osd",
+   "utilization": 21.03118896484375,
+   "var": 0.999995969285959
+  },
+  {
+   "crush_weight": 0.002899169921875,
+   "device_class": "hdd",
+   "id": 3,
+   "kb": 3145728,
+   "kb_used": 661592,
+   "name": "osd.3",
+   "pgs": 33,
+   "reweight": 1,
+   "status": "up",
+   "type": "osd",
+   "utilization": 21.031443277994793,
+   "var": 1.0000080614280822
+  }
+ ],
+ "stray": [],
+ "summary": {
+  "average_utilization": 21.031273735894096,
+  "dev": 0.0001198843690982124,
+  "max_var": 1.0000080614280822,
+  "min_var": 0.999995969285959,
+  "total_kb": 9437184,
+  "total_kb_avail": 7452424,
+  "total_kb_used": 1984760,
+  "total_kb_used_data": 1845876,
+  "total_kb_used_meta": 138769,
+  "total_kb_used_omap": 46
+ }
+}

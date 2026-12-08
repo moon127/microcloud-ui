@@ -1,0 +1,565 @@
+{
+ "pg_stats": [
+  {
+   "acting": [
+    1,
+    2,
+    3
+   ],
+   "pgid": "1.0",
+   "stat_sum": {
+    "num_bytes": 459280
+   },
+   "state": "active+clean",
+   "up": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.0",
+   "stat_sum": {
+    "num_bytes": 104857600
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "acting": [
+    2,
+    3,
+    1
+   ],
+   "pgid": "4.1",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    2,
+    3,
+    1
+   ]
+  },
+  {
+   "acting": [
+    1,
+    3,
+    2
+   ],
+   "pgid": "4.2",
+   "stat_sum": {
+    "num_bytes": 104857600
+   },
+   "state": "active+clean",
+   "up": [
+    1,
+    3,
+    2
+   ]
+  },
+  {
+   "acting": [
+    1,
+    3,
+    2
+   ],
+   "pgid": "4.3",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    1,
+    3,
+    2
+   ]
+  },
+  {
+   "acting": [
+    1,
+    2,
+    3
+   ],
+   "pgid": "4.4",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.5",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.6",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "acting": [
+    1,
+    3,
+    2
+   ],
+   "pgid": "4.7",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    1,
+    3,
+    2
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.8",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "acting": [
+    1,
+    3,
+    2
+   ],
+   "pgid": "4.9",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    1,
+    3,
+    2
+   ]
+  },
+  {
+   "acting": [
+    2,
+    3,
+    1
+   ],
+   "pgid": "4.a",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    2,
+    3,
+    1
+   ]
+  },
+  {
+   "acting": [
+    2,
+    1,
+    3
+   ],
+   "pgid": "4.b",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    2,
+    1,
+    3
+   ]
+  },
+  {
+   "acting": [
+    1,
+    3,
+    2
+   ],
+   "pgid": "4.c",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    1,
+    3,
+    2
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.d",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "acting": [
+    2,
+    3,
+    1
+   ],
+   "pgid": "4.e",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    2,
+    3,
+    1
+   ]
+  },
+  {
+   "acting": [
+    1,
+    3,
+    2
+   ],
+   "pgid": "4.f",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    1,
+    3,
+    2
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.10",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "acting": [
+    3,
+    2,
+    1
+   ],
+   "pgid": "4.11",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    2,
+    1
+   ]
+  },
+  {
+   "acting": [
+    1,
+    3,
+    2
+   ],
+   "pgid": "4.12",
+   "stat_sum": {
+    "num_bytes": 104857600
+   },
+   "state": "active+clean",
+   "up": [
+    1,
+    3,
+    2
+   ]
+  },
+  {
+   "acting": [
+    2,
+    3,
+    1
+   ],
+   "pgid": "4.13",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    2,
+    3,
+    1
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.14",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.15",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.16",
+   "stat_sum": {
+    "num_bytes": 104857600
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.17",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "acting": [
+    2,
+    1,
+    3
+   ],
+   "pgid": "4.18",
+   "stat_sum": {
+    "num_bytes": 104857600
+   },
+   "state": "active+clean",
+   "up": [
+    2,
+    1,
+    3
+   ]
+  },
+  {
+   "acting": [
+    3,
+    2,
+    1
+   ],
+   "pgid": "4.19",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    2,
+    1
+   ]
+  },
+  {
+   "acting": [
+    2,
+    3,
+    1
+   ],
+   "pgid": "4.1a",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    2,
+    3,
+    1
+   ]
+  },
+  {
+   "acting": [
+    2,
+    3,
+    1
+   ],
+   "pgid": "4.1b",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    2,
+    3,
+    1
+   ]
+  },
+  {
+   "acting": [
+    2,
+    1,
+    3
+   ],
+   "pgid": "4.1c",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    2,
+    1,
+    3
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.1d",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "acting": [
+    1,
+    3,
+    2
+   ],
+   "pgid": "4.1e",
+   "stat_sum": {
+    "num_bytes": 0
+   },
+   "state": "active+clean",
+   "up": [
+    1,
+    3,
+    2
+   ]
+  },
+  {
+   "acting": [
+    3,
+    1,
+    2
+   ],
+   "pgid": "4.1f",
+   "stat_sum": {
+    "num_bytes": 104857600
+   },
+   "state": "active+clean",
+   "up": [
+    3,
+    1,
+    2
+   ]
+  }
+ ]
+}

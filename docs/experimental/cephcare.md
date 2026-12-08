@@ -5,9 +5,9 @@ plain words, with what to do. The Ceph page already shows the symptoms from Ceph
 metrics; Ceph care asks Ceph, with a key of its own, for the reasons.
 
 **It's experimental:** switched off unless you turn it on, and it may change or be removed.
-**What it does today:** it explains Ceph's warnings and shows what Ceph is doing right
-now. Where the space goes and why one disk fills before the others, suggestions and, if
-you allow it, actions come next.
+**What it does today:** it explains Ceph's warnings, shows what Ceph is doing right now,
+and shows where the space goes and why one disk fills before the others. Suggestions and,
+if you allow it, actions come next.
 
 ![Ceph care explaining a down disk and its degraded data](../screenshots/cephcare-health.png)
 
@@ -133,6 +133,44 @@ running one. Ceph care's own key can't run them.
 Ceph's detail lines can name members and their addresses (a monitor that's down, a slow
 network link). Everyone with a cluster-wide role sees them, as they see the members on
 other pages.
+
+## See where the space goes
+
+**Space and balance**, under the warnings, answers "how much more fits?" and "why is this
+one disk so full?". It's read once a minute.
+
+![Ceph care explaining why one disk fills first](../screenshots/cephcare-space.png)
+
+The first line says how much of the disks is used, which pool uses most of it, and about
+how much more data fits before the first warning (the first disk reaching nearfull),
+beside Ceph's own figure for what fits before a disk is full. Ceph's figure is the one
+Ceph acts on; the first-warning figure is an estimate from how the data is spread now.
+
+Then a card for each thing worth knowing, the most serious first:
+
+- **The fullest disk**, against the three ratios Ceph acts on: nearfull (a warning,
+  85%), backfillfull (Ceph stops copying data onto it, 90%) and full (writes stop, 95%).
+- **Bigger members can't use all their space.** With 3 copies on 3 members, every member
+  holds one copy of everything, so the smallest member sets the limit and a bigger
+  member's extra space stays empty. That's expected, not a fault.
+- **A disk holding more than its share**: how full it would be with the data spread
+  evenly by size, and how many of the main pool's placement groups (PGs) it carries
+  against its share. Ceph moves data a whole PG at a time, so with big PGs and small
+  disks the spread can't be perfect.
+- **A failed disk's data**: where it would go once Ceph marks the failed disk out (after
+  10 minutes), and whether it fits. On a member with two disks and one copy per member,
+  it has to fit on the member's other disk, which often isn't possible.
+- **The balancer**, Ceph's tool that evens out the disks: whether it's on, what it says,
+  and why it may report nothing to do while a disk is still over its share.
+
+The **Disks** table shows every disk by member: size, how full it is, how full it would
+be with an even spread, the main pool's PGs on it against its share, and what its failure
+would mean. **Pools** shows each pool's data, the space its copies take on the disks,
+what Ceph says still fits, and its PGs.
+
+These are numbers to plan with. To act on them: free space, add a disk (to a smaller
+member first, when the members differ in size), or ask on MicroCeph's forum before
+changing weights or PG counts. Each of those moves data around.
 
 ## When it doesn't connect
 

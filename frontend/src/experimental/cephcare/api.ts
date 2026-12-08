@@ -59,3 +59,65 @@ export interface CephCareHealth {
 }
 
 export const fetchCephCareHealth = () => api<CephCareHealth>("/api/experimental/cephcare/health");
+
+/** One plain-words finding about space and balance (C2). */
+export interface CephFinding {
+  level: "ok" | "info" | "warning" | "error";
+  kind: string;
+  title: string;
+  text: string;
+  osd?: string;
+}
+
+export interface CephDisk {
+  id: number;
+  name: string;
+  total: number;
+  used: number;
+  ratio: number;
+  /** how full it would be with the data spread by size */
+  fair_ratio: number;
+  up: boolean;
+  in: boolean;
+  reweight: number;
+  weight: number;
+  pgs: number;
+  /** the main pool's PGs on it, and its share of them by size */
+  pool_pgs: number;
+  fair_pgs: number;
+  device_class: string;
+  /** how full the disks taking its data would be if it failed; null: nowhere to go */
+  if_fails: number | null;
+  /** the disk that would end up fullest taking it */
+  fails_to: string;
+}
+
+export interface CephCareCapacity {
+  error: string;
+  ratios: { nearfull: number; backfillfull: number; full: number };
+  raw: { total: number; used: number };
+  layout: { pool: string; copies: number; erasure: boolean; domain: string; buckets: number; one_each: boolean };
+  headroom: { to_nearfull: number; first: string; to_full: number; pool: string };
+  unusable: { host: string; bytes: number }[];
+  findings: CephFinding[];
+  /** a member's name, or "" for disks outside any member */
+  hosts: { name: string; total: number; used: number; osds: CephDisk[] }[];
+  pools: {
+    name: string;
+    app: string;
+    copies: number;
+    min_copies: number;
+    erasure: boolean;
+    stored: number;
+    used: number;
+    max_avail: number;
+    quota: number;
+    pgs: number;
+    pg_ideal: number;
+    autoscale: string;
+    pg_bytes: number;
+  }[];
+  balancer: { active: boolean; mode: string; deviation: number; result: string };
+}
+
+export const fetchCephCareCapacity = () => api<CephCareCapacity>("/api/experimental/cephcare/capacity");

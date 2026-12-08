@@ -1,7 +1,9 @@
+import capacity from "./capacity.demo.json" with { type: "json" };
 import health from "./health.demo.json" with { type: "json" };
 
 /** Ceph care's demo data (experimental, D110), for the screenshots. The health answer is
- *  the backend's, for a lab cluster with a disk down (test_health.py keeps it current). */
+ *  the backend's, for a lab cluster with a disk down; the capacity answer the backend's for
+ *  an invented cluster (test_health.py and test_capacity.py keep them current). */
 export const CEPHCARE_DEMO: Record<string, unknown> = {
   "/api/experimental/cephcare/status": {
     command: "ceph",
@@ -17,4 +19,5 @@ export const CEPHCARE_DEMO: Record<string, unknown> = {
     },
   },
   "/api/experimental/cephcare/health": health,
+  "/api/experimental/cephcare/capacity": capacity,
 };

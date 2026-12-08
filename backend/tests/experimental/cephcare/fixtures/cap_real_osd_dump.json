@@ -1,0 +1,91 @@
+{
+ "backfillfull_ratio": 0.8999999761581421,
+ "full_ratio": 0.949999988079071,
+ "nearfull_ratio": 0.8500000238418579,
+ "osds": [
+  {
+   "in": 1,
+   "osd": 1,
+   "up": 1
+  },
+  {
+   "in": 1,
+   "osd": 2,
+   "up": 1
+  },
+  {
+   "in": 1,
+   "osd": 3,
+   "up": 1
+  },
+  {
+   "in": 1,
+   "osd": 4,
+   "up": 1
+  },
+  {
+   "in": 1,
+   "osd": 6,
+   "up": 1
+  },
+  {
+   "in": 1,
+   "osd": 9,
+   "up": 1
+  }
+ ],
+ "pools": [
+  {
+   "application_metadata": {
+    "rbd": {}
+   },
+   "crush_rule": 2,
+   "min_size": 2,
+   "pg_num": 128,
+   "pool": 1,
+   "pool_name": "lxd_remote",
+   "quota_max_bytes": 0,
+   "size": 3
+  },
+  {
+   "application_metadata": {
+    "mgr": {}
+   },
+   "crush_rule": 2,
+   "min_size": 2,
+   "pg_num": 1,
+   "pool": 2,
+   "pool_name": ".mgr",
+   "quota_max_bytes": 0,
+   "size": 3
+  },
+  {
+   "application_metadata": {
+    "cephfs": {
+     "metadata": "lxd_cephfs"
+    }
+   },
+   "crush_rule": 2,
+   "min_size": 2,
+   "pg_num": 32,
+   "pool": 3,
+   "pool_name": "lxd_cephfs_meta",
+   "quota_max_bytes": 0,
+   "size": 3
+  },
+  {
+   "application_metadata": {
+    "cephfs": {
+     "data": "lxd_cephfs"
+    }
+   },
+   "crush_rule": 2,
+   "min_size": 2,
+   "pg_num": 32,
+   "pool": 4,
+   "pool_name": "lxd_cephfs_data",
+   "quota_max_bytes": 0,
+   "size": 3
+  }
+ ]
+}

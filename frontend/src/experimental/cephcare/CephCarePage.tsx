@@ -1,10 +1,19 @@
 import type { ReactNode } from "react";
 import { formatBytes } from "../../format";
 import { useApi } from "../../useApi";
-import { fetchCephCareHealth, fetchCephCareStatus, type CephCareHealth, type CephCareStatus, type CephCheck } from "./api";
+import {
+  fetchCephCareCapacity,
+  fetchCephCareHealth,
+  fetchCephCareStatus,
+  type CephCareCapacity,
+  type CephCareHealth,
+  type CephCareStatus,
+  type CephCheck,
+  type CephDisk,
+} from "./api";
 
 /** Ceph care (experimental, D110): Ceph's health checks explained and what Ceph is doing
- *  now (C1), then its connection: the ceph command, the key and the monitors, and what to
+ *  now (C1), where the space goes and why one disk fills first (C2), then its connection: the ceph command, the key and the monitors, and what to
  *  do about whichever is missing. */
 export default function CephCarePage() {
   const { data, error } = useApi("cephcare-status", fetchCephCareStatus, 30_000);
@@ -12,11 +21,12 @@ export default function CephCarePage() {
     <>
       <h1>Ceph care</h1>
       <p className="muted">
-        Ceph&apos;s own view of the cluster, read with a key of the app&apos;s own: what its warnings mean and what to do about
-        them. Experimental.
+        Ceph&apos;s own view of the cluster, read with a key of the app&apos;s own: what its warnings mean, where the space goes,
+        and what to do about it. Experimental.
       </p>
       {error && <p role="alert">{error}</p>}
       {data?.connected && <Health />}
+      {data?.connected && <Capacity />}
       {data && <Connection s={data} />}
     </>
   );
@@ -25,7 +35,10 @@ export default function CephCarePage() {
 function Check({ ok, label, children }: { ok: boolean; label: string; children: ReactNode }) {
   return (
     <li>
-      <span aria-label={ok ? "ok" : "missing"}>{ok ? "✓" : "✗"}</span> <strong>{label}:</strong> {children}
+      <span role="img" aria-label={ok ? "ok" : "missing"}>
+        {ok ? "✓" : "✗"}
+      </span>{" "}
+      <strong>{label}:</strong> {children}
     </li>
   );
 }
@@ -236,5 +249,163 @@ function Now({ n }: { n: CephCareHealth["now"] }) {
         </tbody>
       </table>
     </section>
+  );
+}
+
+const LEVEL: Record<string, string> = { error: "critical", warning: "warning", info: "info" };
+
+function Capacity() {
+  const { data, error } = useApi("cephcare-capacity", fetchCephCareCapacity, 60_000);
+  if (error) return <p role="alert">{error}</p>;
+  if (!data) return <p className="muted">Reading Ceph&apos;s space…</p>;
+  if (data.error) return <p role="alert">Couldn&apos;t read Ceph&apos;s space: {data.error}</p>;
+  const h = data.headroom;
+  return (
+    <section aria-labelledby="cc-space">
+      <h2 id="cc-space">Space and balance</h2>
+      <p>
+        {formatBytes(data.raw.used)} of {formatBytes(data.raw.total)} used on the disks (every copy counted)
+        {data.layout.pool && (
+          <>
+            , most of it by <code>{data.layout.pool}</code> ({data.layout.copies} {data.layout.erasure ? "shards" : "copies"}, one per{" "}
+            {data.layout.domain === "host" ? "member" : data.layout.domain})
+          </>
+        )}
+        .
+        {h.first && (
+          <>
+            {" "}
+            About <strong>{formatBytes(h.to_nearfull)}</strong> more data before the first warning ({h.first} reaching nearfull); Ceph&apos;s
+            own figure for what fits before a disk is full is {formatBytes(h.to_full)}.
+          </>
+        )}
+      </p>
+      {data.findings.map((f, i) => (
+        // by position: two findings can share a kind (the autoscaler's, one per pool; review)
+        <article key={i} className="card" aria-labelledby={`cc-f-${i}`}>
+          <h3 id={`cc-f-${i}`}>
+            {LEVEL[f.level] ? (
+              <span className={`badge ${LEVEL[f.level]}`}>{f.level}</span>
+            ) : (
+              <span role="img" aria-label="fine">
+                ✓
+              </span>
+            )}{" "}
+            {f.title}
+          </h3>
+          {/* plain text: Ceph's names (pools, members) are in it (review) */}
+          <p>{f.text}</p>
+        </article>
+      ))}
+      <Disks c={data} />
+      <Pools c={data} />
+    </section>
+  );
+}
+
+function Disks({ c }: { c: CephCareCapacity }) {
+  const near = c.ratios.nearfull * 100;
+  const fails = (d: CephDisk) =>
+    !d.up || !d.in
+      ? "–"
+      : d.if_fails == null
+        ? "stays a copy short"
+        : d.if_fails >= 1
+          ? `doesn't fit (${d.fails_to})`
+          : `${d.fails_to} at ${pct(d.if_fails)}`;
+  return (
+    <>
+      <h3>Disks</h3>
+      <p className="muted">
+        Nearfull at {pct(c.ratios.nearfull)}, backfillfull at {pct(c.ratios.backfillfull)}, full (writes stop) at {pct(c.ratios.full)}.
+        &quot;Even spread&quot; is how full each disk would be with the data shared by size
+        {c.layout.one_each && c.layout.domain === "host" ? " within its member" : ""}.
+      </p>
+      <div className="scroll">
+        <table aria-label="Disks">
+          <thead>
+            <tr>
+              <th>Member</th>
+              <th>Disk</th>
+              <th className="num">Size</th>
+              <th>Used</th>
+              <th className="num">Even spread</th>
+              {c.layout.pool && <th className="num">PGs of {c.layout.pool}</th>}
+              <th>If it fails</th>
+            </tr>
+          </thead>
+          <tbody>
+            {c.hosts.flatMap((h) =>
+              h.osds.map((d, i) => (
+                <tr key={d.id}>
+                  <td>{i === 0 ? h.name || "(no member)" : <span className="sr-only">{h.name || "(no member)"}</span>}</td>
+                  <td>
+                    {d.name}
+                    {!d.up && " (down)"}
+                    {d.up && !d.in && " (out)"}
+                    {d.in && d.reweight < 1 && <span className="muted"> reweight {d.reweight.toFixed(2)}</span>}
+                  </td>
+                  <td className="num">{formatBytes(d.total)}</td>
+                  <td>
+                    <meter min={0} max={100} low={near - 10} high={near} optimum={0} value={Math.min(d.ratio * 100, 100)} aria-label={`${d.name} used`} />{" "}
+                    {pct(d.ratio)}
+                  </td>
+                  <td className="num">{pct(d.fair_ratio)}</td>
+                  {c.layout.pool && (
+                    <td className="num">
+                      {d.pool_pgs} <span className="muted">of {d.fair_pgs.toFixed(1)}</span>
+                    </td>
+                  )}
+                  <td>{fails(d)}</td>
+                </tr>
+              )),
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function Pools({ c }: { c: CephCareCapacity }) {
+  return (
+    <>
+      <h3>Pools</h3>
+      <div className="scroll">
+        <table aria-label="Pools">
+          <thead>
+            <tr>
+              <th>Pool</th>
+              <th>Used by</th>
+              <th className="num">Copies</th>
+              <th className="num">Data</th>
+              <th className="num">On the disks</th>
+              <th className="num">Fits before full</th>
+              <th className="num">PGs</th>
+              <th className="num">Each PG</th>
+            </tr>
+          </thead>
+          <tbody>
+            {c.pools.map((p) => (
+              <tr key={p.name}>
+                <td>
+                  <code>{p.name}</code>
+                </td>
+                <td>{p.app || "–"}</td>
+                <td className="num">{p.copies}</td>
+                <td className="num">{formatBytes(p.stored)}</td>
+                <td className="num">{formatBytes(p.used)}</td>
+                <td className="num">{formatBytes(p.max_avail)}</td>
+                <td className="num">
+                  {p.pgs}
+                  {p.pg_ideal > 0 && p.pg_ideal !== p.pgs && <span className="muted"> (ideal {p.pg_ideal})</span>}
+                </td>
+                <td className="num">{p.pg_bytes ? formatBytes(p.pg_bytes) : "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

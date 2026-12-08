@@ -46,8 +46,12 @@ if mode == "garbage":
 if mode == "slow":
     time.sleep(30)
 cmd = args[args.index("--connect-timeout") + 2 : args.index("--format")]
-recorded = here / ("_".join(cmd) + ".json")  # a recorded answer beside it, if any
-if recorded.exists():
+recorded = here / ("_".join(cmd).replace("/", "_") + ".json")  # a recorded answer, if any
+if recorded.exists() and recorded.read_text() == "FAIL":
+    print(f"Error EINVAL: {cmd} failed", file=sys.stderr); sys.exit(22)
+elif recorded.exists() and recorded.read_text() == "HANG":
+    time.sleep(60)
+elif recorded.exists():
     print(recorded.read_text())
 elif cmd == ["status"]:
     print(json.dumps({"fsid": "f-1", "health": {"status": "HEALTH_WARN"}}))
