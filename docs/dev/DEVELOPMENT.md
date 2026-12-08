@@ -142,7 +142,18 @@ project`, `mcui user grant <name> <project> viewer|operator|admin` and `mcui use
 `/api/users` endpoints ([`docs/USERS.md`](../USERS.md)). Users live in the config's `data_dir`, so a server started with another
 config (or none) doesn't know them.
 
-Ceph care (experimental) on a Mac, through a Lima VM: [its guide](../experimental/cephcare.md#for-developers). <!-- experimental: cephcare -->
+**Ceph care (experimental) on a Mac.** It runs `ceph` locally; on a machine without it, point <!-- experimental: cephcare -->
+the app at a small Ubuntu VM that has it, with [Lima](https://lima-vm.io), sharing only the <!-- experimental: cephcare -->
+key's folder: <!-- experimental: cephcare -->
+ <!-- experimental: cephcare -->
+- `brew install lima` <!-- experimental: cephcare -->
+- `limactl start --name=ceph --set '.mounts=[{"location":"~/.config/mcui/ceph"}]' template://ubuntu-lts` <!-- experimental: cephcare -->
+- `limactl shell ceph sudo apt-get install -y ceph-common` <!-- experimental: cephcare -->
+- put the key at `~/.config/mcui/ceph/mcui.keyring` (`chmod 600`), made as in [the guide](../experimental/cephcare.md#give-it-a-key) <!-- experimental: cephcare -->
+- `MCUI_CEPH_COMMAND="limactl shell --workdir / ceph ceph" make serve` <!-- experimental: cephcare -->
+ <!-- experimental: cephcare -->
+`MCUI_CEPH_COMMAND` is an environment variable on purpose, never a setting: a command line <!-- experimental: cephcare -->
+editable in the UI would run anything on the server. <!-- experimental: cephcare -->
 
 ## Live tests and fixtures (run on a machine that reaches the cluster)
 

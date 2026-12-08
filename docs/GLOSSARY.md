@@ -37,6 +37,8 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 |---|---|
 | **Ceph, MicroCeph** | Storage spread over the members' disks, kept in three copies, so a disk or member can fail without losing data. MicroCeph is Canonical's packaging of Ceph |
 | **OSD** | One disk in Ceph |
+| **Monitor** | One of the Ceph services that keep the map of the cluster; clients ask them first. A MicroCloud runs one on each of its first three machines <!-- experimental: cephcare -->
+| **Keyring** | A file holding a Ceph key (cephx) and the client's name, e.g. `client.mcui`; whoever has it can do what that key allows <!-- experimental: cephcare -->
 | **Storage pool** | Where LXD keeps instances' disks: on Ceph (shared by all members) or on one member's local disks (ZFS, LVM, btrfs or a folder) |
 | **Volume** | A disk in a storage pool. A **custom volume** is one you make yourself and attach to instances |
 | **Snapshot** | A copy of an instance or volume as it was at a moment, to go back to |
