@@ -6,7 +6,8 @@ metrics; Ceph care asks Ceph, with a key of its own, for the reasons.
 
 **It's experimental:** switched off unless you turn it on, and it may change or be removed.
 **What it does today:** it explains Ceph's warnings, shows what Ceph is doing right now,
-and shows where the space goes and why one disk fills before the others. Suggestions and,
+and shows [where the space goes](#see-where-the-space-goes) and why one disk fills before
+the others. Suggestions and,
 if you allow it, actions come next.
 
 ![Ceph care explaining a down disk and its degraded data](../screenshots/cephcare-health.png)
@@ -101,7 +102,8 @@ To take the key away again, on a member: `sudo microceph.ceph auth rm client.mcu
 
 The page asks Ceph for its health every 30 seconds. With nothing wrong it says **Ceph
 reports nothing wrong**. Otherwise each warning gets a card, the most urgent first
-(errors, then data out of reach or at risk, then what can lead there), with:
+(Ceph's errors, marked **critical**, then data out of reach or at risk, then what can
+lead there), with:
 
 - a plain title and **Ceph says:** Ceph's own one-line summary;
 - **What it means**, **Why it matters** and **What to do**, with commands to run on a
@@ -137,40 +139,73 @@ other pages.
 ## See where the space goes
 
 **Space and balance**, under the warnings, answers "how much more fits?" and "why is this
-one disk so full?". It's read once a minute.
+one disk so full?". Ceph care asks Ceph for these numbers once a minute.
 
 ![Ceph care explaining why one disk fills first](../screenshots/cephcare-space.png)
 
-The first line says how much of the disks is used, which pool uses most of it, and about
-how much more data fits before the first warning (the first disk reaching nearfull),
-beside Ceph's own figure for what fits before a disk is full. Ceph's figure is the one
-Ceph acts on; the first-warning figure is an estimate from how the data is spread now.
+Ceph calls each disk an OSD; the page names them `osd.0`, `osd.1`… with the member each is
+on. The main pool is the one holding most data: on MicroCloud usually `lxd_remote`, where
+LXD keeps instances' disks.
 
-Then a card for each thing worth knowing, the most serious first:
+The first line says how much of the disks is used, counting every copy (with 3 copies,
+1 GiB of data takes 3 GiB of disk), then about how much more data you can write before
+the first warning (the first disk reaching nearfull). **Plan with that figure.** It's
+far smaller than the free space because the fullest disk reaches its limit first, and a
+bigger member's extra space can't be used (below). It's an estimate that assumes new
+data spreads the way the current data does. Beside it is Ceph's own figure for what fits
+before the first disk is full (the MAX AVAIL column of `sudo microceph.ceph df`); don't
+plan on all of it, as past nearfull there's little room left to copy a failed disk's data
+back.
 
-- **The fullest disk**, against the three ratios Ceph acts on: nearfull (a warning,
-  85%), backfillfull (Ceph stops copying data onto it, 90%) and full (writes stop, 95%).
+Then a card for each thing worth knowing, the most serious on your cluster first.
+**critical** means act now, **warning** act soon, **info** is something to know, and a
+✓ means that check is fine:
+
+- **The fullest disk**, against the three [fill levels](../GLOSSARY.md) Ceph acts on:
+  nearfull (a warning), backfillfull (Ceph stops copying data onto it) and full (writes
+  to its pools stop), 85%, 90% and 95% unless changed. The card is info close to
+  nearfull, a warning from nearfull, and critical from backfillfull: act then, before
+  full makes its pools read-only.
 - **Bigger members can't use all their space.** With 3 copies on 3 members, every member
   holds one copy of everything, so the smallest member sets the limit and a bigger
   member's extra space stays empty. That's expected, not a fault.
-- **A disk holding more than its share**: how full it would be with the data spread
-  evenly by size, and how many of the main pool's placement groups (PGs) it carries
-  against its share. Ceph moves data a whole PG at a time, so with big PGs and small
-  disks the spread can't be perfect.
-- **A failed disk's data**: where it would go once Ceph marks the failed disk out (after
-  10 minutes), and whether it fits. On a member with two disks and one copy per member,
-  it has to fit on the member's other disk, which often isn't possible.
+- **A disk holding more than its share**: how full it would be with its member's data
+  spread evenly by disk size, and how many of the main pool's placement groups (PGs) it
+  carries against its share. Ceph moves data a whole PG at a time, so with big PGs and
+  small disks the spread can't be perfect.
+- **A failed disk's data**: where it would go once Ceph marks the failed disk out
+  (normally after 10 minutes), and whether it fits. On a member with two disks and one
+  copy per member, it has to fit on the member's other disk, which often isn't possible.
+  With one disk per member there's nowhere on that member to copy it, so the data stays a
+  copy short until the disk is back or replaced; that's safe while the other copies are
+  fine. If this card is orange, nothing is wrong yet, but a failed disk would need
+  replacing quickly: add space or free some before it happens.
 - **The balancer**, Ceph's tool that evens out the disks: whether it's on, what it says,
   and why it may report nothing to do while a disk is still over its share.
 
 The **Disks** table shows every disk by member: size, how full it is, how full it would
 be with an even spread, the main pool's PGs on it against its share, and what its failure
-would mean. **Pools** shows each pool's data, the space its copies take on the disks,
-what Ceph says still fits, and its PGs.
+would mean (*osd.4 at 88%*: its data fits, and leaves that disk the fullest of those
+taking it; *doesn't fit*: see the card; *stays a copy short*: no other disk on its member
+can take it). A disk showing *reweight* below 1 has been told to take less than its size
+suggests; someone set that by hand. **Pools** shows each pool's data, the space its copies
+take on the disks, what Ceph says still fits, and its PGs.
 
-These are numbers to plan with. To act on them: free space, add a disk (to a smaller
-member first, when the members differ in size), or ask on MicroCeph's forum before
-changing weights or PG counts. Each of those moves data around.
+These are numbers to plan with. To act on them:
+
+- **Free space:** delete instances, snapshots, volumes or images you no longer need.
+  Files deleted inside an instance free Ceph's space only once its disk is trimmed (e.g.
+  `sudo fstrim -av` inside it).
+- **Add a disk**, on the smallest member first when the members differ in size:
+  `sudo microceph disk add /dev/sdX` on that member. Ceph then moves data onto it for a
+  while.
+- **Changing weights or PG counts:** ask first in [MicroCeph's chat
+  room](https://matrix.to/#/#ubuntu-ceph:matrix.org). Done wrong, it moves a lot of data
+  at once.
+
+To see the same numbers yourself, on a member: `sudo microceph.ceph df detail` (pools and
+what fits), `sudo microceph.ceph osd df tree` (each disk, its PGs and how full it is),
+`sudo microceph.ceph balancer status` and `sudo microceph.ceph osd pool autoscale-status`.
 
 ## When it doesn't connect
 
