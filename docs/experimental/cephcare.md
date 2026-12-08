@@ -7,8 +7,8 @@ metrics; Ceph care asks Ceph, with a key of its own, for the reasons.
 **It's experimental:** switched off unless you turn it on, and it may change or be removed.
 **What it does today:** it explains Ceph's warnings, shows what Ceph is doing right now,
 shows [where the space goes](#see-where-the-space-goes) and why one disk fills before the
-others, and [suggests what to do](#follow-a-suggestion), with the commands (you run them
-yourself). Ceph care may later offer to run them for you, if you allow it.
+others, and [suggests what to do](#follow-a-suggestion), with the commands. If you allow
+it, a cluster admin can [run a suggestion from the page](#let-ceph-care-run-a-suggestion).
 
 ![Ceph care explaining a down disk and its degraded data](../screenshots/cephcare-health.png)
 
@@ -232,8 +232,8 @@ what fits), `sudo microceph.ceph osd df tree` (each disk, its PGs and how full i
 ## Follow a suggestion
 
 Under the space cards, **Suggestions** lists what would help, one step at a time, each
-with the commands to run on a MicroCloud member. Ceph care never runs them: its key can
-only read. While the balancer can still do more, the suggestion is about the balancer;
+with the commands to run on a MicroCloud member. Ceph care doesn't run them unless you
+[allow it](#let-ceph-care-run-a-suggestion): its key can only read. While the balancer can still do more, the suggestion is about the balancer;
 moving data by hand comes only once it can't.
 
 ![Ceph care suggesting how to move data off a full disk](../screenshots/cephcare-suggest.png)
@@ -304,6 +304,59 @@ back where they were. Undoing a move that has finished copies the data back, whi
 as long as the move did; undoing a setting (the balancer, its tolerance) changes only the
 setting, and data already moved stays. If a new warning appears while it's copying, stop
 running further lines.
+
+## Let Ceph care run a suggestion
+
+Off unless you allow it: by default the page only shows commands. To let cluster admins
+run the balancer suggestions and the moves from the page, give Ceph care a second key,
+which can read like the first and change only those things: move placement groups, turn
+the balancer on or off and set its mode, and set its tolerance. Ceph refuses it anything
+else (tried on a test cluster: taking a disk out, changing a pool, setting a flag, other
+settings, listing keys).
+
+On any member:
+
+```
+(umask 077; sudo microceph.ceph auth get-or-create client.mcui-act mon 'allow r, allow command "osd pg-upmap-items", allow command "osd rm-pg-upmap-items", allow command "config set" with who=mgr name=mgr/balancer/upmap_max_deviation, allow command "config rm" with who=mgr name=mgr/balancer/upmap_max_deviation' mgr 'allow command "osd df", allow command "pg stat", allow command "pg ls-by-pool", allow command "balancer status", allow command "osd pool autoscale-status", allow command "balancer on", allow command "balancer off", allow command "balancer mode"' > mcui-act.keyring)
+```
+
+Copy it to the server running microcloud-ui, beside the first key, readable by the app
+alone (as for the first key, then delete the copy on the member):
+
+```
+sudo install -o mcui -g mcui -m 600 mcui-act.keyring /etc/mcui/ceph/mcui-act.keyring
+rm mcui-act.keyring
+```
+
+No restart: the **Actions** part of the page, under the suggestions, then says *On*, and
+the suggestions Ceph care can run get a **Run it from here…** button (adding a disk stays
+yours to do).
+
+![Ceph care's actions, with one to undo](../screenshots/cephcare-actions.png)
+
+When you press it, the page shows the exact commands and asks you to confirm. Ceph care
+then runs them only if, at that moment:
+
+- the suggestion is still there in a fresh look at the cluster (the page sends which
+  suggestion, never the commands);
+- every placement group is active+clean (scrubbing is fine), every disk is up and in, and
+  none is at or past backfillfull;
+- the last action or undo was more than 30 seconds ago, so Ceph's state has caught up;
+- for moves, the balancer is off (it would remove them).
+
+Otherwise it says why and runs nothing. Each action is listed under **Actions**, with who
+ran it and what Ceph answered, and written to the audit log (**Audit**). **Undo** runs
+its undo commands, without those checks, so you can back out halfway through a move. Only
+the newest action can be undone, newest first: an older one's undo would overwrite what
+came after it. For a move that stopped partway, it undoes only the moves that ran. Once
+Ceph care has turned the balancer off to move PGs, it doesn't suggest turning it back on:
+undo that action, after the moves, when you're done.
+
+To stop actions, first undo anything you want put back, above all turning the balancer
+off: without the key there's no Undo, and the balancer stays off until you run
+`sudo microceph.ceph balancer on`. Then delete the key file on the server running
+microcloud-ui, and remove the key on a member: `sudo microceph.ceph auth rm
+client.mcui-act`.
 
 ## When it doesn't connect
 

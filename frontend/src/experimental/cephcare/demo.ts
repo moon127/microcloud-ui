@@ -21,4 +21,24 @@ export const CEPHCARE_DEMO: Record<string, unknown> = {
   },
   "/api/experimental/cephcare/health": health,
   "/api/experimental/cephcare/capacity": capacity,
+  "/api/experimental/cephcare/actions": {
+    key: { path: "/etc/mcui/ceph/mcui-act.keyring", ok: true, client: "client.mcui-act", problem: "" },
+    caps: "",
+    history: [
+      {
+        id: 1,
+        at: 1796731200,
+        username: "admin",
+        kind: "deviation",
+        title: "Let the balancer even out the disks more closely",
+        commands: ["sudo microceph.ceph config set mgr mgr/balancer/upmap_max_deviation 1"],
+        undo: ["sudo microceph.ceph config set mgr mgr/balancer/upmap_max_deviation 5"],
+        results: [{ line: "sudo microceph.ceph config set mgr mgr/balancer/upmap_max_deviation 1", ok: true, said: "" }],
+        ok: true,
+        undone_at: null,
+        undone_by: null,
+        undo_results: null,
+      },
+    ],
+  },
 };

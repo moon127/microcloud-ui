@@ -117,7 +117,7 @@ experimental, is now switched on or off on the **Settings** page
 ([upgrading](DEPLOY.md#upgrading-from-older-releases)).
 The features there are: <!-- experimental: cephcare -->
 
-- `cephcare`: [Ceph care](experimental/cephcare.md), Ceph's warnings explained, why one disk fills first, and what to do <!-- experimental: cephcare -->
+- `cephcare`: [Ceph care](experimental/cephcare.md), Ceph's warnings explained, why one disk fills first, what to do, and doing it <!-- experimental: cephcare -->
 
 ### Set only on Settings: this installation's name
 

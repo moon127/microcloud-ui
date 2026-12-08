@@ -1,10 +1,17 @@
 import { useState, type ReactNode } from "react";
+import { useAccess } from "../../access";
+import Confirm from "../../Confirm";
 import { formatBytes } from "../../format";
 import { useApi } from "../../useApi";
 import {
+  fetchCephCareActions,
   fetchCephCareCapacity,
   fetchCephCareHealth,
   fetchCephCareStatus,
+  runCephCareAction,
+  undoCephCareAction,
+  type CephAction,
+  type CephCareActions,
   type CephCareCapacity,
   type CephCareHealth,
   type CephCareStatus,
@@ -18,6 +25,11 @@ import {
  *  do about whichever is missing. */
 export default function CephCarePage() {
   const { data, error } = useApi("cephcare-status", fetchCephCareStatus, 30_000);
+  // bumped after an action: every part asks again
+  const [tick, setTick] = useState(0);
+  const admin = useAccess().clusterAdmin;
+  // an action's result: here, so a failed refresh below can't hide it (review)
+  const [said, setSaid] = useState<Said | null>(null);
   return (
     <>
       <h1>Ceph care</h1>
@@ -27,7 +39,12 @@ export default function CephCarePage() {
       </p>
       {error && <p role="alert">{error}</p>}
       {data?.connected && <Health />}
-      {data?.connected && <Capacity />}
+      {said && (
+        <p role={said.ok ? "status" : "alert"} className={said.ok ? "" : "alert-banner"}>
+          {said.text}
+        </p>
+      )}
+      {data?.connected && <Capacity tick={tick} bump={() => setTick((t) => t + 1)} admin={admin} tell={setSaid} />}
       {data && <Connection s={data} />}
     </>
   );
@@ -258,8 +275,13 @@ function Now({ n }: { n: CephCareHealth["now"] }) {
 
 const LEVEL: Record<string, string> = { critical: "critical", warning: "warning", info: "info" };
 
-function Capacity() {
-  const { data, error } = useApi("cephcare-capacity", fetchCephCareCapacity, 60_000);
+interface Said {
+  ok: boolean;
+  text: string;
+}
+
+function Capacity({ tick, bump, admin, tell }: { tick: number; bump: () => void; admin: boolean; tell: (s: Said | null) => void }) {
+  const { data, error } = useApi(`cephcare-capacity-${tick}`, fetchCephCareCapacity, 60_000);
   if (error) return <p role="alert">{error}</p>;
   if (!data) return <p className="muted">Reading Ceph&apos;s space…</p>;
   if (data.error) return <p role="alert">Couldn&apos;t read Ceph&apos;s space: {data.error}</p>;
@@ -302,7 +324,11 @@ function Capacity() {
           <p>{f.text}</p>
         </article>
       ))}
-      {data.suggestions.length > 0 && <Suggestions list={data.suggestions} />}
+      {admin ? (
+        <WithActions tick={tick} bump={bump} list={data.suggestions} tell={tell} />
+      ) : (
+        data.suggestions.length > 0 && <Suggestions list={data.suggestions} />
+      )}
       <Disks c={data} />
       <Pools c={data} />
     </section>
@@ -416,13 +442,178 @@ function Pools({ c }: { c: CephCareCapacity }) {
   );
 }
 
-function Suggestions({ list }: { list: CephSuggestion[] }) {
+/** Cluster admins: suggestions with a Run button when the actions' key is there (C4), and
+ *  the actions panel. */
+/** What follows an action, in words: only moves (and undoing them or a pause) move data. */
+const AFTER: Record<string, string> = {
+  "move-pgs": "Ceph is copying the data in the background; this page catches up in a minute.",
+  "balancer-on": "The balancer starts evening out the disks, a few placement groups at a time.",
+  "balancer-pause": "The balancer stops moving data until it's turned on again.",
+  deviation: "The balancer moves a few more placement groups in the background.",
+};
+const AFTER_UNDO: Record<string, string> = {
+  "move-pgs": "Undoing a move copies the data back, which takes as long as the move did.",
+  "balancer-pause": "The balancer starts moving data again, and may remove moves made by hand.",
+  "balancer-on": "The balancer stops; data already moved stays where it is.",
+  deviation: "Only the setting changes back; data already moved stays where it is.",
+};
+
+function WithActions({ tick, bump, list, tell }: { tick: number; bump: () => void; list: CephSuggestion[]; tell: (s: Said | null) => void }) {
+  const { data, error } = useApi(`cephcare-actions-${tick}`, fetchCephCareActions);
+  const [asking, setAsking] = useState<CephSuggestion | null>(null);
+  const [undoing, setUndoing] = useState<CephAction | null>(null);
+  const [busy, setBusy] = useState(false);
+  const can = !!data?.key.ok;
+  const act = async (go: () => Promise<CephAction>, what: string, undo: boolean) => {
+    setBusy(true);
+    tell(null);
+    try {
+      const a = await go();
+      const failed = (undo ? (a.undo_results ?? []) : a.results).find((r) => !r.ok);
+      const next = (undo ? AFTER_UNDO : AFTER)[a.kind] ?? "This page reads Ceph again.";
+      tell(failed ? { ok: false, text: `${what} stopped: ${failed.line} said ${failed.said}` } : { ok: true, text: `${what}: done. ${next}` });
+    } catch (e) {
+      tell({ ok: false, text: `${what}: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setBusy(false);
+      setAsking(null);
+      setUndoing(null);
+      bump();
+    }
+  };
+  return (
+    <>
+      {list.length > 0 && <Suggestions list={list} onRun={can ? setAsking : undefined} busy={busy} />}
+      {error && <p role="alert">Couldn&apos;t read Ceph care&apos;s actions: {error}</p>}
+      {data && <Actions a={data} onUndo={setUndoing} busy={busy} />}
+      {asking && (
+        <Confirm
+          title={`Run: ${asking.title}`}
+          confirmLabel={busy ? "Running…" : "Run it"}
+          danger
+          confirmDisabled={busy}
+          onConfirm={() => void act(() => runCephCareAction(asking.id), asking.title, false)}
+          onCancel={() => !busy && setAsking(null)}
+        >
+          <p>{asking.effect}</p>
+          <p>
+            Ceph care runs these, with its actions&apos; key, only if the cluster still gives exactly this suggestion, every placement group is
+            active+clean and every disk up and below backfillfull:
+          </p>
+          <pre className="log">{asking.commands.join("\n")}</pre>
+          {asking.undo.length > 0 && <p className="muted">You can undo it afterwards, under Actions.</p>}
+        </Confirm>
+      )}
+      {undoing && (
+        <Confirm
+          title={`Undo: ${undoing.title}`}
+          confirmLabel={busy ? "Undoing…" : "Undo it"}
+          danger
+          confirmDisabled={busy}
+          onConfirm={() => void act(() => undoCephCareAction(undoing.id), `Undo of ${undoing.title}`, true)}
+          onCancel={() => !busy && setUndoing(null)}
+        >
+          <p>Ceph care runs these (for moves, only those that ran), even while data is moving:</p>
+          <pre className="log">{undoing.undo.join("\n")}</pre>
+          <p>{AFTER_UNDO[undoing.kind] ?? "It puts back what the action changed."}</p>
+          <p className="muted">It puts things back as they were when the action ran.</p>
+        </Confirm>
+      )}
+    </>
+  );
+}
+
+function Actions({ a, onUndo, busy }: { a: CephCareActions; onUndo: (x: CephAction) => void; busy: boolean }) {
+  const dir = a.key.path ? a.key.path.replace(/\/[^/]+$/, "") : "/etc/mcui/ceph";
+  // only the newest action not undone, of which something ran, can be undone (the server
+  // agrees): an older one's undo would overwrite what came after it (review)
+  const undoable = a.history.find((x) => !x.undone_at && x.results.some((r) => r.ok));
+  return (
+    <section aria-labelledby="cc-actions">
+      <h3 id="cc-actions">Actions</h3>
+      {a.key.ok ? (
+        <p>
+          On: cluster admins can run a suggestion from here, with the actions&apos; key <code>{a.key.client}</code>. Its key can only move placement
+          groups and set the balancer.
+        </p>
+      ) : (
+        <>
+          <p>
+            Off: suggestions are for you to run by hand. To let cluster admins run them from here, give Ceph care a second key that can only move
+            placement groups and set the balancer. On a member:
+          </p>
+          <pre>{`(umask 077; sudo microceph.ceph auth get-or-create client.mcui-act ${a.caps} > mcui-act.keyring)`}</pre>
+          <p>Copy it to the server running this app, put it beside the first key, then delete both copies you made:</p>
+          <pre>{`sudo install -o mcui -g mcui -m 600 mcui-act.keyring '${dir}/mcui-act.keyring'\nrm mcui-act.keyring`}</pre>
+          {a.key.problem && !a.key.problem.startsWith("no key at") && <p role="alert">The actions&apos; key is there but can&apos;t be used: {a.key.problem}</p>}
+        </>
+      )}
+      {a.history.length > 0 && (
+        <div className="scroll">
+          <table aria-label="Actions run">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Who</th>
+                <th>What</th>
+                <th>Result</th>
+                <th>
+                  <span className="sr-only">Undo</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {a.history.map((x) => (
+                <tr key={x.id}>
+                  <td>{new Date(x.at * 1000).toLocaleString()}</td>
+                  <td>{x.username}</td>
+                  <td>
+                    {x.title}
+                    <details>
+                      <summary>What Ceph said</summary>
+                      <ul>
+                        {[...x.results, ...(x.undo_results ?? [])].map((r, i) => (
+                          <li key={i}>
+                            <code>{r.line}</code>: {r.ok ? r.said || "done" : `failed: ${r.said}`}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </td>
+                  <td>
+                    {x.undone_at
+                      ? `undone by ${x.undone_by}`
+                      : x.undo_results?.some((r) => !r.ok)
+                        ? "undo stopped"
+                        : x.ok
+                          ? "done"
+                          : "stopped"}
+                  </td>
+                  <td>
+                    {x === undoable && x.undo.length > 0 && a.key.ok && (
+                      <button type="button" disabled={busy} onClick={() => onUndo(x)} aria-label={`Undo: ${x.title}`}>
+                        Undo
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Suggestions({ list, onRun, busy }: { list: CephSuggestion[]; onRun?: (t: CephSuggestion) => void; busy?: boolean }) {
   return (
     <>
       <h3>Suggestions</h3>
       <p className="muted">
-        Commands to run yourself on a MicroCloud member, one step at a time: Ceph care only reads, and its key can&apos;t run them. Most
-        have an undo.
+        {onRun
+          ? "Commands to run on a MicroCloud member, or from here (Run it), one step at a time. Most have an undo."
+          : "Commands to run yourself on a MicroCloud member, one step at a time. Most have an undo."}
       </p>
       {list.map((t, i) => (
         <article key={i} className="card" aria-labelledby={`cc-s-${i}`}>
@@ -437,6 +628,13 @@ function Suggestions({ list }: { list: CephSuggestion[] }) {
             </p>
           )}
           <Commands lines={t.commands} label={`Commands: ${t.title}`} />
+          {onRun && t.runnable && (
+            <p>
+              <button type="button" className="primary" disabled={busy} onClick={() => onRun(t)}>
+                Run it from here…
+              </button>
+            </p>
+          )}
           {t.undo.length > 0 && (
             <details>
               <summary>Undo</summary>

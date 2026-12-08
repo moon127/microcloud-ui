@@ -31,12 +31,30 @@ from mcui.config import check_key_file, config_path
 
 COMMAND_ENV = "MCUI_CEPH_COMMAND"
 KEYRING = Path("ceph") / "mcui.keyring"
+ACT_KEYRING = Path("ceph") / "mcui-act.keyring"  # the actions' key (C4): optional
 TIMEOUT = 15  # seconds to reach the monitors; the command gets a little more
 # The manager commands the read-only key may run, named one by one: `mgr 'allow r'` also
 # lets a key run `balancer optimize` and `balancer execute`, which change where data is
 # (seen in the lab, 2026-12-08). Every manager read Ceph care makes must be listed here
 # (a test runs the pages and checks); `pg stat` is for C4's checks before an action.
 MGR_READS = ("osd df", "pg stat", "pg ls-by-pool", "balancer status", "osd pool autoscale-status")
+# The actions' key (C4) may read like the read-only one, and change only this: moves of
+# placement groups, the balancer on, off and its mode, and its tolerance (checked in the
+# lab: everything else is refused, pool, OSD, flag and key changes included).
+ACT_MON = (
+    'allow command "osd pg-upmap-items"',
+    'allow command "osd rm-pg-upmap-items"',
+    'allow command "config set" with who=mgr name=mgr/balancer/upmap_max_deviation',
+    'allow command "config rm" with who=mgr name=mgr/balancer/upmap_max_deviation',
+)
+ACT_MGR = ("balancer on", "balancer off", "balancer mode")
+ACT_CAPS = (
+    "mon '"
+    + ", ".join(("allow r", *ACT_MON))
+    + "' mgr '"
+    + ", ".join(f'allow command "{c}"' for c in (*MGR_READS, *ACT_MGR))
+    + "'"
+)
 # what `mon 'allow r'` covers: the rest of what Ceph care reads
 MON_READS = (
     "status",
@@ -95,6 +113,12 @@ def keyring_path() -> Path | None:
     file (built-in defaults)."""
     cfg = config_path()
     return cfg.parent / KEYRING if cfg is not None else None
+
+
+def act_keyring_path() -> Path | None:
+    """``<config dir>/ceph/mcui-act.keyring``: there only when an admin allows actions."""
+    cfg = config_path()
+    return cfg.parent / ACT_KEYRING if cfg is not None else None
 
 
 def client_name(text: str) -> str:
@@ -198,6 +222,20 @@ class Ceph:
 
     async def run(self, *args: str) -> Any:
         """``ceph <args> --format json``, parsed; None when it printed nothing."""
+        text = await self._call(args, json_out=True)
+        if not text:
+            return None
+        try:
+            return json.loads(text)
+        except ValueError as e:
+            raise CephError(f"ceph {' '.join(args)}: not JSON") from e
+
+    async def do(self, *args: str) -> str:
+        """``ceph <args>`` for a change (C4): Ceph's own words back ("set 5.42
+        pg_upmap_items mapping to [4->1]"), or "" when it says nothing."""
+        return await self._call(args, json_out=False)
+
+    async def _call(self, args: tuple[str, ...], json_out: bool) -> str:
         key = read_key(self._keyring())
         cmd = self._cmd()
         mons = self._mons()
@@ -219,8 +257,7 @@ class Ceph:
             "--connect-timeout",
             str(self.timeout),
             *args,
-            "--format",
-            "json",
+            *(["--format", "json"] if json_out else []),
         ]
         rc, out, err = await self._exec(argv)
         if rc:
@@ -235,12 +272,9 @@ class Ceph:
             m = ERRNO.search(msg)
             raise CephError(msg, m.group(1) if m else "")
         text = out.decode(errors="replace").strip()
-        if not text:
-            return None
-        try:
-            return json.loads(text)
-        except ValueError as e:
-            raise CephError(f"ceph {' '.join(args)}: not JSON") from e
+        if json_out:
+            return text
+        return text or _last(err)  # changes answer on stderr ("set … mapping to …")
 
 
 def _last(err: bytes) -> str:

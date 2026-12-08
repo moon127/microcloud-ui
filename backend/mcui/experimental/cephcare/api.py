@@ -6,18 +6,24 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from fastapi import Path as PathParam
+from pydantic import BaseModel, Field
 
-from mcui.api.deps import ClusterReadDep, ServicesDep
+from mcui import experimental
+from mcui.api.deps import AdminDep, ClusterReadDep, ServicesDep
+from mcui.experimental.cephcare import actions as ac
 from mcui.experimental.cephcare import capacity as cp
 from mcui.experimental.cephcare import health as hc
 from mcui.experimental.cephcare.ceph import (
+    ACT_CAPS,
     CAPS,
     Ceph,
     CephError,
     NotSetUp,
+    act_keyring_path,
     custom_command,
     keyring_path,
     mon_addresses,
@@ -42,13 +48,18 @@ class Shared:
         self.fresh = fresh
         self.at = 0.0
         self.value: dict[str, Any] | None = None
+        self.generation = 0  # bumped by forget(): an answer begun before isn't kept (review)
 
     async def get(self, make: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
         async with self.lock:
             # a failed answer is kept only briefly: the fix (a key, a port) shows soon (review)
             fresh = min(self.fresh, FRESH) if self.value and self.value.get("error") else self.fresh
             if self.value is None or time.monotonic() - self.at >= fresh:
-                self.value = await make()
+                gen = self.generation
+                value = await make()
+                if gen != self.generation:  # an action ran meanwhile: give it, keep none
+                    return value
+                self.value = value
                 self.at = time.monotonic()
             return self.value
 
@@ -61,6 +72,14 @@ class Care:
     status: Shared = field(default_factory=Shared)
     health: Shared = field(default_factory=Shared)
     capacity: Shared = field(default_factory=lambda: Shared(FRESH_CAPACITY))
+    act: Ceph | None = None  # the actions' key (C4)
+    acting: asyncio.Lock = field(default_factory=asyncio.Lock)  # one action at a time
+
+    def forget(self) -> None:
+        """After a change: every reader asks Ceph again."""
+        for s in (self.status, self.health, self.capacity):
+            s.value = None
+            s.generation += 1
 
 
 def make(services: Services) -> Care:
@@ -71,7 +90,8 @@ def make(services: Services) -> Care:
             return []
         return mon_addresses([s.labels for s in last.exposition.by_name("ceph_mon_metadata")])
 
-    return Care(Ceph(mons))
+    experimental.tables(services.store.db, NAME, ac.TABLE_STEPS)
+    return Care(Ceph(mons), act=Ceph(mons, keyring=act_keyring_path))
 
 
 def _care(services: Services) -> Care:
@@ -154,7 +174,8 @@ async def capacity(_: ClusterReadDep, services: ServicesDep) -> dict[str, Any]:
     failed disk would do, and the balancer's view, each in plain words. Shared for
     ``FRESH_CAPACITY`` seconds."""
     care = _care(services)
-    return await care.capacity.get(lambda: _capacity(care.ceph))
+    answer = await care.capacity.get(lambda: _capacity(care.ceph))
+    return ac.with_history(answer, services.store.db, acting=_actions_key()["ok"])
 
 
 # what C2 reads; the optional ones may fail (a module off, an older Ceph): without them the
@@ -209,3 +230,80 @@ async def _capacity(ceph: Ceph) -> dict[str, Any]:
     tree, df, dump, rules = needed
     balancer, autoscale, deviation = more[:3]
     return {"error": "", **cp.capacity(tree, df, dump, rules, balancer, autoscale, deviation, pgs)}
+
+
+class RunAction(BaseModel):
+    id: str = Field(pattern=r"^[0-9a-f]{16}$")  # a suggestion's id: the server finds it again
+
+
+def _actions_key() -> dict[str, Any]:
+    path = act_keyring_path()
+    out = {"path": str(path) if path else "", "ok": False, "client": "", "problem": ""}
+    try:
+        out.update(ok=True, client=read_key(path).client)
+    except NotSetUp as e:
+        out["problem"] = str(e)
+    return out
+
+
+@router.get("/actions")
+async def actions(_: AdminDep, services: ServicesDep) -> dict[str, Any]:
+    """Whether actions are allowed here (the actions' key is in place), the rights that
+    key should have, and the last actions with their undo. Cluster admins only."""
+    _care(services)  # its tables exist
+    return {
+        "key": _actions_key(),
+        "caps": ACT_CAPS,
+        "history": ac.history(services.store.db),
+    }
+
+
+@router.post("/actions")
+async def run_action(body: RunAction, session: AdminDep, services: ServicesDep) -> dict[str, Any]:
+    """Run a suggestion's commands with the actions' key: the one with this id in a fresh
+    answer, if the cluster is calm. 409 says why not."""
+    care = _care(services)
+    key = _actions_key()
+    if not key["ok"] or care.act is None:
+        raise HTTPException(409, f"actions aren't allowed here: {key['problem']}")
+    async with care.acting:
+        try:
+            done = await ac.run(
+                db=services.store.db,
+                audit=services.store.audit,
+                act=care.act,
+                read=care.ceph,
+                fresh=lambda: _capacity(care.ceph),
+                username=session.user.username,
+                sid=body.id,
+            )
+        except ac.Refused as e:
+            raise HTTPException(409, str(e)) from e
+        finally:
+            care.forget()
+    return done
+
+
+@router.post("/actions/{action_id}/undo")
+async def undo_action(
+    action_id: Annotated[int, PathParam(ge=1, le=2**62)], session: AdminDep, services: ServicesDep
+) -> dict[str, Any]:
+    """Run an action's undo, with no calm check: backing out works halfway through."""
+    care = _care(services)
+    key = _actions_key()
+    if not key["ok"] or care.act is None:
+        raise HTTPException(409, f"actions aren't allowed here: {key['problem']}")
+    async with care.acting:
+        try:
+            done = await ac.undo(
+                db=services.store.db,
+                audit=services.store.audit,
+                act=care.act,
+                username=session.user.username,
+                action_id=action_id,
+            )
+        except ac.Refused as e:
+            raise HTTPException(409, str(e)) from e
+        finally:
+            care.forget()
+    return done

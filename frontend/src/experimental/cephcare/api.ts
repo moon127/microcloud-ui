@@ -108,6 +108,10 @@ export interface CephSuggestion {
   undo: string[];
   note: string;
   osd?: string;
+  /** the server finds it again by this to run it (C4) */
+  id: string;
+  /** one the page can run, with the actions' key */
+  runnable: boolean;
 }
 
 export interface CephCareCapacity {
@@ -140,3 +144,32 @@ export interface CephCareCapacity {
 }
 
 export const fetchCephCareCapacity = () => api<CephCareCapacity>("/api/experimental/cephcare/capacity");
+
+/** One action Ceph care ran (C4), with its undo. */
+export interface CephAction {
+  id: number;
+  at: number;
+  username: string;
+  kind: string;
+  title: string;
+  commands: string[];
+  undo: string[];
+  results: { line: string; ok: boolean; said: string }[];
+  ok: boolean;
+  undone_at: number | null;
+  undone_by: string | null;
+  undo_results: { line: string; ok: boolean; said: string }[] | null;
+}
+
+export interface CephCareActions {
+  /** the actions' key: actions are allowed only when it's there */
+  key: { path: string; ok: boolean; client: string; problem: string };
+  /** the rights that key should have */
+  caps: string;
+  history: CephAction[];
+}
+
+export const fetchCephCareActions = () => api<CephCareActions>("/api/experimental/cephcare/actions");
+export const runCephCareAction = (id: string) =>
+  api<CephAction>("/api/experimental/cephcare/actions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+export const undoCephCareAction = (n: number) => api<CephAction>(`/api/experimental/cephcare/actions/${n}/undo`, { method: "POST" });

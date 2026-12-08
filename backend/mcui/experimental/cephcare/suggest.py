@@ -201,10 +201,11 @@ def suggestions(
                 "kind": "balancer-on",
                 "title": "Turn the balancer on",
                 "why": "It evens out the data between disks by moving placement groups, a few "
-                "at a time. Try it before moving any by hand: it may do all that's needed.",
+                "at a time, and may do all that's needed. Or, if you turned it off to move "
+                "PGs by hand, leave it off and use the suggestions below instead: one or the "
+                "other.",
                 "effect": "Data moves gradually towards an even spread; this page shows the "
-                "result. If it then says it has nothing more it can do, suggestions to move "
-                "PGs by hand follow.",
+                "result. It undoes hand-made moves it disagrees with.",
                 "before": "Check every client is recent enough for its upmap mode: "
                 f"`{CEPH} osd dump | grep require_min_compat_client` should say luminous or "
                 "later; if not, ask before changing it.",
@@ -233,7 +234,10 @@ def suggestions(
 
     # 2. by hand, within a member: only once the balancer can't, nothing is changing and
     # every disk is up
-    by_hand = known and (not active or stuck) and not out and not changing and not down
+    # (with the balancer off, moving by hand is the other choice beside turning it on: one
+    # turned off to move PGs by hand looks just the same; C4's lab run)
+    tighten = any(t["kind"] == "deviation" for t in out)
+    by_hand = known and (not active or stuck) and not tighten and not changing and not down
     if layout and main and by_hand:
         items, skip = upmaps(dump)
         pool_pgs = pgs_of(pgs, main.id)
@@ -304,7 +308,7 @@ def suggestions(
                     "before": (
                         "Turn the balancer off first (the suggestion above), then "
                         if active
-                        else ""
+                        else "Leave the balancer off while these moves matter. "
                     )
                     + (
                         "reload this page, so the commands match the map as it is now. "
@@ -404,4 +408,21 @@ def suggestions(
                     "note": DISK_NOTE,
                 }
             )
-    return [t for t in out if _safe(t)]
+    safe: list[dict[str, Any]] = [t for t in out if _safe(t)]
+    for one in safe:
+        # what the page sends back to run one (C4): the server finds it again by this, in
+        # a fresh answer, so a stale or edited suggestion can't run
+        one["id"] = suggestion_id(one)
+        # moves only once the balancer is off: it removes them (lab; the server checks too)
+        one["runnable"] = one["kind"] in RUNNABLE and not (one["kind"] == "move-pgs" and active)
+    return safe
+
+
+RUNNABLE = frozenset({"balancer-on", "deviation", "balancer-pause", "move-pgs"})
+
+
+def suggestion_id(t: dict[str, Any]) -> str:
+    import hashlib
+
+    body = "\n".join([t["kind"], *t["commands"], "--", *t["undo"]])
+    return hashlib.sha256(body.encode()).hexdigest()[:16]

@@ -171,9 +171,12 @@ def test_one_step_at_a_time_with_the_balancer():
     working = {"active": True, "mode": "upmap", "optimize_result": "Optimization plan created"}
     r = cp.capacity(*_two_disks(working))
     assert moves(r) == [] and "balancer-pause" not in kinds(r)  # it's doing it itself
-    # off: turn it on first, and nothing by hand yet (it could undo them; review)
+    # off: turn it on, or (one or the other) keep it off and move by hand: one turned off
+    # to move PGs by hand looks the same, and its moves must stay on offer (C4's lab run)
     r = cp.capacity(*_two_disks({"active": False, "mode": "crush-compat"}))
-    assert kinds(r)[0] == "balancer-on" and moves(r) == []
+    assert kinds(r)[:2] == ["balancer-on", "move-pgs"]
+    assert "one or the other" in r["suggestions"][0]["why"]
+    assert r["suggestions"][1]["before"].startswith("Leave the balancer off")
     assert r["suggestions"][0]["commands"] == [f"{C} balancer mode upmap", f"{C} balancer on"]
     assert r["suggestions"][0]["undo"] == [f"{C} balancer off", f"{C} balancer mode crush-compat"]
     # on, stuck, but still tolerant: tighten it first

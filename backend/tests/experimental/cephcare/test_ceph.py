@@ -45,6 +45,12 @@ if mode == "garbage":
     print("not json"); sys.exit(0)
 if mode == "slow":
     time.sleep(30)
+if "--format" not in args:  # a change (C4): Ceph answers in words, on stderr
+    cmd = args[args.index("--connect-timeout") + 2 :]
+    said = here / ("do_" + "_".join(cmd).replace("/", "_") + ".txt")
+    if said.exists() and said.read_text() == "FAIL":
+        print("Error EACCES: access denied", file=sys.stderr); sys.exit(13)
+    print("done " + " ".join(cmd), file=sys.stderr); sys.exit(0)
 cmd = args[args.index("--connect-timeout") + 2 : args.index("--format")]
 recorded = here / ("_".join(cmd).replace("/", "_") + ".json")  # a recorded answer, if any
 if recorded.exists() and recorded.read_text() == "FAIL":
@@ -373,5 +379,7 @@ def test_the_guide_and_the_demo_give_the_same_rights():
     root = Path(__file__).parents[4]
     guide = (root / "docs/experimental/cephcare.md").read_text()
     assert guide.count(cc.CAPS) == 2  # making the key, narrowing it
+    assert guide.count(cc.ACT_CAPS) == 1  # the actions' key (C4)
+    assert "allow r'" not in cc.ACT_CAPS.split("mgr")[1]  # its manager rights named too
     demo = (root / "frontend/src/experimental/cephcare/demo.ts").read_text()
     assert json.dumps(cc.CAPS)[1:-1] in demo

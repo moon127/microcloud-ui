@@ -230,7 +230,9 @@
    "undo": [
     "sudo microceph.ceph balancer on"
    ],
-   "note": "Turn it on again when the disks change, e.g. after adding one; it may then undo hand-made moves."
+   "note": "Turn it on again when the disks change, e.g. after adding one; it may then undo hand-made moves.",
+   "id": "d52ac517b8230655",
+   "runnable": true
   },
   {
    "kind": "move-pgs",
@@ -249,7 +251,9 @@
     "sudo microceph.ceph osd rm-pg-upmap-items 1.2"
    ],
    "note": "If a PG already had moves (by hand or by the balancer), the command keeps them, and Undo restores them as they were when the page loaded. Undoing copies the data back. If the balancer is turned on again, it may undo these moves.",
-   "osd": "osd.2"
+   "osd": "osd.2",
+   "id": "cedb0b44bbd90d63",
+   "runnable": false
   },
   {
    "kind": "failure-room",
@@ -261,7 +265,9 @@
     "sudo microceph disk add /dev/sdX"
    ],
    "undo": [],
-   "note": "Adding a disk moves data onto it for a while; it has no one-line undo."
+   "note": "Adding a disk moves data onto it for a while; it has no one-line undo.",
+   "id": "7a3c1e7f30d79c1a",
+   "runnable": false
   },
   {
    "kind": "use-spare",
@@ -273,7 +279,9 @@
     "sudo microceph disk add /dev/sdX"
    ],
    "undo": [],
-   "note": "Adding a disk moves data onto it for a while; it has no one-line undo."
+   "note": "Adding a disk moves data onto it for a while; it has no one-line undo.",
+   "id": "45f0afae17e95d2b",
+   "runnable": false
   }
  ],
  "balancer": {
