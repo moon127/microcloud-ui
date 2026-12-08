@@ -49,7 +49,7 @@ in SQLite.
   log. [Users and project access](docs/USERS.md)
 - **Kubernetes (beta):** Kubernetes clusters on your MicroCloud, with apps deployed from a
   form, a ready-made template or a Docker Compose file. [Below](#kubernetes-beta).
-- **Ceph care (experimental):** Ceph's warnings explained in plain words, with what to do about each, and why one disk fills before the others, with suggested commands, which an admin can let it run, with a key that can do nothing else. [Guide](docs/experimental/cephcare.md) <!-- experimental: cephcare -->
+- **Ceph care (experimental):** Ceph's warnings explained in plain words, with what to do about each, and why one disk fills before the others, and the commands to fix it. You run them yourself, unless you give it a second, narrow key that lets cluster admins run them from the page. [Guide](docs/experimental/cephcare.md) <!-- experimental: cephcare -->
 
 How-tos with screenshots: [workflows](docs/WORKFLOWS.md).
 

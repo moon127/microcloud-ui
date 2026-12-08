@@ -238,6 +238,9 @@ moving data by hand comes only once it can't.
 
 ![Ceph care suggesting how to move data off a full disk](../screenshots/cephcare-suggest.png)
 
+(With [actions allowed](#let-ceph-care-run-a-suggestion), cluster admins also see a
+**Run it from here…** button on the suggestions Ceph care can run.)
+
 Each suggestion says why, what it changes (with an estimate of how full the disks end
 up), what to check first, the commands with a **Copy** button, and under **Undo** the
 commands that put things back, where there are any. Copying needs the page on https (or
@@ -310,18 +313,38 @@ running further lines.
 Off unless you allow it: by default the page only shows commands. To let cluster admins
 run the balancer suggestions and the moves from the page, give Ceph care a second key,
 which can read like the first and change only those things: move placement groups, turn
-the balancer on or off and set its mode, and set its tolerance. Ceph refuses it anything
-else (tried on a test cluster: taking a disk out, changing a pool, setting a flag, other
-settings, listing keys).
+the balancer on or off and set its mode, and set its tolerance (`upmap_max_deviation`).
+Ceph refuses it anything else, such as taking a disk out, changing a pool, setting a
+flag, other settings or listing keys.
 
-On any member:
+**Should you?** Running from the page does exactly what pasting the commands does, plus
+the checks below before it starts and a one-click **Undo**. If you're at ease at a shell
+on a member, you don't need it. **Not sure? Leave it off** and copy the commands: you
+can add the key any time.
+
+**What the key could do in the wrong hands:** anyone holding it could move a lot of data,
+enough to fill a disk to *full*, which stops writes to its pools, or leave the balancer
+off without a warning. They couldn't delete data, take a disk out or change a pool. Ceph
+care itself moves only the placement groups it suggests, within one member, and only when
+the cluster is calm. Keep the file as private as the first key: readable only by the app
+(and root on that server).
+
+### Set up the second key
+
+You need the first key in place ([Give it a key](#give-it-a-key)): Ceph care still reads
+with it. On any member, make the second one:
 
 ```
 (umask 077; sudo microceph.ceph auth get-or-create client.mcui-act mon 'allow r, allow command "osd pg-upmap-items", allow command "osd rm-pg-upmap-items", allow command "config set" with who=mgr name=mgr/balancer/upmap_max_deviation, allow command "config rm" with who=mgr name=mgr/balancer/upmap_max_deviation' mgr 'allow command "osd df", allow command "pg stat", allow command "pg ls-by-pool", allow command "balancer status", allow command "osd pool autoscale-status", allow command "balancer on", allow command "balancer off", allow command "balancer mode"' > mcui-act.keyring)
 ```
 
-Copy it to the server running microcloud-ui, beside the first key, readable by the app
-alone (as for the first key, then delete the copy on the member):
+Check it worked: `head -1 mcui-act.keyring` should print `[client.mcui-act]`. If the
+command failed, delete the empty file (`rm mcui-act.keyring`) before trying again.
+
+If microcloud-ui runs on another machine, copy the file there (e.g.
+`scp mcui-act.keyring you@ui-server:`) and delete it on the member. On the server running
+microcloud-ui, put it beside the first key, with exactly this name, readable by the app
+alone:
 
 ```
 sudo install -o mcui -g mcui -m 600 mcui-act.keyring /etc/mcui/ceph/mcui-act.keyring
@@ -330,33 +353,60 @@ rm mcui-act.keyring
 
 No restart: the **Actions** part of the page, under the suggestions, then says *On*, and
 the suggestions Ceph care can run get a **Run it from here…** button (adding a disk stays
-yours to do).
+yours to do). Only cluster admins see **Actions** and the button; everyone with a
+cluster-wide role, viewers included, still sees the suggestions, and the audit log
+(**Audit**) shows every action.
 
 ![Ceph care's actions, with one to undo](../screenshots/cephcare-actions.png)
 
-When you press it, the page shows the exact commands and asks you to confirm. Ceph care
-then runs them only if, at that moment:
+### What happens when you press Run
 
-- the suggestion is still there in a fresh look at the cluster (the page sends which
-  suggestion, never the commands);
-- every placement group is active+clean (scrubbing is fine), every disk is up and in, and
-  none is at or past backfillfull;
+The page shows the exact commands and asks you to confirm. Ceph care then runs them only
+if, at that moment:
+
+- a fresh look at the cluster still gives the same suggestion, with exactly the commands
+  and undo you confirmed (the page sends which suggestion, never the commands); if
+  anything has changed, it runs nothing and asks you to reload;
+- every placement group is [active+clean](../GLOSSARY.md) (scrubbing is fine), every disk
+  is up and in, and none is at or past [backfillfull](../GLOSSARY.md);
 - the last action or undo was more than 30 seconds ago, so Ceph's state has caught up;
 - for moves, the balancer is off (it would remove them).
 
-Otherwise it says why and runs nothing. Each action is listed under **Actions**, with who
-ran it and what Ceph answered, and written to the audit log (**Audit**). **Undo** runs
-its undo commands, without those checks, so you can back out halfway through a move. Only
-the newest action can be undone, newest first: an older one's undo would overwrite what
-came after it. For a move that stopped partway, it undoes only the moves that ran. Once
-Ceph care has turned the balancer off to move PGs, it doesn't suggest turning it back on:
-undo that action, after the moves, when you're done.
+Otherwise it says why and runs nothing. If a disk is already past backfillfull, Ceph care
+won't run anything: free space or add a disk first (the commands are still there to run
+by hand if you know why). After a move runs, the data moves in the background just as in
+[What happens next](#what-happens-next); the page catches up by itself.
 
-To stop actions, first undo anything you want put back, above all turning the balancer
-off: without the key there's no Undo, and the balancer stays off until you run
-`sudo microceph.ceph balancer on`. Then delete the key file on the server running
-microcloud-ui, and remove the key on a member: `sudo microceph.ceph auth rm
-client.mcui-act`.
+If Ceph refuses a line, the rest don't run and the action shows *stopped*; the lines that
+did run stay, and **Undo** puts them back.
+
+### Undo, and what's kept
+
+Each action is kept in the app's database (under `/var/lib/mcui`) with its undo, listed
+under **Actions** (the last 20) with who ran it and what Ceph answered, and written to the
+audit log. **Undo** runs its undo commands, without those checks, so you can back out
+halfway through a move. It puts things back as they were when the action ran, so only the
+newest action can be undone, newest first. For a move that stopped partway, it undoes only
+the moves that ran. Undoing a finished move copies the data back.
+
+While the balancer is off because Ceph care turned it off, the page doesn't suggest
+turning it on, since that could reverse your moves. Leave it off while you want the moves
+to stay; when the disks change (e.g. you add one), undo the moves you no longer need and
+then **Undo** *Turn the balancer off*; the balancer may move some PGs back.
+
+Ceph care knows only the actions it ran itself. Commands run by hand, or by another
+microcloud-ui on the same cluster, aren't in its list: it checks the cluster before each
+run, but it won't stop someone else changing the same thing at the same time.
+
+### Turn actions off
+
+1. First **Undo** anything you want put back, above all *Turn the balancer off*: without
+   the key there's no Undo, and the balancer stays off until you run
+   `sudo microceph.ceph balancer on`.
+2. On the server running microcloud-ui: `sudo rm /etc/mcui/ceph/mcui-act.keyring`.
+   **Actions** then says *Off* and the Run buttons go. No restart needed.
+3. So the key works nowhere, remove it from Ceph, on any member:
+   `sudo microceph.ceph auth rm client.mcui-act`.
 
 ## When it doesn't connect
 
@@ -368,6 +418,8 @@ client.mcui-act`.
 | `… is accessible by group/other … chmod 600` | `sudo chmod 600 /etc/mcui/ceph/mcui.keyring` |
 | `the monitors' addresses aren't known yet` | Turn Ceph's metrics on, or wait a minute after starting |
 | `Error EACCES: access denied` | The key lacks a right Ceph care needs (a newer version may read something more): give it the current ones, under [Narrow a key](#narrow-a-key-made-with-mgr-allow-r) (the key itself stays the same) |
+| **Actions** says *Off* after you copied the second key | It must be `/etc/mcui/ceph/mcui-act.keyring`, owned by `mcui`, mode 600: `sudo chown mcui:mcui /etc/mcui/ceph/mcui-act.keyring && sudo chmod 600 /etc/mcui/ceph/mcui-act.keyring`; the page says what's wrong with it |
+| `Error EACCES` when you run an action | The second key lacks a right: make it again with the command under [Set up the second key](#set-up-the-second-key) (or `auth caps client.mcui-act …` with the same rights) |
 | `couldn't reach the Ceph monitors` | The server can't reach them: check ports 3300 and 6789 (above) |
 
 ## Limits
