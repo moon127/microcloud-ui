@@ -337,3 +337,41 @@ async def test_status_is_shared_between_readers(fake, tmp_path):
     assert all(r.json()["connected"] for r in rs)
     assert len(fake.calls()) == 3  # --version, status, versions: once
     assert rs[0].json()["command"] == "ceph (replaced for development)"
+
+
+async def test_the_read_only_keys_rights_cover_every_read(fake, tmp_path):
+    """`mgr 'allow r'` would also let the key apply balancer plans (lab, 2026-12-08), so
+    the key names its manager commands one by one. Every command the pages run must be a
+    known monitor read or a named manager read: a new one fails here until it's sorted
+    (review)."""
+    from tests.experimental.cephcare.test_capacity import _recorded
+
+    _recorded(tmp_path, "real")
+    app = _app(tmp_path)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        await login(c, "admin", "adminpw")
+        r = (await c.get("/api/experimental/cephcare/status")).json()
+        await c.get("/api/experimental/cephcare/health")
+        await c.get("/api/experimental/cephcare/capacity")
+    assert r["caps"] == cc.CAPS
+    known = (*cc.MON_READS, *cc.MGR_READS)
+    ran = set()
+    for args in fake.calls():
+        if args == ["--version"]:
+            continue
+        cmd = args[args.index("--connect-timeout") + 2 : args.index("--format")]
+        ran.add(" ".join(cmd))
+    assert len(ran) == 11 and "pg ls-by-pool lxd_remote" in ran  # all three pages' reads
+    unsorted = [c for c in ran if not any(c == k or c.startswith(k + " ") for k in known)]
+    assert unsorted == []
+    assert cc.CAPS.startswith("mon 'allow r' mgr 'allow command \"osd df\", ")
+    assert "allow r'" not in cc.CAPS.split("mgr")[1]  # never mgr 'allow r'
+
+
+def test_the_guide_and_the_demo_give_the_same_rights():
+    """The guide's commands and the demo are typed out: they must match the code (review)."""
+    root = Path(__file__).parents[4]
+    guide = (root / "docs/experimental/cephcare.md").read_text()
+    assert guide.count(cc.CAPS) == 3  # making the key, narrowing it, the EACCES row
+    demo = (root / "frontend/src/experimental/cephcare/demo.ts").read_text()
+    assert json.dumps(cc.CAPS)[1:-1] in demo

@@ -9,6 +9,7 @@ import health from "./health.demo.json";
 const capacity = demo as cc.CephCareCapacity;
 const status: cc.CephCareStatus = {
   command: "ceph",
+  caps: "mon 'allow r' mgr 'allow command \"osd df\"'",
   keyring: { path: "/etc/mcui/ceph/mcui.keyring", ok: true, client: "client.mcui", problem: "" },
   client_version: "20.2.0 tentacle",
   mons: 3,

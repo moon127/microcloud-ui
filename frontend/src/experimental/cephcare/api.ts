@@ -4,6 +4,8 @@ import { api } from "../../api";
 export interface CephCareStatus {
   /** "ceph", or "ceph (replaced for development)": the command line itself isn't shown */
   command: string;
+  /** the rights the read-only key should have, for its set-up command */
+  caps: string;
   keyring: { path: string; ok: boolean; client: string; problem: string };
   client_version: string;
   mons: number;

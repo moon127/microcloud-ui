@@ -55,7 +55,7 @@ role, viewers included.
 Ceph care uses a Ceph key of its own, which can only read. On any MicroCloud member:
 
 ```
-(umask 077; sudo microceph.ceph auth get-or-create client.mcui mon 'allow r' mgr 'allow r' > mcui.keyring)
+(umask 077; sudo microceph.ceph auth get-or-create client.mcui mon 'allow r' mgr 'allow command "osd df", allow command "pg stat", allow command "pg ls-by-pool", allow command "balancer status", allow command "osd pool autoscale-status"' > mcui.keyring)
 ```
 
 `umask 077` keeps the file private from the moment it's made. Check it worked:
@@ -93,8 +93,17 @@ steps to set it up.
 config dump`), which can include addresses and module settings, so treat the key as
 you would any read access to Ceph. It can't change anything: Ceph refuses every command
 that would (tried on a test cluster: reweighting an OSD, muting a warning, changing a
-setting). Nor can it read the secrets in Ceph's key store (`ceph config-key`, also tried
-on a test cluster), or other keys.
+setting, the balancer's own plans). Nor can it read the secrets in Ceph's key store
+(`ceph config-key`, also tried on a test cluster), or other keys. Its manager rights name
+each command it reads: the broader `mgr 'allow r'` would also let it apply a balancer
+plan, which moves data.
+
+**Made the key with `mgr 'allow r'`?** Earlier versions of this guide said so. Narrow it,
+on a member (the key itself stays the same, nothing to copy again):
+
+```
+sudo microceph.ceph auth caps client.mcui mon 'allow r' mgr 'allow command "osd df", allow command "pg stat", allow command "pg ls-by-pool", allow command "balancer status", allow command "osd pool autoscale-status"'
+```
 
 To take the key away again, on a member: `sudo microceph.ceph auth rm client.mcui`.
 
@@ -292,7 +301,7 @@ running further lines.
 | `cannot read key file … Permission denied` | The folder or file isn't the app's: `sudo chown -R mcui:mcui /etc/mcui/ceph` |
 | `… is accessible by group/other … chmod 600` | `sudo chmod 600 /etc/mcui/ceph/mcui.keyring` |
 | `the monitors' addresses aren't known yet` | Turn Ceph's metrics on, or wait a minute after starting |
-| `Error EACCES: access denied` | The key lacks read rights. On a member: `sudo microceph.ceph auth caps client.mcui mon 'allow r' mgr 'allow r'` (the key itself stays the same) |
+| `Error EACCES: access denied` | The key lacks read rights. On a member: `sudo microceph.ceph auth caps client.mcui mon 'allow r' mgr 'allow command "osd df", allow command "pg stat", allow command "pg ls-by-pool", allow command "balancer status", allow command "osd pool autoscale-status"'` (the key itself stays the same) |
 | `couldn't reach the Ceph monitors` | The server can't reach them: check ports 3300 and 6789 (above) |
 
 ## Limits

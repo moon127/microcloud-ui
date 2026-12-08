@@ -7,6 +7,7 @@ import health from "./health.demo.json" with { type: "json" };
 export const CEPHCARE_DEMO: Record<string, unknown> = {
   "/api/experimental/cephcare/status": {
     command: "ceph",
+    caps: "mon 'allow r' mgr 'allow command \"osd df\", allow command \"pg stat\", allow command \"pg ls-by-pool\", allow command \"balancer status\", allow command \"osd pool autoscale-status\"'",
     keyring: { path: "/etc/mcui/ceph/mcui.keyring", ok: true, client: "client.mcui", problem: "" },
     client_version: "20.2.0 tentacle",
     mons: 3,

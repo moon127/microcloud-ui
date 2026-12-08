@@ -100,7 +100,7 @@ function SetUp({ s }: { s: CephCareStatus }) {
         </li>
         <li>
           On any MicroCloud member, make the app a read-only key:
-          <pre>(umask 077; sudo microceph.ceph auth get-or-create client.mcui mon &apos;allow r&apos; mgr &apos;allow r&apos; &gt; mcui.keyring)</pre>
+          <pre>{`(umask 077; sudo microceph.ceph auth get-or-create client.mcui ${s.caps} > mcui.keyring)`}</pre>
         </li>
         <li>
           Copy <code>mcui.keyring</code> to <code>{dir}/</code> on the server running this app, readable by the app alone:

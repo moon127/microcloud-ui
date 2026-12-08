@@ -7,6 +7,7 @@ import cephcare from ".";
 
 const connected: cc.CephCareStatus = {
   command: "ceph",
+  caps: "mon 'allow r' mgr 'allow command \"osd df\"'",
   keyring: { path: "/etc/mcui/ceph/mcui.keyring", ok: true, client: "client.mcui", problem: "" },
   client_version: "20.2.0 tentacle",
   mons: 3,
@@ -50,6 +51,8 @@ describe("Ceph care (experimental)", () => {
     expect(within(check("The monitors")).getByText(/not known yet/)).toBeInTheDocument();
     expect(within(check("The cluster")).getByText("not tried yet")).toBeInTheDocument();
     expect(screen.getByText(/install -o mcui -g mcui -m 600 mcui.keyring \/etc\/mcui\/ceph\/mcui.keyring/)).toBeInTheDocument();
+    // the key's rights come from the server, named command by command
+    expect(screen.getByText(/auth get-or-create client\.mcui mon 'allow r' mgr 'allow command "osd df"'/)).toBeInTheDocument();
   });
 
   it("without the command, or failing to reach the cluster, says why", async () => {

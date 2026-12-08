@@ -14,6 +14,7 @@ from mcui.api.deps import ClusterReadDep, ServicesDep
 from mcui.experimental.cephcare import capacity as cp
 from mcui.experimental.cephcare import health as hc
 from mcui.experimental.cephcare.ceph import (
+    CAPS,
     Ceph,
     CephError,
     NotSetUp,
@@ -111,6 +112,7 @@ async def _status(ceph: Ceph) -> dict[str, Any]:
     path = keyring_path()
     out: dict[str, Any] = {
         "command": "ceph (replaced for development)" if custom_command() else "ceph",
+        "caps": CAPS,  # what the key should be allowed: the page's set-up command uses it
         "keyring": {"path": str(path) if path else "", "ok": False, "client": "", "problem": ""},
         "client_version": "",
         "mons": len(ceph._mons()),

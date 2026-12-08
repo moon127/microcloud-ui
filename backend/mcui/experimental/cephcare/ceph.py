@@ -32,6 +32,22 @@ from mcui.config import check_key_file, config_path
 COMMAND_ENV = "MCUI_CEPH_COMMAND"
 KEYRING = Path("ceph") / "mcui.keyring"
 TIMEOUT = 15  # seconds to reach the monitors; the command gets a little more
+# The manager commands the read-only key may run, named one by one: `mgr 'allow r'` also
+# lets a key run `balancer optimize` and `balancer execute`, which change where data is
+# (seen in the lab, 2026-12-08). Every manager read Ceph care makes must be listed here
+# (a test runs the pages and checks); `pg stat` is for C4's checks before an action.
+MGR_READS = ("osd df", "pg stat", "pg ls-by-pool", "balancer status", "osd pool autoscale-status")
+# what `mon 'allow r'` covers: the rest of what Ceph care reads
+MON_READS = (
+    "status",
+    "versions",
+    "health detail",
+    "df",
+    "osd dump",
+    "osd crush rule dump",
+    "config get",
+)
+CAPS = "mon 'allow r' mgr '" + ", ".join(f'allow command "{c}"' for c in MGR_READS) + "'"
 CLIENT = re.compile(r"^\s*\[(client\.[A-Za-z0-9_.-]{1,64})\]\s*$", re.M)
 # a monitor's address as the mgr reports it: an IPv4 or IPv6 address, maybe with a port,
 # or Ceph's "[v2:…,v1:…]" form; anything else (a hostname, a "-") is dropped rather than
