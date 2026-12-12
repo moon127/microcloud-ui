@@ -173,8 +173,7 @@ history.
   redirects, the Settings switch (`ceph_maintenance.enabled`, carried over once from
   `features = ["cephcare"]`, refused off while its balancer pause or a stopped action is
   open), its alerts under their own rule `ceph_maintenance` (moved once, as Kubernetes'),
-  `cephcare` in `ADOPTED`; the docs corrected in place. **dev3 (table) done:** `ceph_actions`, schema 7. **Guide moved** to `docs/CEPH-MAINTENANCE.md` (screenshots `ceph-maintenance-*.png`), after the two docs reviewers and the owner's +1 (one page, actions after troubleshooting, an Advanced section). **Next:** LIVE-TESTS entries; then a regression round and the owner's own
-  testing. The owner makes the read-only key; Lima (`limactl`, VM `ceph`) runs `ceph` on
+  `cephcare` in `ADOPTED`; the docs corrected in place. **dev3 (table) done:** `ceph_actions`, schema 7. **Guide moved** to `docs/CEPH-MAINTENANCE.md` (screenshots `ceph-maintenance-*.png`), after the two docs reviewers and the owner's +1 (one page, actions after troubleshooting, an Advanced section). **LIVE-TESTS CM1–CM8** written; **regression round done (2026-12-12)**: upgrade from a real 0.6.5 database, the API on and off (no `ceph` runs while off), core pages, Chrome, rollback (LIVE-TESTS "Already verified"). **Next:** the owner's own testing (CM1–CM8), then 0.7.0 when the owner asks. The owner makes the read-only key; Lima (`limactl`, VM `ceph`) runs `ceph` on
   the Mac.
 - **Waiting on the owner (don't start unprompted):**
   - LIVE-TESTS: Kubernetes K0–K33 (three-server restore and HA need Ceph headroom; K33 is

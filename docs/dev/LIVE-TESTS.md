@@ -272,6 +272,25 @@ Switch it on (Settings, as [`../KUBERNETES.md`](../KUBERNETES.md) says), in an u
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
 
+## Ceph maintenance (beta, D110, D111): yours to run
+
+Guide: [`../CEPH-MAINTENANCE.md`](../CEPH-MAINTENANCE.md). The session ran the read-only
+side against your cluster (below, under "Already verified"); anything that changes Ceph,
+and the real browser on your own install, is yours. **Your OSDs run near full: check
+`sudo microceph.ceph osd df` before CM5–CM6** (actions move data; Ceph care's guard was
+87.5%, ceiling 88%), and leave them for when there's headroom if in doubt.
+
+| # | Steps | Expect |
+|---|---|---|
+| CM1 | Upgrade your install that has `features = ["cephcare"]` to 0.7.0 (back up first) | Starts; a warning to take the line out; Settings shows **Ceph maintenance** ticked; the Ceph page has **Status** and **Maintenance (beta)** tabs, no Ceph care menu item; any Ceph care history kept under **Actions** |
+| CM2 | Same upgrade, with **Experimental features** switched off on Settings → Alerts and left out of a channel, and an open Ceph care alert acknowledged | *Ceph maintenance* switched off and left out of that channel too; the alert still open and acknowledged, under Ceph maintenance, not sent again |
+| CM3 | Maintenance tab in a real browser, dark and light; an old alert link `/ceph-care#cc-space` | Warnings, Right now, Space and balance, suggestions and the four ticks; plausible numbers for your disks; the link lands on the tab at Space and balance |
+| CM4 | Sign in as a cluster viewer and as a project user | Viewer: the tab, suggestions, no **Actions**; project user: no Ceph menu item, and `/api/ceph/maintenance/status` refused (403) |
+| CM5 | (Headroom first) Make the second key as the guide says; run one suggestion (the balancer tolerance is the gentlest), then **Undo** | *On*, the Run button; the checks before it runs; done, in the audit log; Undo puts it back; `sudo microceph.ceph config get mgr mgr/balancer/upmap_max_deviation` before and after |
+| CM6 | With the second key: a balancer pause (or any action not undone), then try to untick Ceph maintenance on Settings; undo it, untick again; tick it back | Refused, saying why (greyed out with the reason); after the undo, off: the tab gone, `/api/ceph/maintenance/status` 404, no `ceph` processes in a minute; on again at once, history kept |
+| CM7 | Container: the key at `/etc/mcui/ceph` owned by 8843 (Quadlet), and `etc-mcui/ceph` with Compose | The four ticks in both |
+| CM8 | After CM1, put the previous release back (bundle or image), then 0.7.0 again | The old one refuses the database (0.6.5 restarts with a traceback, as DEPLOY says); 0.7.0 starts again with everything as it was |
+
 ## Already verified live by the session (for reference)
 
 Sandbox `mcui-test` (D41): instance create (local and remote images), start/stop/
@@ -284,3 +303,15 @@ update; `/api/events` relay; network create/edit/per-member edit/delete of a
 `mcui-test-br` bridge on the real cluster (D41 extension); ACL create/edit/attach/
 rename/delete and bridge forwards on it; volumes on Ceph RBD in `mcui-test`; pools and volumes
 on zfs/btrfs/lvm/dir in the throwaway LXD; metrics history, graphs' data and Top-N.
+
+Ceph maintenance (2026-12-12, D111), against the real cluster read-only (`ceph` through
+the Lima VM, scratch data directory): a 0.6.5 database with Ceph care on and an action in
+its history, started with 0.7.0.dev0 (schema 7, the table renamed with the row's id, its
+version moved, the switch carried over on with the warning); the tab's API answering
+(status, health HEALTH_OK, capacity with its suggestions, actions with the history);
+switched off: every route 404, the health flag false, and no `ceph` run in 130 s; core
+pages' API unchanged (session, members, instances, Ceph metrics, storage, networks,
+alerts, Kubernetes setting); in Chrome: no tabs and "Page not found" off, both tabs on,
+`/ceph-care#cc-space` to the tab at its section, the Settings box unticked from the page
+taking the tabs away, no console errors; 0.6.5 on the migrated data refused it (exit 1,
+traceback), and this version on a newer database stopped with exit 2 and one line.
