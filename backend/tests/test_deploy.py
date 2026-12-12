@@ -75,6 +75,8 @@ def test_container_files_agree():
     assert "MCUI_CONFIG=/etc/mcui/config.toml" in image
     assert "--uid 8843" in image and "USER mcui" in image and "VOLUME /var/lib/mcui" in image
     assert "EXPOSE 8843" in image and 'CMD ["serve"]' in image
+    # Ceph care's `ceph` command line, checked at build time (owner, 2026-12-09)
+    assert "ceph-common" in image and "&& ceph --version" in image
     # the entrypoint makes the self-signed pair where the example config looks for it
     assert "tls=/var/lib/mcui/tls" in entry
     # an interrupted first start mustn't loop on a key without its certificate (D90)

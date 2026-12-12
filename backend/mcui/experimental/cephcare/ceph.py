@@ -198,7 +198,7 @@ class Ceph:
         except FileNotFoundError as e:
             raise NotSetUp(
                 f"no `{argv[0]}` command on this server: install ceph-common "
-                "(sudo apt install ceph-common; the container image doesn't include it yet)"
+                "(sudo apt install ceph-common; the container image has it)"
             ) from e
         try:
             out, err = await asyncio.wait_for(proc.communicate(), self.timeout + 10)

@@ -28,10 +28,13 @@ RUN python3 -m venv /opt/mcui \
 # --- 3. runtime ----------------------------------------------------------------
 FROM docker.io/library/ubuntu:26.04
 # python3 for the venv, openssl for the self-signed certificate, ca-certificates for
-# node_exporter over https with public CAs
+# node_exporter over https with public CAs, ceph-common for Ceph care (the `ceph` command
+# line, used only when that feature is on; owner, 2026-12-09; it more than doubles the
+# image: take it out with the feature, if that's ever withdrawn)
 RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl ca-certificates \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl ca-certificates ceph-common \
     && rm -rf /var/lib/apt/lists/* \
+    && ceph --version \
     && groupadd --system --gid 8843 mcui \
     && useradd --system --uid 8843 --gid mcui --home-dir /var/lib/mcui --no-create-home --shell /usr/sbin/nologin mcui \
     && install -d -o mcui -g mcui -m 0700 /var/lib/mcui \

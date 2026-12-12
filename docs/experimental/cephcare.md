@@ -16,15 +16,14 @@ It also [raises alerts](#get-alerted) the app's other Ceph alerts can't.
 ## Before you start
 
 - **The server running microcloud-ui** needs Ceph's command line, from Ubuntu's own
-  package:
+  package (the container image already has it):
 
   ```
   sudo apt install ceph-common
   ```
 
   It's only the client: it doesn't install or change Ceph itself, and on a MicroCloud
-  member it leaves MicroCeph's snap alone. The container image doesn't include it yet:
-  use the [Ubuntu bundle](../DEPLOY.md) to try Ceph care.
+  member it leaves MicroCeph's snap alone.
 - **That server must reach the Ceph monitors** on ports 3300 and 6789. On a MicroCloud
   member it does. On another machine, try both ports against a member's address (it
   should say *succeeded* or *open*):
@@ -75,6 +74,22 @@ sudo install -d -o mcui -g mcui -m 700 /etc/mcui/ceph
 sudo install -o mcui -g mcui -m 600 mcui.keyring /etc/mcui/ceph/mcui.keyring
 rm mcui.keyring
 ```
+
+**In the container** ([Podman Quadlet or Compose](../DEPLOY.md#9-containers-podman-quadlet-docker-compose)),
+the app runs as uid 8843 and the host has no `mcui` user, so the key's folder and file
+belong to that uid instead (as the LXD certificates do). With the Quadlet, the host's
+`/etc/mcui` is the container's, so the commands are as below; with Compose, use
+`etc-mcui/ceph` (beside `compose.yaml`) instead of `/etc/mcui/ceph`:
+
+```
+sudo install -d -o 8843 -g 8843 -m 700 /etc/mcui/ceph
+sudo install -o 8843 -g 8843 -m 600 mcui.keyring /etc/mcui/ceph/mcui.keyring
+rm mcui.keyring
+```
+
+The same goes for the [second key](#set-up-the-second-key), if you allow actions, and for
+the `chown` commands under [When it doesn't connect](#when-it-doesnt-connect): `8843:8843`
+in the container where they say `mcui:mcui`.
 
 The app refuses a key that others can read, or a link to some other file. The UI never
 sends the key anywhere: not to the page, not in a download, not even to cluster admins.
@@ -450,7 +465,6 @@ anyone has the page open.
 ## Limits
 
 - Works with `ceph-common` from Ubuntu 24.04 and 26.04, against MicroCloud's Ceph.
-- The container image doesn't include `ceph-common` yet.
 
 ---
 

@@ -5,7 +5,7 @@ There are two supported ways to run it. Both use the same config file and the sa
 
 | | **Ubuntu bundle + systemd** (§2–8) | **Container image** (§9) |
 |---|---|---|
-| What you copy | one tarball (about 11 MB) | an image (about 185 MB, or a 60 MB saved tarball) |
+| What you copy | one tarball (about 11 MB) | an image (about 415 MB, or a 135 MB saved tarball) |
 | Needs on the host | `python3-venv`, `openssl` from Ubuntu | Podman 4.4+ (or Docker on a non-member host) |
 | Runs as | systemd unit, user `mcui` | Podman Quadlet (systemd) or Compose, uid 8843 |
 | On a MicroCloud member | yes | Podman only, never Docker (§9) |
@@ -416,7 +416,8 @@ releases, note:
 
 The image (`deploy/container/Containerfile`) is built in three stages: the web UI with
 Node 22, the program with its dependencies in a virtualenv, and an `ubuntu:26.04` runtime
-with only `python3`, `openssl` and `ca-certificates` added.
+with only `python3`, `openssl`, `ca-certificates` and `ceph-common` added (the last for
+Ceph care, an experimental feature; it's most of the image's size).
 
 - It runs as **uid/gid 8843** (`mcui`) and needs no capabilities.
 - It works with a read-only root filesystem.
@@ -452,7 +453,7 @@ the volume first (§9.2 Backup).
 To build it yourself, on a machine with Podman or Docker and internet access:
 ```bash
 make image                 # mcui:<version> and mcui:latest (ENGINE=docker to choose)
-make image-save            # dist/mcui-image-<version>.tar.gz, about 60 MB
+make image-save            # dist/mcui-image-<version>.tar.gz, about 135 MB
 scp dist/mcui-image-*.tar.gz <user>@<server>:/tmp/
 ```
 
@@ -494,6 +495,7 @@ place of `systemctl enable`.
   then trust them in LXD as in §4. Fill in `[lxd]`, run `sudo podman exec mcui mcui check`
   and `sudo systemctl restart mcui`. The container sees `/etc/mcui` at the same path, so
   the config is the same as the bundle's.
+- **Ceph care (experimental)** works in the container too (the image has `ceph-common`, so skip installing it). As with the LXD credentials, give its key to uid 8843 rather than `mcui`: [its guide](experimental/cephcare.md#give-it-a-key) has the commands. <!-- experimental: cephcare -->
 - **`mcui check` when the container won't start** (a config error stops it, exit code 2):
   run the check in a throwaway container instead:
   ```bash
