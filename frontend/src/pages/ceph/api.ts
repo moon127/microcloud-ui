@@ -1,6 +1,6 @@
 import { api } from "../../api";
 
-/** Ceph care (experimental, D110): what the server needs to run ceph, and whether it has it. */
+/** Ceph maintenance (beta, D110, D111): what the server needs to run ceph, and whether it has it. */
 export interface CephCareStatus {
   /** "ceph", or "ceph (replaced for development)": the command line itself isn't shown */
   command: string;
@@ -14,7 +14,7 @@ export interface CephCareStatus {
   cluster: { fsid: string; health: string; versions: string[] } | null;
 }
 
-export const fetchCephCareStatus = () => api<CephCareStatus>("/api/experimental/cephcare/status");
+export const fetchCephCareStatus = () => api<CephCareStatus>("/api/ceph/maintenance/status");
 
 /** One of Ceph's health checks, with our explanation when we know it (C1). */
 export interface CephCheck {
@@ -60,7 +60,7 @@ export interface CephCareHealth {
   };
 }
 
-export const fetchCephCareHealth = () => api<CephCareHealth>("/api/experimental/cephcare/health");
+export const fetchCephCareHealth = () => api<CephCareHealth>("/api/ceph/maintenance/health");
 
 /** One plain-words finding about space and balance (C2). */
 export interface CephFinding {
@@ -143,9 +143,9 @@ export interface CephCareCapacity {
   suggestions: CephSuggestion[];
 }
 
-export const fetchCephCareCapacity = () => api<CephCareCapacity>("/api/experimental/cephcare/capacity");
+export const fetchCephCareCapacity = () => api<CephCareCapacity>("/api/ceph/maintenance/capacity");
 
-/** One action Ceph care ran (C4), with its undo. */
+/** One action Ceph maintenance ran (C4), with its undo. */
 export interface CephAction {
   id: number;
   at: number;
@@ -169,7 +169,7 @@ export interface CephCareActions {
   history: CephAction[];
 }
 
-export const fetchCephCareActions = () => api<CephCareActions>("/api/experimental/cephcare/actions");
+export const fetchCephCareActions = () => api<CephCareActions>("/api/ceph/maintenance/actions");
 export const runCephCareAction = (id: string) =>
-  api<CephAction>("/api/experimental/cephcare/actions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
-export const undoCephCareAction = (n: number) => api<CephAction>(`/api/experimental/cephcare/actions/${n}/undo`, { method: "POST" });
+  api<CephAction>("/api/ceph/maintenance/actions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+export const undoCephCareAction = (n: number) => api<CephAction>(`/api/ceph/maintenance/actions/${n}/undo`, { method: "POST" });

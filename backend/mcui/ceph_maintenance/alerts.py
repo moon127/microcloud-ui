@@ -1,15 +1,15 @@
-"""Ceph care's alerts (D110, C5), through the experimental rule: only what the app's own
+"""Ceph maintenance's alerts (D110 C5; their own rule since D111): only what the app's own
 Ceph alerts (from the mgr's metrics) can't see. The owner's choice (2026-12-09):
 
 1. a disk at or past backfillfull: critical (Ceph says only HEALTH_WARN);
 2. little room before the first warning: data that fits before a disk reaches nearfull
    is under 5% of the main pool's data;
-4. Ceph care turned the balancer off a week ago or more and it's still off;
-5. Ceph care can't read Ceph for 10 minutes or more;
+4. Ceph maintenance turned the balancer off a week ago or more and it's still off;
+5. Ceph maintenance can't read Ceph for 10 minutes or more;
 6. an action, or its undo, stopped partway (some lines ran) and nothing came after it.
 
 (A failed disk's data not fitting is left out: it's a standing risk, on the page.)
-Keys are ``experimental:cephcare:<what>[:<which>]``. What can't be judged this round
+Keys are ``ceph_maintenance:<what>[:<which>]``. What can't be judged this round
 (Ceph unreadable or slow, the balancer's status unread, a disk past nearfull for the
 room) goes into ``unknown``, so an open alert neither clears nor fires again. An open
 alert clears only a little past its line (``margin``), so it doesn't flap (review)."""
@@ -17,34 +17,33 @@ alert clears only a little past its line (``margin``), so it doesn't flap (revie
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from mcui.alerts.store import Alert
-from mcui.experimental.cephcare.capacity import size
+from mcui.ceph_maintenance import actions as ac
+from mcui.ceph_maintenance.capacity import size
 
-RULE = "experimental"
-PREFIX = "cephcare"
+RULE = "ceph_maintenance"  # its own rule since 0.7.0 (D111); "experimental" before
 ROOM = 0.05  # alert 2: under this share of the main pool's data fits before nearfull
 ROOM_CLEAR = 0.06  # …and an open one clears only at this
 DISK_CLEAR = 0.01  # alert 1 clears only this far below backfillfull
-PAUSED = 7 * 86400  # alert 4: the balancer off this long, after Ceph care turned it off
+PAUSED = 7 * 86400  # alert 4: the balancer off this long, after Ceph maintenance turned it off
 UNREADABLE = 600  # alert 5: Ceph unreadable this long
 WAIT = 5.0  # seconds a round waits for Ceph's answer: never holding up the other alerts
 TEXT = 200  # Ceph's words in an alert (it goes to chat and mail): this many characters
-LINK = "/ceph-care"
+LINK = "/ceph/maintenance"
 
 
 def _key(what: str) -> str:
-    return f"{RULE}:{PREFIX}:{what}"
+    return f"{RULE}:{what}"
 
 
 def _alert(what: str, severity: str, title: str, detail: str, anchor: str = "") -> Alert:
     return Alert(
         RULE,
-        f"{PREFIX}:{what}",
+        what,
         severity,  # type: ignore[arg-type]
         title,
         detail,
@@ -58,7 +57,7 @@ def _short(text: Any) -> str:
 
 
 class Watch:
-    """Since when Ceph care can't read Ceph (kept in memory: after a restart the alert
+    """Since when Ceph maintenance can't read Ceph (kept in memory: after a restart the alert
     is held, not cleared, until 10 minutes have passed again)."""
 
     def __init__(self) -> None:
@@ -117,7 +116,7 @@ def _readings(answer: dict[str, Any], opened: dict[str, str], unknown: set[str])
                     f"About {size(room)} more data before {head['first']} reaches nearfull",
                     f"That's under {ROOM * 100:.0f}% of the {size(main['stored'])} in "
                     f"{main['name']}: Ceph's first warning comes soon. Free space, add a "
-                    "disk, or see Ceph care's suggestions. (An estimate.)",
+                    "disk, or see Ceph maintenance's suggestions. (An estimate.)",
                     "cc-space",
                 )
             )
@@ -125,7 +124,7 @@ def _readings(answer: dict[str, Any], opened: dict[str, str], unknown: set[str])
 
 
 def _balancer(answer: dict[str, Any], db: Any, t: float, unknown: set[str]) -> list[Alert]:
-    """4. Ceph care's pause, a week on: only when Ceph's balancer status was read."""
+    """4. Ceph maintenance's pause, a week on: only when Ceph's balancer status was read."""
     bal = answer.get("balancer") or {}
     if not bal.get("known", True):
         unknown.add(_key("balancer-off"))  # its status unread this round: no judgement
@@ -144,7 +143,7 @@ def _balancer(answer: dict[str, Any], db: Any, t: float, unknown: set[str]) -> l
             "balancer-off",
             "warning",
             f"The balancer has been off for {days} days",
-            "Ceph care turned it off to move placement groups by hand, and Ceph gives no "
+            "Ceph maintenance turned it off to move placement groups by hand, and Ceph gives no "
             "warning while it's off. Undo that action when the moves no longer matter (e.g. "
             "after adding a disk).",
             "cc-actions",
@@ -153,36 +152,18 @@ def _balancer(answer: dict[str, Any], db: Any, t: float, unknown: set[str]) -> l
 
 
 def _stopped(db: Any) -> list[Alert]:
-    """6. An action, or its undo, that stopped partway, and nothing ran after it (an
-    action after it means it was dealt with, by hand or otherwise; review)."""
+    """6. An action, or its undo, that stopped partway, and nothing ran after it."""
     out: list[Alert] = []
-    rows = db.execute(
-        "SELECT id, title, results, ok, undo_results FROM exp_cephcare_actions "
-        "WHERE undone_at IS NULL ORDER BY id"
-    ).fetchall()
-    last_ran = max(
-        (r["id"] for r in rows if any(x.get("ok") for x in json.loads(r["results"] or "[]"))),
-        default=0,
-    )
-    for r in rows:
-        results = json.loads(r["results"] or "[]")
-        undo = json.loads(r["undo_results"] or "null")
-        if undo and any(x.get("ok") for x in undo) and not all(x.get("ok") for x in undo):
-            what, lines = "Its undo", undo  # an undo half done
-        elif not r["ok"] and any(x.get("ok") for x in results):
-            what, lines = "Some of its commands", results
-        else:
-            continue
-        if r["id"] < last_ran:
-            continue  # something ran after it
+    for r in ac.stopped(db):
+        what, lines = r["what"], r["lines"]
         failed: dict[str, Any] = next((x for x in lines if not x.get("ok")), {})
         out.append(
             _alert(
                 f"stopped:{r['id']}",
                 "warning",
-                f"A Ceph care action stopped partway: {r['title']}",
+                f"A Ceph maintenance action stopped partway: {r['title']}",
                 f"{what} ran; then {_short(failed.get('line', 'one'))} failed "
-                f"({_short(failed.get('said', ''))}). Undo it from Ceph care's Actions, or "
+                f"({_short(failed.get('said', ''))}). Undo it from Ceph maintenance's Actions, or "
                 "finish it by hand and acknowledge this alert.",
                 "cc-actions",
             )
@@ -211,7 +192,7 @@ async def alerts(
         answer = None  # no news this round: everything stays as it was
         unknown.update(reading | {_key("unreadable")})
     except Exception as e:  # noqa: BLE001 - counted as not reading Ceph, so it's alerted
-        answer = {"error": f"Ceph care's alerts failed: {type(e).__name__}"}
+        answer = {"error": f"Ceph maintenance's alerts failed: {type(e).__name__}"}
 
     if answer is not None and answer.get("error"):
         watch.failing_since = watch.failing_since or t
@@ -222,7 +203,7 @@ async def alerts(
                 _alert(
                     "unreadable",
                     "warning",
-                    "Ceph care can't read Ceph",
+                    "Ceph maintenance can't read Ceph",
                     f"For {mins} minutes: {_short(answer['error'])}. Its other alerts can't "
                     "see changes meanwhile; the page says what's missing.",
                     "cc-connection",

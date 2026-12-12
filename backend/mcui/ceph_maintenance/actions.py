@@ -1,4 +1,4 @@
-"""Ceph care's actions (D110, C4): run a suggestion's commands, with the actions' own key.
+"""Ceph maintenance's actions (D110, C4): run a suggestion's commands, with the actions' own key.
 
 Only an admin, only after a confirmation, only a suggestion the server finds again in a
 fresh answer (the page sends its id, never commands), only when the cluster is calm
@@ -14,8 +14,8 @@ import re
 import time
 from typing import Any
 
-from mcui.experimental.cephcare import suggest
-from mcui.experimental.cephcare.ceph import Ceph, CephError
+from mcui.ceph_maintenance import suggest
+from mcui.ceph_maintenance.ceph import Ceph, CephError
 
 TABLE_STEPS = [
     """CREATE TABLE exp_cephcare_actions (
@@ -132,7 +132,7 @@ def row(r: Any) -> dict[str, Any]:
 
 
 def last_change(db: Any) -> float | None:
-    """When Ceph care last changed something: an action, or an undo tried."""
+    """When Ceph maintenance last changed something: an action, or an undo tried."""
     r = db.execute(
         "SELECT MAX(MAX(at), COALESCE(MAX(undo_at), 0)) FROM exp_cephcare_actions"
     ).fetchone()
@@ -140,7 +140,7 @@ def last_change(db: Any) -> float | None:
 
 
 def paused(db: Any) -> bool:
-    """Ceph care turned the balancer off and that isn't undone: its undo is the way back."""
+    """Ceph maintenance turned the balancer off and that isn't undone: its undo is the way back."""
     r = db.execute(
         "SELECT 1 FROM exp_cephcare_actions WHERE kind = 'balancer-pause' AND ok = 1 "
         "AND undone_at IS NULL LIMIT 1"
@@ -149,7 +149,7 @@ def paused(db: Any) -> bool:
 
 
 def with_history(answer: dict[str, Any], db: Any, acting: bool = True) -> dict[str, Any]:
-    """The answer as this cluster's history makes it: after Ceph care paused the balancer
+    """The answer as this cluster's history makes it: after Ceph maintenance paused the balancer
     for moves by hand, "turn the balancer on" isn't offered (it would undo them; lab), its
     undo is. Only while actions are on (``acting``): without the actions' key there's no
     undo, and turning it on by hand must be on offer (review)."""
@@ -159,6 +159,67 @@ def with_history(answer: dict[str, Any], db: Any, acting: bool = True) -> dict[s
             "suggestions": [s for s in answer["suggestions"] if s["kind"] != "balancer-on"],
         }
     return answer
+
+
+def stopped(db: Any) -> list[dict[str, Any]]:
+    """Actions, or their undos, that stopped partway, not undone, with nothing run after
+    them (an action after it means it was dealt with, by hand or otherwise; review). Each
+    with ``what`` ran and its ``lines``. One rule for the alert and the switch (D111)."""
+    out: list[dict[str, Any]] = []
+    rows = db.execute(
+        "SELECT id, title, results, ok, undo_results FROM exp_cephcare_actions "
+        "WHERE undone_at IS NULL ORDER BY id"
+    ).fetchall()
+    last_ran = max(
+        (r["id"] for r in rows if any(x.get("ok") for x in json.loads(r["results"] or "[]"))),
+        default=0,
+    )
+    for r in rows:
+        results = json.loads(r["results"] or "[]")
+        undo = json.loads(r["undo_results"] or "null")
+        if undo and any(x.get("ok") for x in undo) and not all(x.get("ok") for x in undo):
+            what, lines = "Its undo", undo  # an undo half done
+        elif not r["ok"] and any(x.get("ok") for x in results):
+            what, lines = "Some of its commands", results
+        else:
+            continue
+        if r["id"] < last_ran:
+            continue  # something ran after it
+        out.append({"id": r["id"], "title": r["title"], "what": what, "lines": lines})
+    return out
+
+
+def unfinished(db: Any, can_undo: bool = True) -> str:
+    """What only Ceph maintenance can put back, if anything: its balancer pause, or an
+    action (or undo) stopped partway that its alert hasn't been acknowledged for (the
+    alert says: undo it, or finish it by hand and acknowledge this). Switched off, there'd
+    be no Undo, so switching off is refused while there is (D111); without the actions'
+    key there's no Undo anyway, so nothing is held then (review)."""
+    if not can_undo:
+        return ""
+    if paused(db):
+        return "it has the balancer turned off: undo that action first"
+    acked = _acknowledged(db)
+    for r in stopped(db):
+        if r["id"] not in acked:
+            return (
+                f"an action stopped partway ({r['title']}): undo it, or finish it by hand "
+                "and acknowledge its alert"
+            )
+    return ""
+
+
+def _acknowledged(db: Any) -> set[int]:
+    """The stopped actions whose open alert someone acknowledged."""
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'alerts'"
+    ).fetchone():
+        return set()
+    rows = db.execute(
+        "SELECT subject FROM alerts WHERE rule = 'ceph_maintenance' AND subject GLOB "
+        "'stopped:*' AND resolved_at IS NULL AND ack_at IS NOT NULL"
+    ).fetchall()
+    return {int(r["subject"][8:]) for r in rows if r["subject"][8:].isdigit()}
 
 
 def history(db: Any, limit: int = 20) -> list[dict[str, Any]]:
@@ -266,18 +327,28 @@ async def undo(*, db: Any, audit: Any, act: Ceph, username: str, action_id: int)
     if r["kind"] in PAIRED:  # results are in the commands' order: undo the ones that ran
         lines = [u for i, u in enumerate(lines) if i < len(results) and results[i].get("ok")]
     db.execute("UPDATE exp_cephcare_actions SET undo_at = ? WHERE id = ?", (time.time(), action_id))
+    before = json.loads(r["undo_results"] or "[]")
     progress: list[dict[str, Any]] = []
     ok = False
     try:
         ok = await _run_lines(act, lines, progress)
     finally:
+        # a retry that ran nothing keeps what the earlier try did: the cluster is still
+        # half undone, and the alert and the switch go by these (review)
+        kept = (
+            before
+            if not ok
+            and not any(x.get("ok") for x in progress)
+            and any(x.get("ok") for x in before)
+            else progress
+        )
         db.execute(
             "UPDATE exp_cephcare_actions SET undone_at = ?, undone_by = ?, undo_results = ?, "
             "undo_at = ? WHERE id = ?",
             (
                 time.time() if ok else None,
                 username if ok else None,
-                json.dumps(progress),
+                json.dumps(kept),
                 time.time(),
                 action_id,
             ),

@@ -1,4 +1,4 @@
-"""Ceph care (D110): running ``ceph`` with the app's own key, and the status page's API.
+"""Ceph maintenance (D110): running ``ceph`` with the app's own key, and the status page's API.
 
 A fake ``ceph`` (a Python script, through ``MCUI_CEPH_COMMAND``) stands in for
 ceph-common, so the real subprocess path is what's tested."""
@@ -13,9 +13,9 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from mcui.ceph_maintenance import ceph as cc
+from mcui.ceph_maintenance.ceph import Ceph, CephError, NotSetUp
 from mcui.config import Settings
-from mcui.experimental.cephcare import ceph as cc
-from mcui.experimental.cephcare.ceph import Ceph, CephError, NotSetUp
 from mcui.main import create_app
 from mcui.metrics.prom import parse
 from mcui.services import build_services
@@ -190,13 +190,16 @@ async def test_a_hung_ceph_is_killed(fake, monkeypatch):
         await c.run("status")
 
 
-def _app(tmp_path, exposition: str | None = MONS):
+def _app(tmp_path, exposition: str | None = MONS, on: bool = True, features=()):
+    """The app with Ceph maintenance switched on (its Settings switch, D111), unless not."""
     store = fast_store()
     store.add_user("admin", "adminpw", "admin")
     store.add_user("pat", "patpw", "project")
+    if on:
+        store.set_setting("ceph_maintenance.enabled", True)
     settings = Settings(
         server={"data_dir": str(tmp_path), "secure_cookies": False},
-        experimental={"features": ["cephcare"]},
+        experimental={"features": list(features)},
     )
     services = build_services(settings, store=store)
     last = SimpleNamespace(ok=True, exposition=parse(exposition)) if exposition else None
@@ -207,7 +210,7 @@ def _app(tmp_path, exposition: str | None = MONS):
 async def _status(app, user="admin", pw="adminpw"):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         await login(c, user, pw)
-        return await c.get("/api/experimental/cephcare/status")
+        return await c.get("/api/ceph/maintenance/status")
 
 
 async def test_status_connected(fake, tmp_path):
@@ -339,7 +342,7 @@ async def test_status_is_shared_between_readers(fake, tmp_path):
     app = _app(tmp_path)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         await login(c, "admin", "adminpw")
-        rs = await asyncio.gather(*(c.get("/api/experimental/cephcare/status") for _ in range(5)))
+        rs = await asyncio.gather(*(c.get("/api/ceph/maintenance/status") for _ in range(5)))
     assert all(r.json()["connected"] for r in rs)
     assert len(fake.calls()) == 3  # --version, status, versions: once
     assert rs[0].json()["command"] == "ceph (replaced for development)"
@@ -350,15 +353,15 @@ async def test_the_read_only_keys_rights_cover_every_read(fake, tmp_path):
     the key names its manager commands one by one. Every command the pages run must be a
     known monitor read or a named manager read: a new one fails here until it's sorted
     (review)."""
-    from tests.experimental.cephcare.test_capacity import _recorded
+    from tests.ceph_maintenance.test_capacity import _recorded
 
     _recorded(tmp_path, "real")
     app = _app(tmp_path)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         await login(c, "admin", "adminpw")
-        r = (await c.get("/api/experimental/cephcare/status")).json()
-        await c.get("/api/experimental/cephcare/health")
-        await c.get("/api/experimental/cephcare/capacity")
+        r = (await c.get("/api/ceph/maintenance/status")).json()
+        await c.get("/api/ceph/maintenance/health")
+        await c.get("/api/ceph/maintenance/capacity")
     assert r["caps"] == cc.CAPS
     known = (*cc.MON_READS, *cc.MGR_READS)
     ran = set()
@@ -376,10 +379,10 @@ async def test_the_read_only_keys_rights_cover_every_read(fake, tmp_path):
 
 def test_the_guide_and_the_demo_give_the_same_rights():
     """The guide's commands and the demo are typed out: they must match the code (review)."""
-    root = Path(__file__).parents[4]
+    root = Path(__file__).parents[3]
     guide = (root / "docs/experimental/cephcare.md").read_text()
     assert guide.count(cc.CAPS) == 2  # making the key, narrowing it
     assert guide.count(cc.ACT_CAPS) == 1  # the actions' key (C4)
     assert "allow r'" not in cc.ACT_CAPS.split("mgr")[1]  # its manager rights named too
-    demo = (root / "frontend/src/experimental/cephcare/demo.ts").read_text()
+    demo = (root / "frontend/src/pages/ceph/demo.ts").read_text()
     assert json.dumps(cc.CAPS)[1:-1] in demo

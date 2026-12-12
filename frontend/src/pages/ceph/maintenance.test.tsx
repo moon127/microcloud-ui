@@ -2,8 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderAt } from "../../test/render";
 import * as cc from "./api";
-import CephCarePage from "./CephCarePage";
-import cephcare from ".";
+import MaintenancePage from "./MaintenancePage";
 
 const connected: cc.CephCareStatus = {
   command: "ceph",
@@ -20,15 +19,10 @@ afterEach(() => vi.restoreAllMocks());
 
 const check = (label: string) => screen.getByText(`${label}:`).closest("li") as HTMLElement;
 
-describe("Ceph care (experimental)", () => {
-  it("is one page for cluster roles", () => {
-    expect(cephcare.nav).toEqual({ to: "/ceph-care", label: "Ceph care", who: "cluster" });
-    expect(cephcare.routes.map((r) => r.path)).toEqual(["ceph-care"]);
-  });
-
+describe("Ceph maintenance: the connection", () => {
   it("shows the connection when it's all there", async () => {
     vi.spyOn(cc, "fetchCephCareStatus").mockResolvedValue(connected);
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByText(/HEALTH_WARN, running 20.2.1 tentacle/)).toBeInTheDocument();
     expect(within(check("The key")).getByText("client.mcui")).toBeInTheDocument();
     expect(within(check("The monitors")).getByText(/3, from the Ceph mgr/)).toBeInTheDocument();
@@ -44,7 +38,7 @@ describe("Ceph care (experimental)", () => {
       connected: false,
       cluster: null,
     });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByRole("heading", { name: "Set it up" })).toBeInTheDocument();
     expect(within(check("The key")).getByText(/no key at/)).toBeInTheDocument();
     expect(within(check("The key")).getByLabelText("missing")).toBeInTheDocument();
@@ -63,17 +57,17 @@ describe("Ceph care (experimental)", () => {
       cluster: null,
       error: "no `ceph` command on this server: install ceph-common (sudo apt install ceph-common)",
     });
-    const { unmount } = renderAt(<CephCarePage />);
+    const { unmount } = renderAt(<MaintenancePage />);
     expect(await within(await screen.findByText("The ceph command:").then((e) => e.closest("li") as HTMLElement)).findByText(/install ceph-common/)).toBeInTheDocument();
     unmount();
     f.mockResolvedValue({ ...connected, connected: false, cluster: null, error: "Error EACCES: access denied" });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByText("Error EACCES: access denied")).toBeInTheDocument();
   });
 
   it("shows a failed request", async () => {
     vi.spyOn(cc, "fetchCephCareStatus").mockRejectedValue(new Error("boom"));
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("boom");
   });
 });

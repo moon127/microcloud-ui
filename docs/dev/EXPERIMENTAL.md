@@ -131,7 +131,8 @@ Commit as "Remove experimental <name>". Push the tag too if you want it on GitHu
 
 ## Adopting one
 
-Adopted so far: `k3s`, as **Kubernetes (beta)** in 0.6.0 (D105; `docs/KUBERNETES.md`).
+Adopted so far: `k3s`, as **Kubernetes (beta)** in 0.6.0 (D105; `docs/KUBERNETES.md`), and
+`cephcare`, as **Ceph maintenance (beta)** towards 0.7.0 (D111).
 
 When it's proven and we choose to release it:
 

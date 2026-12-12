@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderAt } from "../../test/render";
 import * as cc from "./api";
-import CephCarePage from "./CephCarePage";
+import MaintenancePage from "./MaintenancePage";
 import demo from "./capacity.demo.json";
 import health from "./health.demo.json";
 
@@ -28,10 +28,10 @@ function mock(c: Partial<cc.CephCareCapacity> = {}) {
 
 const finding = (title: RegExp) => screen.getByRole("article", { name: title });
 
-describe("Ceph care: space and balance", () => {
+describe("Ceph maintenance: space and balance", () => {
   it("says what's used, what still fits, and why one disk fills first", async () => {
     mock();
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByRole("heading", { name: "Space and balance" })).toBeInTheDocument();
     expect(screen.getByText(/more data before the first warning/).closest("p")).toHaveTextContent(/most of it by lxd_remote \(3 copies, one per member\)/);
     expect(screen.getByText("40.0 GiB")).toBeInTheDocument();
@@ -43,7 +43,7 @@ describe("Ceph care: space and balance", () => {
 
   it("lists every disk against its even spread, and the pools", async () => {
     mock();
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     const disks = await screen.findByRole("table", { name: "Disks" });
     const row = within(disks).getByText("osd.2").closest("tr") as HTMLElement;
     expect(within(row).getByText("node-2")).toBeInTheDocument();
@@ -64,7 +64,7 @@ describe("Ceph care: space and balance", () => {
       ],
       headroom: { ...capacity.headroom, first: "" },
     });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     const disks = await screen.findByRole("table", { name: "Disks" });
     expect(within(disks).getAllByText("(no member)")).toHaveLength(4); // every row says, for screen readers
     expect(within(disks).getByText(/osd.0 \(down\)/)).toBeInTheDocument();
@@ -83,7 +83,7 @@ describe("Ceph care: space and balance", () => {
         { level: "info", kind: "autoscale", title: "The autoscaler wants to change b's PGs", text: "`y`" } as cc.CephFinding,
       ],
     });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByRole("article", { name: /change b's PGs/ })).toHaveTextContent("`y`"); // plain text
     expect(screen.getByRole("article", { name: /change a's PGs/ })).toBeInTheDocument();
   });
@@ -95,7 +95,7 @@ describe("Ceph care: space and balance", () => {
         { level: "severe" as cc.CephFinding["level"], kind: "new", title: "Something new", text: "y" },
       ],
     });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     const crit = await screen.findByRole("article", { name: /The fullest disk/ });
     expect(within(crit).getByText("critical")).toHaveClass("badge", "critical");
     const odd = screen.getByRole("article", { name: /Something new/ });
@@ -105,15 +105,15 @@ describe("Ceph care: space and balance", () => {
 
   it("says why there's nothing, and a finding that's fine", async () => {
     const f = mock({ error: "Error EACCES: access denied" });
-    const { unmount } = renderAt(<CephCarePage />);
+    const { unmount } = renderAt(<MaintenancePage />);
     expect(await screen.findByText(/Couldn't read Ceph's space: Error EACCES/)).toBeInTheDocument();
     unmount();
     f.mockRejectedValue(new Error("nope"));
-    const { unmount: u2 } = renderAt(<CephCarePage />);
+    const { unmount: u2 } = renderAt(<MaintenancePage />);
     expect(await screen.findByText("nope")).toBeInTheDocument();
     u2();
     f.mockResolvedValue({ ...capacity, findings: [{ level: "ok", kind: "balancer", title: "The balancer", text: "It's on." }] });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(within(await screen.findByRole("article", { name: /The balancer/ })).getByRole("img", { name: "fine" })).toBeInTheDocument();
   });
 });

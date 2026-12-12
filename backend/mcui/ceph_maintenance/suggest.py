@@ -1,6 +1,6 @@
 """Suggestions, with the commands to run (D110, C3): what would help the space and the
 balance found by ``capacity``, as commands for a member, with what each changes, how to
-undo it and what to check first. Ceph care never runs them: its key can only read.
+undo it and what to check first. Ceph maintenance never runs them: its key can only read.
 
 One step at a time: while the balancer can still be told to even out the disks more
 closely, that's the suggestion; only once it's done all it can (or is off) does the page
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from mcui.experimental.cephcare.capacity import Bucket, Osd, Pool
+    from mcui.ceph_maintenance.capacity import Bucket, Osd, Pool
 
 CEPH = "sudo microceph.ceph"
 MAX_MOVES = 10  # PGs moved by one suggestion: small steps
@@ -149,7 +149,7 @@ def move_command(pgid: str, old: list[tuple[int, int]], src: int, dst: int) -> t
 
 
 def _size(n: float) -> str:
-    from mcui.experimental.cephcare.capacity import size
+    from mcui.ceph_maintenance.capacity import size
 
     return size(n)
 

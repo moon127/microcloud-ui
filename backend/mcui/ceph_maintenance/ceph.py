@@ -1,4 +1,4 @@
-"""Running ``ceph`` for Ceph care (D110): the command line from ``ceph-common`` on the
+"""Running ``ceph`` for Ceph maintenance (D110): the command line from ``ceph-common`` on the
 server that runs the app, with a key of its own.
 
 The key never leaves this server and is never shown in the UI: it's a keyring file
@@ -35,7 +35,7 @@ ACT_KEYRING = Path("ceph") / "mcui-act.keyring"  # the actions' key (C4): option
 TIMEOUT = 15  # seconds to reach the monitors; the command gets a little more
 # The manager commands the read-only key may run, named one by one: `mgr 'allow r'` also
 # lets a key run `balancer optimize` and `balancer execute`, which change where data is
-# (seen in the lab, 2026-12-08). Every manager read Ceph care makes must be listed here
+# (seen in the lab, 2026-12-08). Every manager read Ceph maintenance makes must be listed here
 # (a test runs the pages and checks); `pg stat` is for C4's checks before an action.
 MGR_READS = ("osd df", "pg stat", "pg ls-by-pool", "balancer status", "osd pool autoscale-status")
 # The actions' key (C4) may read like the read-only one, and change only this: moves of
@@ -55,7 +55,7 @@ ACT_CAPS = (
     + ", ".join(f'allow command "{c}"' for c in (*MGR_READS, *ACT_MGR))
     + "'"
 )
-# what `mon 'allow r'` covers: the rest of what Ceph care reads
+# what `mon 'allow r'` covers: the rest of what Ceph maintenance reads
 MON_READS = (
     "status",
     "versions",

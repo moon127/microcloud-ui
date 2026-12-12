@@ -11,6 +11,7 @@ import { useRange } from "../range";
 import RangePicker from "../RangePicker";
 import { useApi } from "../useApi";
 import { volumePath } from "./storage/paths";
+import CephTabs from "./ceph/CephTabs";
 
 const perSecond = (v: number) => `${formatNumber(v)}/s`;
 const ms = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)} ms`;
@@ -42,6 +43,7 @@ export default function CephPage() {
   return (
     <>
       <h1>Ceph</h1>
+      <CephTabs at="status" />
       {error && <p role="alert">{error}</p>}
       {data && !data.enabled && (
         <p>

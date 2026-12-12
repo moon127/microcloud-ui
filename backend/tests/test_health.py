@@ -30,6 +30,7 @@ async def test_health_ok(services):
         "name": "microcloud-ui",
         "experimental": [],
         "kubernetes": False,
+        "ceph_maintenance": False,
     }
 
 

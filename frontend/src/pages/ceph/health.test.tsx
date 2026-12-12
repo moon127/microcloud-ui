@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderAt } from "../../test/render";
 import * as cc from "./api";
-import CephCarePage, { Words } from "./CephCarePage";
+import MaintenancePage, { Words } from "./MaintenancePage";
 import demo from "./health.demo.json";
 
 const health = demo as cc.CephCareHealth;
@@ -21,11 +21,11 @@ afterEach(() => vi.restoreAllMocks());
 
 const card = (code: string) => screen.getByRole("article", { name: new RegExp(code) });
 
-describe("Ceph care: health explained", () => {
+describe("Ceph maintenance: health explained", () => {
   it("explains each warning, with Ceph's own words, its detail and its page", async () => {
     vi.spyOn(cc, "fetchCephCareStatus").mockResolvedValue(status);
     vi.spyOn(cc, "fetchCephCareHealth").mockResolvedValue(health);
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByRole("heading", { name: "Health: warnings" })).toBeInTheDocument();
     const down = card("OSD_DOWN");
     expect(within(down).getByRole("heading", { name: /A disk \(OSD\) is down/ })).toBeInTheDocument();
@@ -42,7 +42,7 @@ describe("Ceph care: health explained", () => {
   it("shows what Ceph is doing now, PG states in plain words", async () => {
     vi.spyOn(cc, "fetchCephCareStatus").mockResolvedValue(status);
     vi.spyOn(cc, "fetchCephCareHealth").mockResolvedValue(health);
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByText(/Disks \(OSDs\): 2 of 3 up \(answering\), 3 in \(holding data\)/)).toBeInTheDocument();
     expect(screen.getByText(/Monitors: 3 of 3 in quorum/)).toBeInTheDocument();
     expect(screen.getByText(/33.3% of copies missing; not copying at the moment/)).toBeInTheDocument();
@@ -54,7 +54,7 @@ describe("Ceph care: health explained", () => {
   it("a healthy cluster, an unknown check, and recovery under way", async () => {
     vi.spyOn(cc, "fetchCephCareStatus").mockResolvedValue(status);
     const f = vi.spyOn(cc, "fetchCephCareHealth").mockResolvedValue({ ...health, status: "HEALTH_OK", checks: [] });
-    const { unmount } = renderAt(<CephCarePage />);
+    const { unmount } = renderAt(<MaintenancePage />);
     expect(await screen.findByText("Ceph reports nothing wrong.")).toBeInTheDocument();
     unmount();
     const unknown: cc.CephCheck = { ...health.checks[0], code: "NEW_THING", known: false, title: "", summary: "something new", detail: ["a"], more: 3, severity: "error", muted: false };
@@ -64,7 +64,7 @@ describe("Ceph care: health explained", () => {
       checks: [unknown],
       now: { ...health.now, recovery: { degraded_ratio: 0.004, misplaced_ratio: 0.1, recovering_bytes_per_sec: 2048, recovering_objects_per_sec: 1 }, progress: [{ id: "e1", message: "Rebalancing", progress: 0.42 }] },
     });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     const c = await screen.findByRole("article", { name: /NEW_THING/ });
     expect(within(c).getByText(/no explanation here for this one yet/)).toBeInTheDocument();
     expect(within(c).getByText("critical")).toHaveClass("badge", "critical"); // Ceph's HEALTH_ERR
@@ -78,22 +78,22 @@ describe("Ceph care: health explained", () => {
   it("says why there's no health, and doesn't ask before it's connected", async () => {
     vi.spyOn(cc, "fetchCephCareStatus").mockResolvedValue(status);
     const f = vi.spyOn(cc, "fetchCephCareHealth").mockResolvedValue({ ...health, status: "", checks: [], error: "Error EACCES: access denied" });
-    const { unmount } = renderAt(<CephCarePage />);
+    const { unmount } = renderAt(<MaintenancePage />);
     expect(await screen.findByText(/Couldn't read Ceph's health: Error EACCES/)).toBeInTheDocument();
     unmount();
     // only the status failed: the checks still show, with what's missing said
     f.mockResolvedValue({ ...health, error: "ceph didn't answer within 15 s" });
-    const { unmount: u1 } = renderAt(<CephCarePage />);
+    const { unmount: u1 } = renderAt(<MaintenancePage />);
     expect(await screen.findByText(/Couldn't read what Ceph is doing now: ceph didn't answer/)).toBeInTheDocument();
     expect(card("OSD_DOWN")).toBeInTheDocument();
     u1();
     f.mockRejectedValue(new Error("boom"));
-    const { unmount: u2 } = renderAt(<CephCarePage />);
+    const { unmount: u2 } = renderAt(<MaintenancePage />);
     expect(await screen.findByText("boom")).toBeInTheDocument();
     u2();
     f.mockClear();
     vi.spyOn(cc, "fetchCephCareStatus").mockResolvedValue({ ...status, connected: false, cluster: null });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByRole("heading", { name: "Set it up" })).toBeInTheDocument();
     expect(f).not.toHaveBeenCalled();
   });

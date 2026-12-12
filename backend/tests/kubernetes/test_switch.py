@@ -200,8 +200,18 @@ async def test_its_alert_rule_carried_over_once(tmp_path):
     a = ch.add({"name": "a", "kind": "ntfy", "config": {"exclude_rules": ["experimental"]}}, "x")
     b = ch.add({"name": "b", "kind": "ntfy", "config": {"exclude_rules": []}}, "x")
     app_with(tmp_path, [], store)
-    assert store.get_setting(DISABLED_KEY) == ["experimental", "host_fs", "kubernetes"]
-    assert ch.channel(a)["config"]["exclude_rules"] == ["experimental", "kubernetes"]
+    # Ceph maintenance's alerts came under "experimental" too (D111): they move the same way
+    assert store.get_setting(DISABLED_KEY) == [
+        "experimental",
+        "host_fs",
+        "kubernetes",
+        "ceph_maintenance",
+    ]
+    assert ch.channel(a)["config"]["exclude_rules"] == [
+        "experimental",
+        "kubernetes",
+        "ceph_maintenance",
+    ]
     assert ch.channel(b)["config"]["exclude_rules"] == []
     # once: switched back on since, it stays so
     store.set_setting(DISABLED_KEY, ["experimental"])

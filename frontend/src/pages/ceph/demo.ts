@@ -1,11 +1,11 @@
 import capacity from "./capacity.demo.json" with { type: "json" };
 import health from "./health.demo.json" with { type: "json" };
 
-/** Ceph care's demo data (experimental, D110), for the screenshots. The health answer is
+/** Ceph care's demo data (beta, D110, D111), for the screenshots. The health answer is
  *  the backend's, for a lab cluster with a disk down; the capacity answer the backend's for
  *  an invented cluster (test_health.py and test_capacity.py keep them current). */
 export const CEPHCARE_DEMO: Record<string, unknown> = {
-  "/api/experimental/cephcare/status": {
+  "/api/ceph/maintenance/status": {
     command: "ceph",
     caps: "mon 'allow r' mgr 'allow command \"osd df\", allow command \"pg stat\", allow command \"pg ls-by-pool\", allow command \"balancer status\", allow command \"osd pool autoscale-status\"'",
     keyring: { path: "/etc/mcui/ceph/mcui.keyring", ok: true, client: "client.mcui", problem: "" },
@@ -19,9 +19,9 @@ export const CEPHCARE_DEMO: Record<string, unknown> = {
       versions: ["ceph version 20.2.1 (6a49aff47758778a5f5951e731d437c317f72fb2) tentacle (stable)"],
     },
   },
-  "/api/experimental/cephcare/health": health,
-  "/api/experimental/cephcare/capacity": capacity,
-  "/api/experimental/cephcare/actions": {
+  "/api/ceph/maintenance/health": health,
+  "/api/ceph/maintenance/capacity": capacity,
+  "/api/ceph/maintenance/actions": {
     key: { path: "/etc/mcui/ceph/mcui-act.keyring", ok: true, client: "client.mcui-act", problem: "" },
     caps: "",
     history: [

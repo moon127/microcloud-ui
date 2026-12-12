@@ -6,8 +6,9 @@ import { featuresOn } from "./experimental";
 import Layout from "./Layout";
 import LoadBoundary from "./LoadBoundary";
 import Login from "./Login";
-import { useExperimental, useKubernetes } from "./serverInfo";
+import { useCephMaintenance, useExperimental, useKubernetes } from "./serverInfo";
 import { KUBERNETES_ROUTES } from "./pages/kubernetes";
+import { CEPH_MAINTENANCE_ROUTES } from "./pages/ceph";
 import CephPage from "./pages/CephPage";
 import CreateInstancePage from "./pages/create/CreateInstancePage";
 import InstancePage from "./pages/instance/InstancePage";
@@ -55,6 +56,8 @@ export function AppRoutes() {
   const trying = featuresOn(useExperimental()); // switched on in the config (D101)
   // Kubernetes (beta, D105): its pages when it's on, loaded as they're opened
   const kube = useKubernetes() ? [{ name: "kubernetes", routes: KUBERNETES_ROUTES }] : [];
+  // Ceph maintenance (beta, D111): the Ceph page's Maintenance tab when it's on
+  const care = useCephMaintenance() ? [{ name: "ceph-maintenance", routes: CEPH_MAINTENANCE_ROUTES }] : [];
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -89,7 +92,7 @@ export function AppRoutes() {
         <Route path="audit" element={<AuditPage />} />
         <Route path="oauth/callback" element={<OAuthCallbackPage />} />
         <Route path="account" element={<AccountPage />} />
-        {[...trying, ...kube].flatMap((f) =>
+        {[...trying, ...kube, ...care].flatMap((f) =>
           f.routes.map(({ path, page: Page }) => (
             <Route
               key={`${f.name}:${path}`}

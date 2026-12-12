@@ -60,6 +60,8 @@ class Services:
     experimental: dict[str, Any] = field(default_factory=dict)
     # Kubernetes clusters (D102, D105): its service when it's on, else None
     kubernetes: Any = None
+    # Ceph maintenance (D110, D111): made at every start, answering only when it's on
+    ceph_maintenance: Any = None
     _housekeeping: asyncio.Task[None] | None = None
     _alerting: asyncio.Task[None] | None = None
 

@@ -21,12 +21,9 @@ examples.
 | [Alerts](ALERTS.md) | What's checked, thresholds, and sending alerts to chat, email, ntfy or webhooks |
 | [Host metrics](HOST-METRICS.md) | node_exporter on each host, for disks, memory and network |
 | [Ceph metrics](CEPH-METRICS.md) | Turning on Ceph's metrics, and reading the Ceph page (balance and capacity) |
+| [Ceph maintenance (beta)](experimental/cephcare.md) | Ceph's warnings explained, why one disk fills first, what to do, and (if you allow it) doing it for you |
 | [Kubernetes (beta)](KUBERNETES.md) | Clusters, apps, templates, networking, storage, monitoring, access and troubleshooting |
 | [Glossary](GLOSSARY.md) | MicroCloud, LXD, Ceph, OVN, Kubernetes and certificate terms, in a line each |
-
-**Experimental** (switched off unless you turn it on, and may change or go): <!-- experimental: cephcare -->
-
-- [Ceph care](experimental/cephcare.md): Ceph's warnings explained, why one disk fills first, what to do, and (if you allow it) doing it for you <!-- experimental: cephcare -->
 
 Security issues: [SECURITY.md](../SECURITY.md).
 

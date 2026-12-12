@@ -391,7 +391,15 @@ sudo snap refresh lxd --cohort=+      # later, when you choose
 
 ## Upgrading from older releases
 
-**Ceph care (experimental), a key made on an edge build before 0.6.5:** that key can also start Ceph's balancer, which moves data between disks. Narrow it with one command on a member ([how](experimental/cephcare.md#narrow-a-key-made-with-mgr-allow-r)); the key and the app keep working, with nothing to copy again or restart. <!-- experimental: cephcare -->
+**Ceph maintenance (Ceph care before 0.7.0), a key made on an edge build before 0.6.5:** that key can also start Ceph's balancer, which moves data between disks. Narrow it with one command on a member ([how](experimental/cephcare.md#narrow-a-key-made-with-mgr-allow-r)); the key and the app keep working, with nothing to copy again or restart.
+
+**To 0.7.0 or later, if you used Ceph care** (`[experimental] features = ["cephcare"]`): it's
+now **Ceph maintenance (beta)**, a **Maintenance** tab on the Ceph page, switched on once at
+the first start; after that the line is ignored and can be removed, and it's switched on
+or off on the **Settings** page. Its keys stay where they are. Its alerts move from the rule
+*Experimental features* to *Ceph maintenance*: a config file that switches off
+`experimental` under `[alerts] disabled` should name `ceph_maintenance` too (a warning at
+start says so).
 
 Upgrading from the previous release needs nothing beyond the usual steps. Skipping
 releases, note:
@@ -417,7 +425,7 @@ releases, note:
 The image (`deploy/container/Containerfile`) is built in three stages: the web UI with
 Node 22, the program with its dependencies in a virtualenv, and an `ubuntu:26.04` runtime
 with only `python3`, `openssl`, `ca-certificates` and `ceph-common` added (the last for
-Ceph care, an experimental feature; it's most of the image's size).
+Ceph maintenance; it's most of the image's size).
 
 - It runs as **uid/gid 8843** (`mcui`) and needs no capabilities.
 - It works with a read-only root filesystem.
@@ -495,7 +503,7 @@ place of `systemctl enable`.
   then trust them in LXD as in §4. Fill in `[lxd]`, run `sudo podman exec mcui mcui check`
   and `sudo systemctl restart mcui`. The container sees `/etc/mcui` at the same path, so
   the config is the same as the bundle's.
-- **Ceph care (experimental)** works in the container too (the image has `ceph-common`, so skip installing it). As with the LXD credentials, give its key to uid 8843 rather than `mcui`: [its guide](experimental/cephcare.md#give-it-a-key) has the commands. <!-- experimental: cephcare -->
+- **Ceph maintenance (beta)** works in the container too (the image has `ceph-common`, so skip installing it). As with the LXD credentials, give its key to uid 8843 rather than `mcui`: [its guide](experimental/cephcare.md#give-it-a-key) has the commands.
 - **`mcui check` when the container won't start** (a config error stops it, exit code 2):
   run the check in a throwaway container instead:
   ```bash
@@ -554,7 +562,7 @@ stalls HTTPS to LXD. Set the MTU to 1442, using the commented block at the end o
 `compose.yaml`. The plain `docker run` equivalent is the same set of options: `--read-only`,
 `--cap-drop ALL`, `--security-opt no-new-privileges`, `-p 8843:8843`, and the two volumes.
 
-**Ceph care (experimental)** works with Compose too: its key goes in `etc-mcui/ceph`, owned by 8843 (run the `chown -R 8843:8843 etc-mcui` again after adding it), as [its guide](experimental/cephcare.md#give-it-a-key) shows. <!-- experimental: cephcare -->
+**Ceph maintenance (beta)** works with Compose too: its key goes in `etc-mcui/ceph`, owned by 8843 (run the `chown -R 8843:8843 etc-mcui` again after adding it), as [its guide](experimental/cephcare.md#give-it-a-key) shows.
 
 ### 9.4 Container troubleshooting
 

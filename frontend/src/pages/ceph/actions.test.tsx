@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api";
 import { renderAt, session } from "../../test/render";
 import * as cc from "./api";
-import CephCarePage from "./CephCarePage";
+import MaintenancePage from "./MaintenancePage";
 import demo from "./capacity.demo.json";
 import health from "./health.demo.json";
 
@@ -47,11 +47,11 @@ function mock(actions: Partial<cc.CephCareActions> = {}) {
 
 const card = (name: RegExp) => screen.getByRole("article", { name });
 
-describe("Ceph care: actions", () => {
+describe("Ceph maintenance: actions", () => {
   it("runs a suggestion after a confirmation that shows its commands", async () => {
     const { cap } = mock();
     const run = vi.spyOn(cc, "runCephCareAction").mockResolvedValue(ran());
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     await screen.findByText(/On: cluster admins can run a suggestion/);
     // the balancer is on in the demo: moves can't run yet (it would remove them)
     expect(within(card(/Move 3 of lxd_remote/)).queryByRole("button", { name: /Run it/ })).toBeNull();
@@ -74,7 +74,7 @@ describe("Ceph care: actions", () => {
   it("says why it didn't run, or where it stopped", async () => {
     mock();
     const run = vi.spyOn(cc, "runCephCareAction").mockRejectedValue(new ApiError(409, "not every placement group is active+clean (3 backfilling): wait until it is"));
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     await screen.findByText(/On: cluster admins/);
     fireEvent.click(within(card(/Turn the balancer off/)).getByRole("button", { name: "Run it from here…" }));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run it" })));
@@ -92,7 +92,7 @@ describe("Ceph care: actions", () => {
 
   it("without the actions' key, no Run buttons, and how to make one", async () => {
     mock({ key: { path: "/etc/mcui/ceph/mcui-act.keyring", ok: false, client: "", problem: "no key at …" } });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByText(/Off: suggestions are for you to run by hand/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Run it from here/ })).toBeNull();
     expect(screen.getByText(/auth get-or-create client\.mcui-act mon 'allow r, allow command "osd pg-upmap-items"' > mcui-act\.keyring/)).toBeInTheDocument();
@@ -108,7 +108,7 @@ describe("Ceph care: actions", () => {
       ],
     });
     const undo = vi.spyOn(cc, "undoCephCareAction").mockResolvedValue(ran({ undone_at: 1, undone_by: "alice", undo_results: [{ line: "u", ok: true, said: "clear" }] }));
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     const table = await screen.findByRole("table", { name: "Actions run" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows[1]).toHaveTextContent("undone by bob");
@@ -131,7 +131,7 @@ describe("Ceph care: actions", () => {
       key: { path: "/etc/mcui/ceph/mcui-act.keyring", ok: false, client: "", problem: "/etc/mcui/ceph/mcui-act.keyring is readable by group/other: chmod 600 it" },
       history: [ran({ kind: "balancer-pause", title: "Turn the balancer off, to move PGs by hand", undo_results: [{ line: "sudo microceph.ceph balancer on", ok: false, said: "Error ETIMEDOUT" }] })],
     });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByText(/there but can't be used: .*chmod 600/)).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Actions run" });
     expect(within(table).getByText("undo stopped")).toBeInTheDocument();
@@ -141,7 +141,7 @@ describe("Ceph care: actions", () => {
 
   it("the undo of a pause says data starts moving", async () => {
     mock({ history: [ran({ kind: "balancer-pause", title: "Turn the balancer off, to move PGs by hand", undo: ["sudo microceph.ceph balancer on"] })] });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     fireEvent.click(await screen.findByRole("button", { name: /^Undo: Turn the balancer off/ }));
     expect(within(screen.getByRole("dialog")).getByText(/starts moving data again, and may remove moves made by hand/)).toBeInTheDocument();
   });
@@ -149,13 +149,13 @@ describe("Ceph care: actions", () => {
   it("says when the actions can't be read", async () => {
     mock();
     vi.spyOn(cc, "fetchCephCareActions").mockRejectedValue(new Error("boom"));
-    renderAt(<CephCarePage />);
-    expect(await screen.findByText(/Couldn't read Ceph care's actions: boom/)).toBeInTheDocument();
+    renderAt(<MaintenancePage />);
+    expect(await screen.findByText(/Couldn't read Ceph maintenance's actions: boom/)).toBeInTheDocument();
   });
 
   it("isn't there for anyone but cluster admins", async () => {
     const { list } = mock();
-    renderAt(<CephCarePage />, { s: session({ user: { username: "val", role: "viewer" } }) });
+    renderAt(<MaintenancePage />, { s: session({ user: { username: "val", role: "viewer" } }) });
     expect(await screen.findByRole("heading", { name: "Suggestions" })).toBeInTheDocument();
     expect(list).not.toHaveBeenCalled();
     expect(screen.queryByRole("heading", { name: "Actions" })).toBeNull();
@@ -163,13 +163,13 @@ describe("Ceph care: actions", () => {
   });
 });
 
-describe("Ceph care: an alert's link", () => {
+describe("Ceph maintenance: an alert's link", () => {
   it("scrolls to its section once it's drawn", async () => {
     mock();
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll; // jsdom has none
     try {
-      renderAt(<CephCarePage />, { url: "/ceph-care#cc-actions" });
+      renderAt(<MaintenancePage />, { url: "/ceph/maintenance#cc-actions" });
       await screen.findByRole("heading", { name: "Actions" });
       await vi.waitFor(() => expect(scroll).toHaveBeenCalled());
       expect(scroll.mock.contexts.some((el) => (el as HTMLElement).id === "cc-actions")).toBe(true);

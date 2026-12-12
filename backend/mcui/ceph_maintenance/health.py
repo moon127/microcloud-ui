@@ -391,7 +391,7 @@ CHECKS: dict[str, Explain] = {
         "No Ceph manager is running",
         "No manager daemon is active.",
         "Metrics, the balancer and the autoscaler stop; this app's Ceph page goes empty, and "
-        "Ceph care can't find the monitors when it next starts.",
+        "Ceph maintenance can't find the monitors when it next starts.",
         "On the members: `sudo snap services microceph`, then where it's stopped: "
         "`sudo snap restart microceph.mgr`.",
     ),

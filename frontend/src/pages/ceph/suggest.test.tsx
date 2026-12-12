@@ -2,7 +2,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderAt } from "../../test/render";
 import * as cc from "./api";
-import CephCarePage from "./CephCarePage";
+import MaintenancePage from "./MaintenancePage";
 import demo from "./capacity.demo.json";
 import health from "./health.demo.json";
 
@@ -30,10 +30,10 @@ function mock(c: Partial<cc.CephCareCapacity> = {}) {
   vi.spyOn(cc, "fetchCephCareCapacity").mockResolvedValue({ ...capacity, ...c });
 }
 
-describe("Ceph care: suggestions", () => {
+describe("Ceph maintenance: suggestions", () => {
   it("lists them in order, each with why, what it changes, its commands and its undo", async () => {
     mock();
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByRole("heading", { name: "Suggestions" })).toBeInTheDocument();
     const titles = screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
     expect(titles.slice(0, 2)).toEqual(["Turn the balancer off, to move PGs by hand", "Move 3 of lxd_remote's PGs from osd.2 to osd.3 on node-2"]);
@@ -53,7 +53,7 @@ describe("Ceph care: suggestions", () => {
     mock();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     const pause = await screen.findByRole("article", { name: /Turn the balancer off/ });
     const copyIt = () => within(pause).getByRole("button", { name: "Copy Commands: Turn the balancer off, to move PGs by hand" });
     await act(async () => fireEvent.click(copyIt()));
@@ -70,7 +70,7 @@ describe("Ceph care: suggestions", () => {
 
   it("says nothing when there's nothing to suggest", async () => {
     mock({ suggestions: [] });
-    renderAt(<CephCarePage />);
+    renderAt(<MaintenancePage />);
     expect(await screen.findByRole("heading", { name: "Space and balance" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Suggestions" })).toBeNull();
   });

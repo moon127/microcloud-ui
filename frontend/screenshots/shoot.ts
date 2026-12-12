@@ -27,6 +27,8 @@ export const PAGES: {
   experimental?: string[];
   /** Kubernetes (beta) switched on for this shot only (D105) */
   kubernetes?: boolean;
+  /** Ceph maintenance (beta, D111) switched on for this shot */
+  cephMaintenance?: boolean;
   prepare?: (p: Page) => Promise<void>;
 }[] = [
   { file: "overview.png", path: "/?range=86400", wait: "Hosts", full: true },
@@ -233,11 +235,11 @@ export const PAGES: {
   { file: "k3s-cluster.png", path: "/kubernetes/lab", wait: "apps-3", full: true, kubernetes: true },
   { file: "k3s-letsencrypt.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("button", { name: "Change Let's Encrypt" }).click(); await t.getByRole("region", { name: "Web address" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
   { file: "k3s-restore.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByText("etcd snapshots and restoring one").click(); await t.getByRole("table", { name: "etcd snapshots" }).getByRole("button", { name: "Restore" }).nth(1).click(); await t.getByRole("dialog").waitFor(); }, kubernetes: true },
-  { file: "cephcare-health.png", path: "/ceph-care", wait: "Right now", experimental: ["cephcare"] }, // experimental: cephcare
-  { file: "cephcare-space.png", path: "/ceph-care", wait: "Space and balance", prepare: async (t) => { await t.getByRole("region", { name: "Space and balance" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, experimental: ["cephcare"] }, // experimental: cephcare
-  { file: "cephcare-suggest.png", path: "/ceph-care", wait: "Suggestions", user: "auditor", prepare: async (t) => { await t.getByRole("heading", { name: "Suggestions" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, experimental: ["cephcare"] }, // experimental: cephcare
-  { file: "cephcare-actions.png", path: "/ceph-care", wait: "Run it from here", prepare: async (t) => { await t.getByRole("region", { name: "Actions" }).evaluate((el) => el.scrollIntoView({ block: "center" })); }, experimental: ["cephcare"] }, // experimental: cephcare
-  { file: "cephcare-connection.png", path: "/ceph-care", wait: "HEALTH_WARN, running", prepare: async (t) => { await t.getByRole("region", { name: "Right now" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, experimental: ["cephcare"] }, // experimental: cephcare
+  { file: "cephcare-health.png", path: "/ceph/maintenance", wait: "Right now", cephMaintenance: true },
+  { file: "cephcare-space.png", path: "/ceph/maintenance", wait: "Space and balance", prepare: async (t) => { await t.getByRole("region", { name: "Space and balance" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, cephMaintenance: true },
+  { file: "cephcare-suggest.png", path: "/ceph/maintenance", wait: "Suggestions", user: "auditor", prepare: async (t) => { await t.getByRole("heading", { name: "Suggestions" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, cephMaintenance: true },
+  { file: "cephcare-actions.png", path: "/ceph/maintenance", wait: "Run it from here", prepare: async (t) => { await t.getByRole("region", { name: "Actions" }).evaluate((el) => el.scrollIntoView({ block: "center" })); }, cephMaintenance: true },
+  { file: "cephcare-connection.png", path: "/ceph/maintenance", wait: "HEALTH_WARN, running", prepare: async (t) => { await t.getByRole("region", { name: "Right now" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, cephMaintenance: true },
   { file: "k3s-health.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("region", { name: "Health" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
   { file: "k3s-capacity.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("region", { name: "Capacity" }).getByText("Insufficient memory", { exact: false }).waitFor(); await t.getByRole("region", { name: "Capacity" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
   { file: "k3s-hotpods.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { const s = t.getByRole("region", { name: "What pods use" }); await s.getByText("near its limit").waitFor(); await s.evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
@@ -268,6 +270,7 @@ async function main() {
   let anonymous = false;
   let experimental: string[] = [];
   let kubernetes = false;
+  let cephMaintenance = false;
   try {
     const ctx = await browser.newContext({ viewport: { width: 1680, height: 1000 }, colorScheme: LIGHT ? "light" : "dark", timezoneId: "UTC", locale: "en-GB" });
     await ctx.addInitScript(`{ const t = ${NOW * 1000}; Date.now = () => t; }`);
@@ -276,7 +279,7 @@ async function main() {
       if (anonymous && new URL(req.url()).pathname === "/api/auth/me")
         return route.fulfill({ status: 401, json: { detail: "not logged in" } });
       let body = answer(req.method(), new URL(req.url()));
-      if (new URL(req.url()).pathname === "/api/health") body = { ...(body as object), experimental, kubernetes };
+      if (new URL(req.url()).pathname === "/api/health") body = { ...(body as object), experimental, kubernetes, ceph_maintenance: cephMaintenance };
       if (body === undefined) {
         missing.add(new URL(req.url()).pathname);
         return route.fulfill({ status: 404, json: { detail: "not in the demo" } });
@@ -291,6 +294,7 @@ async function main() {
       anonymous = page.anonymous ?? false;
       experimental = page.experimental ?? [];
       kubernetes = !!page.kubernetes;
+      cephMaintenance = !!page.cephMaintenance;
       const tab = await ctx.newPage();
       await tab.goto(base.replace(/\/$/, "") + page.path, { waitUntil: "networkidle" });
       if (page.wait) await tab.getByText(page.wait).first().waitFor();

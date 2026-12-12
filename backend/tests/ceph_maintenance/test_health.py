@@ -1,4 +1,4 @@
-"""Ceph care C1 (D110): Ceph's health checks explained, from answers recorded on a real
+"""Ceph maintenance C1 (D110): Ceph's health checks explained, from answers recorded on a real
 cluster (healthy) and a one-node lab cluster made unhealthy on purpose (scrubbed)."""
 
 from __future__ import annotations
@@ -10,8 +10,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from mcui.experimental.cephcare import health as hc
-from tests.experimental.cephcare.test_ceph import _app, fake  # noqa: F401 - fixture
+from mcui.ceph_maintenance import health as hc
+from tests.ceph_maintenance.test_ceph import _app, fake  # noqa: F401 - fixture
 from tests.test_api import login
 
 FIX = Path(__file__).parent / "fixtures"
@@ -140,7 +140,7 @@ def test_every_explanation_is_filled_in():
 async def _health(app, user="admin", pw="adminpw"):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         await login(c, user, pw)
-        return await c.get("/api/experimental/cephcare/health")
+        return await c.get("/api/ceph/maintenance/health")
 
 
 async def test_health_api(fake, tmp_path):  # noqa: F811 - the fixture
@@ -174,7 +174,7 @@ def demo() -> dict:
 def test_the_frontends_demo_is_this_codes_answer():
     """The page's tests and screenshot use this answer. When the words change, regenerate
     it: ``json.dumps(demo(), indent=1)`` into that file."""
-    path = Path(__file__).parents[4] / "frontend/src/experimental/cephcare/health.demo.json"
+    path = Path(__file__).parents[3] / "frontend/src/pages/ceph/health.demo.json"
     assert json.loads(path.read_text()) == demo()
 
 

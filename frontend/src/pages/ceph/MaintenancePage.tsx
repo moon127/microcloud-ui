@@ -4,6 +4,7 @@ import Confirm from "../../Confirm";
 import { formatBytes } from "../../format";
 import { useHashScroll } from "../../hashScroll";
 import { useApi } from "../../useApi";
+import CephTabs from "./CephTabs";
 import {
   fetchCephCareActions,
   fetchCephCareCapacity,
@@ -21,10 +22,10 @@ import {
   type CephSuggestion,
 } from "./api";
 
-/** Ceph care (experimental, D110): Ceph's health checks explained and what Ceph is doing
+/** Ceph maintenance (beta, D110, D111): Ceph's health checks explained and what Ceph is doing
  *  now (C1), where the space goes and why one disk fills first (C2), then its connection: the ceph command, the key and the monitors, and what to
  *  do about whichever is missing. */
-export default function CephCarePage() {
+export default function MaintenancePage() {
   const { data, error } = useApi("cephcare-status", fetchCephCareStatus, 30_000);
   useHashScroll(data); // an alert's link to #cc-connection
   // bumped after an action: every part asks again
@@ -34,10 +35,11 @@ export default function CephCarePage() {
   const [said, setSaid] = useState<Said | null>(null);
   return (
     <>
-      <h1>Ceph care</h1>
+      <h1>Ceph</h1>
+      <CephTabs at="maintenance" />
       <p className="muted">
         Ceph&apos;s own view of the cluster, read with a key of the app&apos;s own: what its warnings mean, where the space goes,
-        and what to do about it. Experimental.
+        and what to do about it.
       </p>
       {error && <p role="alert">{error}</p>}
       {data?.connected && <Health />}
@@ -488,7 +490,7 @@ function WithActions({ tick, bump, list, tell }: { tick: number; bump: () => voi
   return (
     <>
       {list.length > 0 && <Suggestions list={list} onRun={can ? setAsking : undefined} busy={busy} />}
-      {error && <p role="alert">Couldn&apos;t read Ceph care&apos;s actions: {error}</p>}
+      {error && <p role="alert">Couldn&apos;t read Ceph maintenance&apos;s actions: {error}</p>}
       {data && <Actions a={data} onUndo={setUndoing} busy={busy} />}
       {asking && (
         <Confirm
@@ -501,7 +503,7 @@ function WithActions({ tick, bump, list, tell }: { tick: number; bump: () => voi
         >
           <p>{asking.effect}</p>
           <p>
-            Ceph care runs these, with its actions&apos; key, only if the cluster still gives exactly this suggestion, every placement group is
+            Ceph maintenance runs these, with its actions&apos; key, only if the cluster still gives exactly this suggestion, every placement group is
             active+clean and every disk up and below backfillfull:
           </p>
           <pre className="log">{asking.commands.join("\n")}</pre>
@@ -517,7 +519,7 @@ function WithActions({ tick, bump, list, tell }: { tick: number; bump: () => voi
           onConfirm={() => void act(() => undoCephCareAction(undoing.id), `Undo of ${undoing.title}`, true)}
           onCancel={() => !busy && setUndoing(null)}
         >
-          <p>Ceph care runs these (for moves, only those that ran), even while data is moving:</p>
+          <p>Ceph maintenance runs these (for moves, only those that ran), even while data is moving:</p>
           <pre className="log">{undoing.undo.join("\n")}</pre>
           <p>{AFTER_UNDO[undoing.kind] ?? "It puts back what the action changed."}</p>
           <p className="muted">It puts things back as they were when the action ran.</p>
@@ -543,7 +545,7 @@ function Actions({ a, onUndo, busy }: { a: CephCareActions; onUndo: (x: CephActi
       ) : (
         <>
           <p>
-            Off: suggestions are for you to run by hand. To let cluster admins run them from here, give Ceph care a second key that can only move
+            Off: suggestions are for you to run by hand. To let cluster admins run them from here, give Ceph maintenance a second key that can only move
             placement groups and set the balancer. On a member:
           </p>
           <pre>{`(umask 077; sudo microceph.ceph auth get-or-create client.mcui-act ${a.caps} > mcui-act.keyring)`}</pre>

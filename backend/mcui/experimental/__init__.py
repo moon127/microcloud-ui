@@ -53,7 +53,6 @@ class Feature:
 # the features there are; each line marked so scripts/experimental.py can take it out
 _LISTED: list[Feature] = [
     # Feature("example", "An example"),  # experimental: example
-    Feature("cephcare", "Ceph care"),  # experimental: cephcare
 ]
 FEATURES: dict[str, Feature] = {f.name: f for f in _LISTED}
 
@@ -63,7 +62,10 @@ WITHDRAWN: list[str] = [
 ]
 
 # features now part of the app: a config still naming one is fine (keep names for good)
-ADOPTED: list[str] = ["k3s"]  # Kubernetes, 0.6.0 (D105)
+ADOPTED: list[str] = [
+    "k3s",  # Kubernetes, 0.6.0 (D105)
+    "cephcare",  # Ceph maintenance, 0.7.0 (D111)
+]
 
 
 def retired(name: str) -> bool:

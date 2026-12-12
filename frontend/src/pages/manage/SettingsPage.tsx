@@ -5,7 +5,9 @@ import {
   deleteOidcProvider,
   fetchOidcProviders,
   fetchGeneralSettings,
+  fetchCephMaintenanceSetting,
   fetchKubernetesSetting,
+  updateCephMaintenanceSetting,
   updateKubernetesSetting,
   fetchSignInSettings,
   saveOidcProvider,
@@ -29,7 +31,7 @@ import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
 import { useHashScroll } from "../../hashScroll";
-import { setInstanceName, setKubernetes } from "../../serverInfo";
+import { setCephMaintenance, setInstanceName, setKubernetes } from "../../serverInfo";
 import Notifications from "./Notifications";
 
 /** How long ago a timestamp (seconds) was, roughly. */
@@ -67,6 +69,7 @@ export default function SettingsPage() {
       {al.data && <Alerts key={JSON.stringify(al.data)} s={al.data} />}
       <SignIn />
       <Kubernetes />
+      <CephMaintenance />
       <Notifications />
       {s.data && <HostDevices key={JSON.stringify(s.data)} s={s.data} />}
     </>
@@ -762,6 +765,54 @@ function Kubernetes() {
           {locked && (
             <p className="muted" id="kubernetes-locked">
               It can&apos;t be switched off while there are clusters (in {s.data.clusters.join(", ")}): delete them first.
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Ceph maintenance (beta, D111): off by default; can't go off while it has the balancer
+ *  paused or an action stopped partway (off, there'd be no Undo). */
+function CephMaintenance() {
+  const { run, version } = useActions();
+  const s = useApi(`settings:ceph-maintenance:${version}`, fetchCephMaintenanceSetting);
+  const [busy, setBusy] = useState(false);
+  const on = !!s.data?.enabled;
+  const locked = on ? (s.data?.locked ?? "") : "";
+  return (
+    <section aria-label="Ceph maintenance">
+      <h2 id="ceph-maintenance">
+        Ceph maintenance <span className="beta-badge">beta</span>
+      </h2>
+      {s.error && <p role="alert">{s.error}</p>}
+      {s.data && (
+        <>
+          <label>
+            <input
+              type="checkbox"
+              checked={on}
+              disabled={!!locked || busy}
+              aria-describedby={locked ? "ceph-maintenance-beta ceph-maintenance-locked" : "ceph-maintenance-beta"}
+              onChange={(e) => {
+                const want = e.target.checked;
+                setBusy(true);
+                void run(want ? "Switch Ceph maintenance on" : "Switch Ceph maintenance off", () =>
+                  updateCephMaintenanceSetting(want).then((r) => setCephMaintenance(r.enabled)),
+                ).finally(() => setBusy(false));
+              }}
+            />{" "}
+            Ceph&apos;s warnings explained, where the space goes, suggestions and alerts: a Maintenance tab on the Ceph page
+          </label>
+          <p className="muted" id="ceph-maintenance-beta">
+            Beta: supported, and reviewed and tested like the rest, but tried on real clusters less, so expect rough edges and say
+            what you find. It needs <code>ceph</code> on the server and a read-only key of its own; running suggestions from here
+            needs a second key, so on its own this switch changes nothing in Ceph. Off, there&apos;s no tab and it reads nothing.
+          </p>
+          {locked && (
+            <p className="muted" id="ceph-maintenance-locked">
+              It can&apos;t be switched off now: {locked}.
             </p>
           )}
         </>

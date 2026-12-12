@@ -1,4 +1,4 @@
-"""Ceph care C4 (D110): actions, run with the actions' own key. The commands, the key's
+"""Ceph maintenance C4 (D110): actions, run with the actions' own key. The commands, the key's
 rights, the calm check, the cool-down and undo ran for real in a lab MicroCeph; here,
 the rules: who, what, when, and what's kept."""
 
@@ -13,17 +13,17 @@ import httpx
 import pytest
 
 from mcui import experimental
-from mcui.experimental.cephcare import actions as ac
-from mcui.experimental.cephcare import api
-from tests.experimental.cephcare.test_capacity import _recorded
-from tests.experimental.cephcare.test_ceph import KEY, _app, fake  # noqa: F401 - fixture
+from mcui.ceph_maintenance import actions as ac
+from mcui.ceph_maintenance import api
+from tests.ceph_maintenance.test_capacity import _recorded
+from tests.ceph_maintenance.test_ceph import KEY, _app, fake  # noqa: F401 - fixture
 from tests.test_api import login
 
 CLEAN = {
     "pg_ready": True,
     "pg_summary": {"num_pg_by_state": [{"name": "active+clean", "num": 193}]},
 }
-BASE = "/api/experimental/cephcare"
+BASE = "/api/ceph/maintenance"
 
 
 def _balancer(tmp_path: Path, active: bool) -> None:
@@ -77,7 +77,7 @@ async def test_run_and_undo_a_pause_then_moves(fake, tmp_path):  # noqa: F811
             and r.json()["results"][0]["said"] == "done balancer off"
         )
         _balancer(tmp_path, active=False)
-        # Ceph care paused it: "turn it on" isn't offered (it would undo the moves)
+        # Ceph maintenance paused it: "turn it on" isn't offered (it would undo the moves)
         sug = await _suggestions(c)
         assert "balancer-on" not in [s["kind"] for s in sug]
         move = next(s for s in sug if s["kind"] == "move-pgs")
@@ -328,7 +328,7 @@ async def test_undo_only_what_ran_and_the_cool_down_after_an_undo(fake, tmp_path
 
 async def test_what_ran_is_kept_whatever_happens(fake, tmp_path, monkeypatch):  # noqa: F811
     """Review: an exception after a line had run left no row, no undo and no audit."""
-    from mcui.experimental.cephcare.ceph import Ceph
+    from mcui.ceph_maintenance.ceph import Ceph
 
     _setup(tmp_path)
     _balancer(tmp_path, active=False)
@@ -359,10 +359,10 @@ async def test_without_the_actions_key_turning_the_balancer_on_is_offered(fake, 
         pause = next(s for s in await _suggestions(c) if s["kind"] == "balancer-pause")
         assert (await c.post(f"{BASE}/actions", json={"id": pause["id"]})).status_code == 200
         _balancer(tmp_path, active=False)
-        app.state.services.experimental["cephcare"].forget()
+        app.state.services.ceph_maintenance.forget()
         assert "balancer-on" not in [s["kind"] for s in await _suggestions(c)]
         (tmp_path / "etc" / "ceph" / "mcui-act.keyring").unlink()
-        app.state.services.experimental["cephcare"].forget()
+        app.state.services.ceph_maintenance.forget()
         assert "balancer-on" in [s["kind"] for s in await _suggestions(c)]
 
 

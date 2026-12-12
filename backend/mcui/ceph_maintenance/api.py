@@ -1,4 +1,4 @@
-"""Ceph care's API (D110): ``/api/experimental/cephcare``."""
+"""Ceph maintenance's API (D110, D111): ``/api/ceph/maintenance``."""
 
 from __future__ import annotations
 
@@ -14,11 +14,11 @@ from pydantic import BaseModel, Field
 
 from mcui import experimental
 from mcui.api.deps import AdminDep, ClusterReadDep, ServicesDep
-from mcui.experimental.cephcare import actions as ac
-from mcui.experimental.cephcare import alerts as al
-from mcui.experimental.cephcare import capacity as cp
-from mcui.experimental.cephcare import health as hc
-from mcui.experimental.cephcare.ceph import (
+from mcui.ceph_maintenance import actions as ac
+from mcui.ceph_maintenance import alerts as al
+from mcui.ceph_maintenance import capacity as cp
+from mcui.ceph_maintenance import health as hc
+from mcui.ceph_maintenance.ceph import (
     ACT_CAPS,
     CAPS,
     Ceph,
@@ -34,7 +34,7 @@ from mcui.experimental.cephcare.ceph import (
 if TYPE_CHECKING:
     from mcui.services import Services
 
-router = APIRouter(prefix="/api/experimental/cephcare")
+router = APIRouter(prefix="/api/ceph/maintenance")
 NAME = "cephcare"
 FRESH = 10  # seconds a status answer is reused: every reader shares one run (review)
 FRESH_CAPACITY = 60  # space changes slowly, and it takes eight ceph runs
@@ -67,7 +67,7 @@ class Shared:
 
 @dataclass
 class Care:
-    """Ceph care's state while it's on: its ceph runner and the shared answers."""
+    """Ceph maintenance's state while it's on: its ceph runner and the shared answers."""
 
     ceph: Ceph
     status: Shared = field(default_factory=Shared)
@@ -76,10 +76,11 @@ class Care:
     act: Ceph | None = None  # the actions' key (C4)
     acting: asyncio.Lock = field(default_factory=asyncio.Lock)  # one action at a time
     db: Any = None  # the app's database: the actions' history
+    enabled: Callable[[], bool] = lambda: True  # its Settings switch (D111)
     watch: al.Watch = field(default_factory=al.Watch)  # since when Ceph can't be read (C5)
 
     async def alerts(self, ctx: Any) -> list[Any]:
-        """Ceph care's alerts (C5), for the experimental rule: from the shared capacity
+        """Ceph maintenance's alerts (C5), for its own rule: from the shared capacity
         answer (no ceph runs of their own beyond its once a minute) and the history."""
         return await al.alerts(
             capacity=lambda: self.capacity.get(lambda: _capacity(self.ceph)),
@@ -109,13 +110,15 @@ def make(services: Services) -> Care:
 
 
 def _care(services: Services) -> Care:
-    care = services.experimental.get(NAME)
-    return care if isinstance(care, Care) else make(services)
+    care = services.ceph_maintenance
+    if not isinstance(care, Care):  # pragma: no cover - setup() always made one
+        raise HTTPException(503, "Ceph maintenance isn't available")
+    return care
 
 
 @router.get("/status")
 async def status(_: ClusterReadDep, services: ServicesDep) -> dict[str, Any]:
-    """What Ceph care needs and whether it has it: the command, the key, the monitors, and
+    """What Ceph maintenance needs and whether it has it: the command, the key, the monitors, and
     one ``ceph status`` through them. The key's secret is never sent. Answers for
     ``FRESH`` seconds are shared, so readers never start more ceph processes than one."""
     care = _care(services)
@@ -281,6 +284,8 @@ async def run_action(body: RunAction, session: AdminDep, services: ServicesDep) 
     if not key["ok"] or care.act is None:
         raise HTTPException(409, f"actions aren't allowed here: {key['problem']}")
     async with care.acting:
+        if not care.enabled():  # switched off while this waited its turn (review)
+            raise HTTPException(404, "Ceph maintenance is switched off (Settings)")
         try:
             done = await ac.run(
                 db=services.store.db,
@@ -308,6 +313,8 @@ async def undo_action(
     if not key["ok"] or care.act is None:
         raise HTTPException(409, f"actions aren't allowed here: {key['problem']}")
     async with care.acting:
+        if not care.enabled():  # switched off while this waited its turn (review)
+            raise HTTPException(404, "Ceph maintenance is switched off (Settings)")
         try:
             done = await ac.undo(
                 db=services.store.db,

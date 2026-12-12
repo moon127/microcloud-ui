@@ -8,6 +8,8 @@ export interface Health {
   experimental?: string[];
   /** Kubernetes (beta) switched on (D105) */
   kubernetes?: boolean;
+  /** Ceph maintenance (beta) switched on (D111) */
+  ceph_maintenance?: boolean;
 }
 
 /** Global role; "project": none, access only through ``grants`` (D81). */
@@ -472,6 +474,14 @@ export interface KubernetesSetting {
 }
 export const fetchKubernetesSetting = () => api<KubernetesSetting>("/api/settings/kubernetes");
 export const updateKubernetesSetting = (enabled: boolean) => send<KubernetesSetting>("PUT", "/api/settings/kubernetes", { enabled });
+/** Ceph maintenance (beta, D111): on or off, and why it can't go off now, if it can't. */
+export interface CephMaintenanceSetting {
+  enabled: boolean;
+  locked: string;
+}
+export const fetchCephMaintenanceSetting = () => api<CephMaintenanceSetting>("/api/settings/ceph-maintenance");
+export const updateCephMaintenanceSetting = (enabled: boolean) =>
+  send<CephMaintenanceSetting>("PUT", "/api/settings/ceph-maintenance", { enabled });
 export const updateGeneralSettings = (name: string) => send<GeneralSettings>("PUT", "/api/settings/general", { name });
 
 export const fetchSignInSettings = () => api<SignInSettings>("/api/settings/sign-in");

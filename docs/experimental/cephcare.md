@@ -1,17 +1,18 @@
-# Ceph care (experimental)
+# Ceph maintenance (beta)
 
-Ceph care asks Ceph itself what's wrong with your MicroCloud's storage and explains it in
+Ceph maintenance asks Ceph itself what's wrong with your MicroCloud's storage and explains it in
 plain words, with what to do. The Ceph page already shows the symptoms from Ceph's
-metrics; Ceph care asks Ceph, with a key of its own, for the reasons.
+metrics; Ceph maintenance asks Ceph, with a key of its own, for the reasons.
 
-**It's experimental:** switched off unless you turn it on, and it may change or be removed.
+**It's a beta:** supported, but tried on real clusters less than the rest, so expect rough
+edges. It's switched off unless an admin [turns it on](#turn-it-on).
 **What it does today:** it explains Ceph's warnings, shows what Ceph is doing right now,
 shows [where the space goes](#see-where-the-space-goes) and why one disk fills before the
 others, and [suggests what to do](#follow-a-suggestion), with the commands. If you allow
-it, a cluster admin can [run a suggestion from the page](#let-ceph-care-run-a-suggestion).
+it, a cluster admin can [run a suggestion from the page](#let-ceph-maintenance-run-a-suggestion).
 It also [raises alerts](#get-alerted) the app's other Ceph alerts can't.
 
-![Ceph care explaining a down disk and its degraded data](../screenshots/cephcare-health.png)
+![Ceph maintenance explaining a down disk and its degraded data](../screenshots/cephcare-health.png)
 
 ## Before you start
 
@@ -34,28 +35,22 @@ It also [raises alerts](#get-alerted) the app's other Ceph alerts can't.
   nc -vz 192.0.2.11 3300
   nc -vz 192.0.2.11 6789
   ```
-- **Ceph's metrics must be on** ([Ceph metrics](../CEPH-METRICS.md)): Ceph care finds the
+- **Ceph's metrics must be on** ([Ceph metrics](../CEPH-METRICS.md)): Ceph maintenance finds the
   monitors' addresses there, so it needs no Ceph config file.
 
 ## Turn it on
 
-In `/etc/mcui/config.toml`, then restart (`sudo systemctl restart mcui`; with Compose,
-edit `etc-mcui/config.toml` beside `compose.yaml` and run `docker compose restart`):
+On the **Settings** page (cluster admins), tick **Ceph maintenance**. It takes effect at
+once, with no restart. A **Maintenance** tab, marked *beta*, appears on the **Ceph** page
+for anyone with a cluster-wide role, viewers included.
 
-```toml
-[experimental]
-features = ["cephcare"]
-```
-
-If there's already an `[experimental]` section, add `"cephcare"` to its `features` list
-rather than writing a second one.
-
-**Ceph care** appears in the menu, marked *experimental*, for anyone with a cluster-wide
-role, viewers included.
+Switched off, there's no tab and it reads nothing from Ceph. It can't be switched off
+while it has Ceph's balancer turned off, or an action stopped partway: undo that first
+(off, there'd be no **Undo**).
 
 ## Give it a key
 
-Ceph care uses a Ceph key of its own, which can only read. On any MicroCloud member:
+Ceph maintenance uses a Ceph key of its own, which can only read. On any MicroCloud member:
 
 ```
 (umask 077; sudo microceph.ceph auth get-or-create client.mcui mon 'allow r' mgr 'allow command "osd df", allow command "pg stat", allow command "pg ls-by-pool", allow command "balancer status", allow command "osd pool autoscale-status"' > mcui.keyring)
@@ -101,12 +96,12 @@ Who else can read it: anyone with root on that server. If that server is a Micro
 member, that includes anyone who can give an instance access to the member's own files
 (the same is true of the app's LXD certificate kept there).
 
-**What success looks like:** the **Connection** section at the bottom of the Ceph care
+**What success looks like:** the **Connection** section at the bottom of the Maintenance
 page shows four ticks: the command and its version, the key, the monitors, and the
 cluster's health and version. Until it does, that section is all the page shows, with the
 steps to set it up.
 
-![Ceph care's Right now section and its connection check](../screenshots/cephcare-connection.png)
+![Ceph maintenance's Right now section and its connection check](../screenshots/cephcare-connection.png)
 
 **What the read-only key can do:** read the cluster's state and its settings (`ceph
 config dump`), which can include addresses and module settings, so treat the key as
@@ -126,7 +121,7 @@ Check what your key may do, on a member (the `grep` keeps the secret key off you
 sudo microceph.ceph auth get client.mcui | grep caps
 ```
 
-If its `caps mgr` line says `allow r`, or Ceph care says `Error EACCES` because a newer
+If its `caps mgr` line says `allow r`, or Ceph maintenance says `Error EACCES` because a newer
 version reads something more, give it the current rights (the key itself stays the same,
 nothing to copy again):
 
@@ -171,7 +166,7 @@ Ceph usually heals itself; when **Right now** shows no recovery and every PG
 **The page only reads:** it changes nothing in Ceph. The commands it shows run on a
 MicroCloud member with `sudo`, and many of them change the cluster (unset a flag, repair
 data, change a pool). Read the whole card, and Ceph's own page for the check, before
-running one. Ceph care's own key can't run them.
+running one. Ceph maintenance's own key can't run them.
 
 Ceph's detail lines can name members and their addresses (a monitor that's down, a slow
 network link). Everyone with a cluster-wide role sees them, as they see the members on
@@ -180,9 +175,9 @@ other pages.
 ## See where the space goes
 
 **Space and balance**, under the warnings, answers "how much more fits?" and "why is this
-one disk so full?". Ceph care asks Ceph for these numbers once a minute.
+one disk so full?". Ceph maintenance asks Ceph for these numbers once a minute.
 
-![Ceph care explaining why one disk fills first](../screenshots/cephcare-space.png)
+![Ceph maintenance explaining why one disk fills first](../screenshots/cephcare-space.png)
 
 Ceph calls each disk an OSD; the page names them `osd.0`, `osd.1`… with the member each is
 on. The main pool is the one holding most data: on MicroCloud usually `lxd_remote`, where
@@ -251,14 +246,14 @@ what fits), `sudo microceph.ceph osd df tree` (each disk, its PGs and how full i
 ## Follow a suggestion
 
 Under the space cards, **Suggestions** lists what would help, one step at a time, each
-with the commands to run on a MicroCloud member. Ceph care doesn't run them unless you
-[allow it](#let-ceph-care-run-a-suggestion): its key can only read. While the balancer can still do more, the suggestion is about the balancer;
+with the commands to run on a MicroCloud member. Ceph maintenance doesn't run them unless you
+[allow it](#let-ceph-maintenance-run-a-suggestion): its key can only read. While the balancer can still do more, the suggestion is about the balancer;
 moving data by hand comes only once it can't.
 
-![Ceph care suggesting how to move data off a full disk](../screenshots/cephcare-suggest.png)
+![Ceph maintenance suggesting how to move data off a full disk](../screenshots/cephcare-suggest.png)
 
-(With [actions allowed](#let-ceph-care-run-a-suggestion), cluster admins also see a
-**Run it from here…** button on the suggestions Ceph care can run.)
+(With [actions allowed](#let-ceph-maintenance-run-a-suggestion), cluster admins also see a
+**Run it from here…** button on the suggestions Ceph maintenance can run.)
 
 Each suggestion says why, what it changes (with an estimate of how full the disks end
 up), what to check first, the commands with a **Copy** button, and under **Undo** the
@@ -327,10 +322,10 @@ as long as the move did; undoing a setting (the balancer, its tolerance) changes
 setting, and data already moved stays. If a new warning appears while it's copying, stop
 running further lines.
 
-## Let Ceph care run a suggestion
+## Let Ceph maintenance run a suggestion
 
 Off unless you allow it: by default the page only shows commands. To let cluster admins
-run the balancer suggestions and the moves from the page, give Ceph care a second key,
+run the balancer suggestions and the moves from the page, give Ceph maintenance a second key,
 which can read like the first and change only those things: move placement groups, turn
 the balancer on or off and set its mode, and set its tolerance (`upmap_max_deviation`).
 Ceph refuses it anything else, such as taking a disk out, changing a pool, setting a
@@ -350,7 +345,7 @@ the cluster is calm. Keep the file as private as the first key: readable only by
 
 ### Set up the second key
 
-You need the first key in place ([Give it a key](#give-it-a-key)): Ceph care still reads
+You need the first key in place ([Give it a key](#give-it-a-key)): Ceph maintenance still reads
 with it. On any member, make the second one:
 
 ```
@@ -372,16 +367,16 @@ rm mcui-act.keyring
 ```
 
 No restart: the **Actions** part of the page, under the suggestions, then says *On*, and
-the suggestions Ceph care can run get a **Run it from here…** button (adding a disk stays
+the suggestions Ceph maintenance can run get a **Run it from here…** button (adding a disk stays
 yours to do). Only cluster admins see **Actions** and the button; everyone with a
 cluster-wide role, viewers included, still sees the suggestions, and the audit log
 (**Audit**) shows every action.
 
-![Ceph care's actions, with one to undo](../screenshots/cephcare-actions.png)
+![Ceph maintenance's actions, with one to undo](../screenshots/cephcare-actions.png)
 
 ### What happens when you press Run
 
-The page shows the exact commands and asks you to confirm. Ceph care then runs them only
+The page shows the exact commands and asks you to confirm. Ceph maintenance then runs them only
 if, at that moment:
 
 - a fresh look at the cluster still gives the same suggestion, with exactly the commands
@@ -392,7 +387,7 @@ if, at that moment:
 - the last action or undo was more than 30 seconds ago, so Ceph's state has caught up;
 - for moves, the balancer is off (it would remove them).
 
-Otherwise it says why and runs nothing. If a disk is already past backfillfull, Ceph care
+Otherwise it says why and runs nothing. If a disk is already past backfillfull, Ceph maintenance
 won't run anything: free space or add a disk first (the commands are still there to run
 by hand if you know why). After a move runs, the data moves in the background just as in
 [What happens next](#what-happens-next); the page catches up by itself.
@@ -409,12 +404,12 @@ halfway through a move. It puts things back as they were when the action ran, so
 newest action can be undone, newest first. For a move that stopped partway, it undoes only
 the moves that ran. Undoing a finished move copies the data back.
 
-While the balancer is off because Ceph care turned it off, the page doesn't suggest
+While the balancer is off because Ceph maintenance turned it off, the page doesn't suggest
 turning it on, since that could reverse your moves. Leave it off while you want the moves
 to stay; when the disks change (e.g. you add one), undo the moves you no longer need and
 then **Undo** *Turn the balancer off*; the balancer may move some PGs back.
 
-Ceph care knows only the actions it ran itself. Commands run by hand, or by another
+Ceph maintenance knows only the actions it ran itself. Commands run by hand, or by another
 microcloud-ui on the same cluster, aren't in its list: it checks the cluster before each
 run, but it won't stop someone else changing the same thing at the same time.
 
@@ -430,7 +425,7 @@ run, but it won't stop someone else changing the same thing at the same time.
 
 ## Get alerted
 
-With Ceph care on, these join the app's [alerts](../ALERTS.md): the bell, the banner,
+With Ceph maintenance on, these join the app's [alerts](../ALERTS.md): the bell, the banner,
 the Alerts page and any channels you send alerts to (chat, email and the rest). They
 cover what the app's other Ceph alerts can't see. Each is listed by the title you'll see:
 
@@ -444,25 +439,25 @@ cover what the app's other Ceph alerts can't see. Each is listed by the title yo
   the [main pool](#see-where-the-space-goes) still fits before Ceph's first warning. A
   warning: plan now (free space, add a disk, or follow a suggestion). Once a disk reaches
   nearfull, Ceph's own `OSD_NEARFULL` takes over.
-- **"The balancer has been off for N days"**: a week or more after Ceph care turned the
+- **"The balancer has been off for N days"**: a week or more after Ceph maintenance turned the
   [balancer](../GLOSSARY.md) off to move placement groups by hand. A warning: while it's
   off, nothing evens out the disks as data grows. When the moves no longer matter (say,
   after adding a disk), undo *Turn the balancer off* under **Actions**.
-- **"Ceph care can't read Ceph"**: for 10 minutes or more. A warning that names the
+- **"Ceph maintenance can't read Ceph"**: for 10 minutes or more. A warning that names the
   reason (its key, what the key may do, or the monitors): see
   [When it doesn't connect](#when-it-doesnt-connect). Until it reads again, its other
   alerts stay as they were: they don't clear, and new problems don't raise new ones.
-- **"A Ceph care action stopped partway: …"** (or its undo): some of its commands ran,
+- **"A Ceph maintenance action stopped partway: …"** (or its undo): some of its commands ran,
   then one failed. A warning. Undo it from **Actions** and the alert clears. If you finish
   it by hand instead, acknowledging it only hides it; it clears once another action has
   run.
 
-Each links to its part of the Ceph care page, and clears by itself when the reason goes,
+Each links to its part of the Maintenance tab, and clears by itself when the reason goes,
 a little past its line, so a disk sitting at 90% doesn't raise and clear it again and
 again. Their limits are fixed. They're all under one rule on **Settings → Alerts**,
-*Alerts from experimental features switched on* (`experimental`): switch it off there to
+*Ceph maintenance* (`ceph_maintenance`): switch it off there to
 mute them, or name it in a channel's filters to send them to that channel only. To raise
-them, Ceph care reads Ceph once a minute while it's on, whether or not anyone has the
+them, Ceph maintenance reads Ceph once a minute while it's on, whether or not anyone has the
 page open.
 
 ## When it doesn't connect
@@ -474,7 +469,7 @@ page open.
 | `cannot read key file … Permission denied` | The folder or file isn't the app's: `sudo chown -R mcui:mcui /etc/mcui/ceph` |
 | `… is accessible by group/other … chmod 600` | `sudo chmod 600 /etc/mcui/ceph/mcui.keyring` |
 | `the monitors' addresses aren't known yet` | Turn Ceph's metrics on, or wait a minute after starting |
-| `Error EACCES: access denied` | The key lacks a right Ceph care needs (a newer version may read something more): give it the current ones, under [Narrow a key](#narrow-a-key-made-with-mgr-allow-r) (the key itself stays the same) |
+| `Error EACCES: access denied` | The key lacks a right Ceph maintenance needs (a newer version may read something more): give it the current ones, under [Narrow a key](#narrow-a-key-made-with-mgr-allow-r) (the key itself stays the same) |
 | **Actions** says *Off* after you copied the second key | It must be `/etc/mcui/ceph/mcui-act.keyring`, owned by `mcui`, mode 600: `sudo chown mcui:mcui /etc/mcui/ceph/mcui-act.keyring && sudo chmod 600 /etc/mcui/ceph/mcui-act.keyring`; the page says what's wrong with it |
 | `Error EACCES` when you run an action | The second key lacks a right: make it again with the command under [Set up the second key](#set-up-the-second-key) (or `auth caps client.mcui-act …` with the same rights) |
 | `couldn't reach the Ceph monitors` | The server can't reach them: check ports 3300 and 6789 (above) |

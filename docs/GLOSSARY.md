@@ -37,22 +37,22 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 |---|---|
 | **Ceph, MicroCeph** | Storage spread over the members' disks, kept in three copies, so a disk or member can fail without losing data. MicroCeph is Canonical's packaging of Ceph |
 | **OSD** | One disk in Ceph |
-| **Monitor** | One of the Ceph services that keep the map of the cluster; clients ask them first. A MicroCloud runs one on each of its first three machines <!-- experimental: cephcare -->
-| **Keyring** | A file holding a Ceph key (cephx) and the client's name, e.g. `client.mcui`; whoever has it can do what that key allows <!-- experimental: cephcare -->
-| **Up, in, out (an OSD)** | *Up*: running and answering. *In*: Ceph keeps data on it. A disk that's been down 10 minutes is marked *out*, and Ceph copies its data to the others <!-- experimental: cephcare -->
-| **Placement group (PG)** | A slice of a pool's data; Ceph places, copies and checks data a PG at a time. Healthy ones are *active+clean* <!-- experimental: cephcare -->
-| **Degraded, recovery** | *Degraded*: data a copy short, e.g. while a disk is down. *Recovery*: Ceph copying it back <!-- experimental: cephcare -->
-| **Scrub, deep scrub** | Ceph's regular check that the copies match; a deep scrub reads every byte <!-- experimental: cephcare -->
-| **Quorum** | More than half of the monitors agreeing (two of three); without it Ceph stops <!-- experimental: cephcare -->
-| **Muted warning** | A Ceph health warning someone told Ceph to stop reporting for a while (`sudo microceph.ceph health mute`) <!-- experimental: cephcare -->
-| **Nearfull, backfillfull, full** | The three fill levels Ceph acts on for each disk: a warning, no more data copied onto it, and writes to its pools stopped (85%, 90% and 95% by default; `sudo microceph.ceph osd dump \| grep ratio` shows yours) <!-- experimental: cephcare -->
-| **Balancer** | Ceph's tool that evens out how full the disks are by moving placement groups between them <!-- experimental: cephcare -->
-| **Reweight** | A number from 0 to 1 that tells Ceph to put less on a disk than its size (its *weight*) suggests; 1 is normal. Set with `ceph osd reweight`, often as a quick fix for a full disk <!-- experimental: cephcare -->
-| **Ceph pool** | A named share of Ceph's space with its own number of copies. MicroCloud makes `lxd_remote` for LXD's instances and volumes; LXD's storage pool sits on top of it <!-- experimental: cephcare -->
-| **Autoscaler** | The part of Ceph that picks how many placement groups a pool has, and changes it as the pool grows <!-- experimental: cephcare -->
-| **Upmap (`pg-upmap-items`)** | A note in Ceph's map saying "keep this PG's copy on that disk instead". The balancer makes them; you can too. `rm-pg-upmap-items` removes them <!-- experimental: cephcare -->
-| **Remapped, backfilling, misplaced** | A PG being copied to a new disk (remapped, backfilling), and the data not yet where it should be (misplaced). The old copies serve the data until it's done <!-- experimental: cephcare -->
-| **Balancer tolerance (`upmap_max_deviation`)** | How close, in PGs, the balancer brings each disk to its target before it stops: 5 by default, 1 for the closest <!-- experimental: cephcare -->
+| **Monitor** | One of the Ceph services that keep the map of the cluster; clients ask them first. A MicroCloud runs one on each of its first three machines
+| **Keyring** | A file holding a Ceph key (cephx) and the client's name, e.g. `client.mcui`; whoever has it can do what that key allows
+| **Up, in, out (an OSD)** | *Up*: running and answering. *In*: Ceph keeps data on it. A disk that's been down 10 minutes is marked *out*, and Ceph copies its data to the others
+| **Placement group (PG)** | A slice of a pool's data; Ceph places, copies and checks data a PG at a time. Healthy ones are *active+clean*
+| **Degraded, recovery** | *Degraded*: data a copy short, e.g. while a disk is down. *Recovery*: Ceph copying it back
+| **Scrub, deep scrub** | Ceph's regular check that the copies match; a deep scrub reads every byte
+| **Quorum** | More than half of the monitors agreeing (two of three); without it Ceph stops
+| **Muted warning** | A Ceph health warning someone told Ceph to stop reporting for a while (`sudo microceph.ceph health mute`)
+| **Nearfull, backfillfull, full** | The three fill levels Ceph acts on for each disk: a warning, no more data copied onto it, and writes to its pools stopped (85%, 90% and 95% by default; `sudo microceph.ceph osd dump \| grep ratio` shows yours)
+| **Balancer** | Ceph's tool that evens out how full the disks are by moving placement groups between them
+| **Reweight** | A number from 0 to 1 that tells Ceph to put less on a disk than its size (its *weight*) suggests; 1 is normal. Set with `ceph osd reweight`, often as a quick fix for a full disk
+| **Ceph pool** | A named share of Ceph's space with its own number of copies. MicroCloud makes `lxd_remote` for LXD's instances and volumes; LXD's storage pool sits on top of it
+| **Autoscaler** | The part of Ceph that picks how many placement groups a pool has, and changes it as the pool grows
+| **Upmap (`pg-upmap-items`)** | A note in Ceph's map saying "keep this PG's copy on that disk instead". The balancer makes them; you can too. `rm-pg-upmap-items` removes them
+| **Remapped, backfilling, misplaced** | A PG being copied to a new disk (remapped, backfilling), and the data not yet where it should be (misplaced). The old copies serve the data until it's done
+| **Balancer tolerance (`upmap_max_deviation`)** | How close, in PGs, the balancer brings each disk to its target before it stops: 5 by default, 1 for the closest
 | **Storage pool** | Where LXD keeps instances' disks: on Ceph (shared by all members) or on one member's local disks (ZFS, LVM, btrfs or a folder) |
 | **Volume** | A disk in a storage pool. A **custom volume** is one you make yourself and attach to instances |
 | **Snapshot** | A copy of an instance or volume as it was at a moment, to go back to |

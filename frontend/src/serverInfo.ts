@@ -5,12 +5,14 @@ import { fetchHealth } from "./api";
  * - the name of this copy of the app (D100): in the header, on the sign-in page and in the
  *   tab's title, so two clouds open side by side can be told apart. Set on Settings;
  * - the experimental features switched on (D101), whose pages are shown only then;
- * - whether Kubernetes (beta) is on (D105): its menu entry and pages only then. */
+ * - whether Kubernetes (beta) is on (D105): its menu entry and pages only then;
+ * - whether Ceph maintenance (beta) is on (D111): the Ceph page's Maintenance tab. */
 export const DEFAULT_NAME = "microcloud-ui";
 
 let current = DEFAULT_NAME;
 let experimental: string[] = [];
 let kubernetes = false;
+let cephMaintenance = false;
 let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
@@ -24,6 +26,7 @@ function load() {
     .then((h) => {
       experimental = h.experimental ?? [];
       kubernetes = !!h.kubernetes;
+      cephMaintenance = !!h.ceph_maintenance;
       setInstanceName(h.name ?? DEFAULT_NAME);
     })
     .catch(() => undefined); // the default will do
@@ -35,6 +38,7 @@ export function resetInstanceName() {
   loading = null;
   experimental = [];
   kubernetes = false;
+  cephMaintenance = false;
   setInstanceName(DEFAULT_NAME);
 }
 
@@ -80,5 +84,20 @@ export function useKubernetes(): boolean {
 /** Switched on or off on Settings: the menu follows at once (D105). */
 export function setKubernetes(on: boolean) {
   kubernetes = on;
+  listeners.forEach((l) => l());
+}
+
+/** Ceph maintenance (beta) switched on (D111). */
+export function useCephMaintenance(): boolean {
+  const on = useSyncExternalStore(subscribe, () => cephMaintenance);
+  useEffect(() => {
+    void load();
+  }, []);
+  return on;
+}
+
+/** Switched on or off on Settings: the tab follows at once (D111). */
+export function setCephMaintenance(on: boolean) {
+  cephMaintenance = on;
   listeners.forEach((l) => l());
 }

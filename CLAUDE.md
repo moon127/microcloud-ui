@@ -5,7 +5,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
 
 ## Read first
 
-1. [`agents.md`](agents.md): the ground rules, the **design-decision log (D1–D110)** and
+1. [`agents.md`](agents.md): the ground rules, the **design-decision log (D1–D111)** and
    **Status** (what's built and what's next), plus working conventions and test-cloud facts.
    Read Status and the latest decisions before changing anything.
 2. `docs/dev/REQUIREMENTS.md` (requirement IDs), `docs/dev/PLAN.md` (phases).
@@ -27,7 +27,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
    | Experimental features (flags, layout, removal) | `docs/dev/EXPERIMENTAL.md` |
    | Kubernetes (beta): the user guide (front page, then a page per task) | `docs/KUBERNETES.md`, `docs/kubernetes/*.md` |
    | Kubernetes: design notes, the spike, phases K1–K5m | `docs/dev/KUBERNETES-DESIGN.md` |
-   | Ceph care (experimental, D110) | `docs/experimental/cephcare.md` |
+   | Ceph maintenance (beta, D110, D111) | `docs/experimental/cephcare.md` (moving to `docs/CEPH-MAINTENANCE.md`) |
    | Development setup, live tests and fixtures, a new machine | `docs/dev/DEVELOPMENT.md` |
 
    `docs/README.md` indexes everything: **user docs in `docs/`, developer docs in
@@ -133,13 +133,13 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
   released (Phase 11 and the instance's name, D100). **Kubernetes (k3s, Phase 12, D102)**
   is released as a **beta in 0.6.0** (2026-12-07, D105): part of the app, switched on by
   an admin on Settings, off by default; the MicroCloud features are called stable.
-  **0.6.5** is the latest release (Ceph care, experimental, D110; the image gains ceph-common); new work goes into 0.6.6.dev. **Development is parked by the owner (2026-12-07)**:
+  **0.6.5** is the latest release (Ceph care, experimental, D110; the image gains ceph-common); new work goes into 0.7.0.dev (Ceph maintenance as a beta, D111). **Development is parked by the owner (2026-12-07)**:
   read `agents.md` Status ("Where things stand") before picking anything up. Waiting on
   the owner: LIVE-TESTS (Kubernetes K0–K33, several needing Ceph headroom; alerts and
   sign-in rounds), the rest of Phase 8 (metric-store evaluation, export, quota history),
   D104 (where a stable UI runs, HA), GPUs for Kubernetes (parked).
-  Don't start any of them unprompted. **Ceph care** (experimental `cephcare`, D110) is under
-  way (owner, 2026-12-08): read D110 and `docs/experimental/cephcare.md` first.
+  Don't start any of them unprompted. **Ceph maintenance** (Ceph care, D110) is being adopted as
+  a beta for 0.7.0 (owner, 2026-12-12, D111): read D110, D111 and the guide first.
 
 ## Environment (owner's Mac)
 

@@ -21,7 +21,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
-from mcui.experimental.cephcare.suggest import suggestions
+from mcui.ceph_maintenance.suggest import suggestions
 
 OVER = 9.99  # "would be full many times over": no room at all
 ERASURE = 3  # a pool's type in ``osd dump``: 1 replicated, 3 erasure coded

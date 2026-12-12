@@ -218,7 +218,7 @@ def test_remove_takes_it_out_whole(tmp_path):
     assert script.adopted(root) == ["zzkept"]
     with pytest.raises(ValueError, match="part of the app"):
         script.remove("zzkept", root)
-    assert script.adopted() == ["k3s"]
+    assert script.adopted() == ["k3s", "cephcare"]
     assert (root / "backend/mcui/experimental/__init__.py").read_text().count('"zzfixture",') == 1
     with pytest.raises(ValueError):
         script.remove("../x", root)

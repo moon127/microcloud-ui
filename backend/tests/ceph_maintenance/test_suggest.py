@@ -1,4 +1,4 @@
-"""Ceph care C3 (D110): suggestions with their commands. The commands were run for real in
+"""Ceph maintenance C3 (D110): suggestions with their commands. The commands were run for real in
 a lab MicroCeph with three members of two disks each (moves, kept moves, undo; the
 balancer removing hand-made moves when on): here, what's suggested and when."""
 
@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from mcui.experimental.cephcare import capacity as cp
-from mcui.experimental.cephcare import suggest as sg
-from tests.experimental.cephcare.test_capacity import GIB, NAMES, build
+from mcui.ceph_maintenance import capacity as cp
+from mcui.ceph_maintenance import suggest as sg
+from tests.ceph_maintenance.test_capacity import GIB, NAMES, build
 
 FIX = Path(__file__).parent / "fixtures"
 C = sg.CEPH
