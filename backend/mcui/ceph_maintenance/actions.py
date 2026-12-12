@@ -17,25 +17,6 @@ from typing import Any
 from mcui.ceph_maintenance import suggest
 from mcui.ceph_maintenance.ceph import Ceph, CephError
 
-TABLE_STEPS = [
-    """CREATE TABLE exp_cephcare_actions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        at REAL NOT NULL,
-        username TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        title TEXT NOT NULL,
-        commands TEXT NOT NULL,
-        undo TEXT NOT NULL,
-        results TEXT NOT NULL,
-        ok INTEGER NOT NULL,
-        undone_at REAL,
-        undone_by TEXT,
-        undo_results TEXT
-    )""",
-    # when an undo was last tried (it counts for the cool-down, even if it failed; review)
-    "ALTER TABLE exp_cephcare_actions ADD COLUMN undo_at REAL",
-]
-
 PREFIX = "sudo microceph.ceph "
 PGID = r"\d{1,9}\.[0-9a-f]{1,8}"
 OSD = r"\d{1,6}"
@@ -133,16 +114,14 @@ def row(r: Any) -> dict[str, Any]:
 
 def last_change(db: Any) -> float | None:
     """When Ceph maintenance last changed something: an action, or an undo tried."""
-    r = db.execute(
-        "SELECT MAX(MAX(at), COALESCE(MAX(undo_at), 0)) FROM exp_cephcare_actions"
-    ).fetchone()
+    r = db.execute("SELECT MAX(MAX(at), COALESCE(MAX(undo_at), 0)) FROM ceph_actions").fetchone()
     return r[0] if r and r[0] else None
 
 
 def paused(db: Any) -> bool:
     """Ceph maintenance turned the balancer off and that isn't undone: its undo is the way back."""
     r = db.execute(
-        "SELECT 1 FROM exp_cephcare_actions WHERE kind = 'balancer-pause' AND ok = 1 "
+        "SELECT 1 FROM ceph_actions WHERE kind = 'balancer-pause' AND ok = 1 "
         "AND undone_at IS NULL LIMIT 1"
     ).fetchone()
     return r is not None
@@ -167,7 +146,7 @@ def stopped(db: Any) -> list[dict[str, Any]]:
     with ``what`` ran and its ``lines``. One rule for the alert and the switch (D111)."""
     out: list[dict[str, Any]] = []
     rows = db.execute(
-        "SELECT id, title, results, ok, undo_results FROM exp_cephcare_actions "
+        "SELECT id, title, results, ok, undo_results FROM ceph_actions "
         "WHERE undone_at IS NULL ORDER BY id"
     ).fetchall()
     last_ran = max(
@@ -226,7 +205,7 @@ def history(db: Any, limit: int = 20) -> list[dict[str, Any]]:
     return [
         row(r)
         for r in db.execute(
-            "SELECT * FROM exp_cephcare_actions ORDER BY id DESC LIMIT ?", (limit,)
+            "SELECT * FROM ceph_actions ORDER BY id DESC LIMIT ?", (limit,)
         ).fetchall()
     ]
 
@@ -261,7 +240,7 @@ async def run(
     # the row first, then each line's result as it comes: whatever happens, what ran is
     # kept, with its undo, and audited (review)
     cur = db.execute(
-        "INSERT INTO exp_cephcare_actions (at, username, kind, title, commands, undo, results,"
+        "INSERT INTO ceph_actions (at, username, kind, title, commands, undo, results,"
         " ok) VALUES (?,?,?,?,?,?,?,?)",
         (
             time.time(),
@@ -281,7 +260,7 @@ async def run(
         ok = await _run_lines(act, t["commands"], progress)
     finally:
         db.execute(
-            "UPDATE exp_cephcare_actions SET at = ?, results = ?, ok = ? WHERE id = ?",
+            "UPDATE ceph_actions SET at = ?, results = ?, ok = ? WHERE id = ?",
             (time.time(), json.dumps(progress), int(ok), n),
         )
         audit(
@@ -291,7 +270,7 @@ async def run(
             ok=ok,
             detail={"title": t["title"], "results": progress},
         )
-    return row(db.execute("SELECT * FROM exp_cephcare_actions WHERE id = ?", (n,)).fetchone())
+    return row(db.execute("SELECT * FROM ceph_actions WHERE id = ?", (n,)).fetchone())
 
 
 def _d(v: Any) -> dict[str, Any]:
@@ -305,7 +284,7 @@ async def undo(*, db: Any, audit: Any, act: Ceph, username: str, action_id: int)
     """Run an action's undo: only the newest action not undone yet (an older one's undo
     would overwrite what came after it; review), and for moves only the lines whose move
     ran."""
-    r = db.execute("SELECT * FROM exp_cephcare_actions WHERE id = ?", (action_id,)).fetchone()
+    r = db.execute("SELECT * FROM ceph_actions WHERE id = ?", (action_id,)).fetchone()
     if r is None:
         raise Refused("no such action")
     if r["undone_at"] is not None:
@@ -318,7 +297,7 @@ async def undo(*, db: Any, audit: Any, act: Ceph, username: str, action_id: int)
     if not ran:
         raise Refused("nothing of it ran, so there's nothing to undo")
     for later in db.execute(
-        "SELECT title, results FROM exp_cephcare_actions WHERE id > ? AND undone_at IS NULL "
+        "SELECT title, results FROM ceph_actions WHERE id > ? AND undone_at IS NULL "
         "ORDER BY id DESC",
         (action_id,),
     ).fetchall():
@@ -326,7 +305,7 @@ async def undo(*, db: Any, audit: Any, act: Ceph, username: str, action_id: int)
             raise Refused(f"undo the later action first: {later['title']}")
     if r["kind"] in PAIRED:  # results are in the commands' order: undo the ones that ran
         lines = [u for i, u in enumerate(lines) if i < len(results) and results[i].get("ok")]
-    db.execute("UPDATE exp_cephcare_actions SET undo_at = ? WHERE id = ?", (time.time(), action_id))
+    db.execute("UPDATE ceph_actions SET undo_at = ? WHERE id = ?", (time.time(), action_id))
     before = json.loads(r["undo_results"] or "[]")
     progress: list[dict[str, Any]] = []
     ok = False
@@ -343,7 +322,7 @@ async def undo(*, db: Any, audit: Any, act: Ceph, username: str, action_id: int)
             else progress
         )
         db.execute(
-            "UPDATE exp_cephcare_actions SET undone_at = ?, undone_by = ?, undo_results = ?, "
+            "UPDATE ceph_actions SET undone_at = ?, undone_by = ?, undo_results = ?, "
             "undo_at = ? WHERE id = ?",
             (
                 time.time() if ok else None,
@@ -360,6 +339,4 @@ async def undo(*, db: Any, audit: Any, act: Ceph, username: str, action_id: int)
             ok=ok,
             detail={"title": r["title"], "results": progress},
         )
-    return row(
-        db.execute("SELECT * FROM exp_cephcare_actions WHERE id = ?", (action_id,)).fetchone()
-    )
+    return row(db.execute("SELECT * FROM ceph_actions WHERE id = ?", (action_id,)).fetchone())

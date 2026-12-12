@@ -67,7 +67,7 @@ async def test_not_off_while_it_has_the_balancer_paused_or_an_action_stopped(fak
         assert (await c.post(f"{BASE}/actions/1/undo")).status_code == 200
         db = app.state.services.store.db
         db.execute(
-            "INSERT INTO exp_cephcare_actions (at, username, kind, title, commands, undo, results,"
+            "INSERT INTO ceph_actions (at, username, kind, title, commands, undo, results,"
             " ok) VALUES (1, 'a', 'move-pgs', 'Move 3 PGs', '[]', '[]', ?, 0)",
             (
                 json.dumps(
@@ -119,7 +119,7 @@ async def test_its_alerts_move_to_their_own_rule_once(fake, tmp_path):  # noqa: 
 
 def _row(db, title, results, ok, undo_results=None, kind="move-pgs"):
     db.execute(
-        "INSERT INTO exp_cephcare_actions (at, username, kind, title, commands, undo, results,"
+        "INSERT INTO ceph_actions (at, username, kind, title, commands, undo, results,"
         " ok, undo_results) VALUES (1, 'a', ?, ?, '[]', '[\"u\"]', ?, ?, ?)",
         (
             kind,
@@ -190,7 +190,7 @@ async def test_a_retried_undo_that_ran_nothing_keeps_the_half_done_one(fake, tmp
         on = [s for s in await _suggestions(c) if s["kind"] == "balancer-pause"][0]
         assert (await c.post(f"{BASE}/actions", json={"id": on["id"]})).json()["ok"]
         half = [{"line": "x", "ok": True, "said": ""}, {"line": "y", "ok": False, "said": ""}]
-        db.execute("UPDATE exp_cephcare_actions SET undo_results = ?", (json.dumps(half),))
+        db.execute("UPDATE ceph_actions SET undo_results = ?", (json.dumps(half),))
         (tmp_path / "do_balancer_on.txt").write_text("FAIL")  # the retry fails at once
         r = (await c.post(f"{BASE}/actions/1/undo")).json()
     assert r["undo_results"] == half
@@ -205,3 +205,28 @@ async def test_carried_over_on_when_it_has_something_to_undo(fake, tmp_path):  #
     services.store.set_setting(switch.KEY, None)  # first start with 0.7.0, no config line
     switch.carry_over(services)
     assert services.store.get_setting(switch.KEY) is True
+
+
+async def test_an_install_from_0_6_5_starts_with_its_history_and_its_pause(fake, tmp_path):  # noqa: F811
+    """The whole upgrade at start: the experimental table renamed with its rows, then the
+    switch carried over on (its pause still to undo, though the config line is gone)."""
+    from mcui import experimental
+    from mcui.ceph_maintenance import tables
+    from tests.ceph_maintenance.test_ceph import fast_store
+
+    _setup(tmp_path)
+    store = fast_store()
+    experimental.tables(store.db, "cephcare", tables.EXPERIMENTAL_STEPS)
+    store.db.execute(
+        "INSERT INTO exp_cephcare_actions (at, username, kind, title, commands, undo, results,"
+        " ok) VALUES (1, 'admin', 'balancer-pause', 'Pause the balancer', '[]', '[\"u\"]',"
+        ' \'[{"line": "off", "ok": true, "said": ""}]\', 1)'
+    )
+    app = _app(tmp_path, on=False, store=store)
+    async with _client(app) as c:
+        assert (await c.get("/api/health")).json()["ceph_maintenance"] is True
+        history = (await c.get(f"{BASE}/actions")).json()["history"]
+        assert [(a["id"], a["title"]) for a in history] == [(1, "Pause the balancer")]
+        assert (await c.get(SETTING)).json()["locked"].startswith("it has the balancer")
+    names = {r[0] for r in store.db.execute("SELECT name FROM sqlite_master")}
+    assert "ceph_actions" in names and "exp_cephcare_actions" not in names

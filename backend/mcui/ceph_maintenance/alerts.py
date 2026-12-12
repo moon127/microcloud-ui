@@ -132,7 +132,7 @@ def _balancer(answer: dict[str, Any], db: Any, t: float, unknown: set[str]) -> l
     if bal.get("active"):
         return []
     r = db.execute(
-        "SELECT at FROM exp_cephcare_actions WHERE kind = 'balancer-pause' AND ok = 1 "
+        "SELECT at FROM ceph_actions WHERE kind = 'balancer-pause' AND ok = 1 "
         "AND undone_at IS NULL ORDER BY id DESC LIMIT 1"
     ).fetchone()
     if r is None or t - r["at"] < PAUSED:

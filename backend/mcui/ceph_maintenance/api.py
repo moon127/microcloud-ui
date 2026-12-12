@@ -12,12 +12,12 @@ from fastapi import APIRouter, HTTPException
 from fastapi import Path as PathParam
 from pydantic import BaseModel, Field
 
-from mcui import experimental
 from mcui.api.deps import AdminDep, ClusterReadDep, ServicesDep
 from mcui.ceph_maintenance import actions as ac
 from mcui.ceph_maintenance import alerts as al
 from mcui.ceph_maintenance import capacity as cp
 from mcui.ceph_maintenance import health as hc
+from mcui.ceph_maintenance import tables
 from mcui.ceph_maintenance.ceph import (
     ACT_CAPS,
     CAPS,
@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from mcui.services import Services
 
 router = APIRouter(prefix="/api/ceph/maintenance")
-NAME = "cephcare"
 FRESH = 10  # seconds a status answer is reused: every reader shares one run (review)
 FRESH_CAPACITY = 60  # space changes slowly, and it takes eight ceph runs
 
@@ -105,7 +104,7 @@ def make(services: Services) -> Care:
             return []
         return mon_addresses([s.labels for s in last.exposition.by_name("ceph_mon_metadata")])
 
-    experimental.tables(services.store.db, NAME, ac.TABLE_STEPS)
+    tables.migrate(services.store.db)  # ceph_actions, renamed from exp_cephcare_actions once
     return Care(Ceph(mons), act=Ceph(mons, keyring=act_keyring_path), db=services.store.db)
 
 

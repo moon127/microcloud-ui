@@ -190,9 +190,9 @@ async def test_a_hung_ceph_is_killed(fake, monkeypatch):
         await c.run("status")
 
 
-def _app(tmp_path, exposition: str | None = MONS, on: bool = True, features=()):
+def _app(tmp_path, exposition: str | None = MONS, on: bool = True, features=(), store=None):
     """The app with Ceph maintenance switched on (its Settings switch, D111), unless not."""
-    store = fast_store()
+    store = store or fast_store()
     store.add_user("admin", "adminpw", "admin")
     store.add_user("pat", "patpw", "project")
     if on:

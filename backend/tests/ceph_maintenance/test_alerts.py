@@ -10,12 +10,11 @@ import sqlite3
 
 import pytest
 
-from mcui import experimental
 from mcui.alerts import rules
 from mcui.alerts.rules import Context
-from mcui.ceph_maintenance import actions as ac
 from mcui.ceph_maintenance import alerts as al
 from mcui.ceph_maintenance import capacity as cp
+from mcui.ceph_maintenance import tables
 from tests.ceph_maintenance.test_actions import _setup
 from tests.ceph_maintenance.test_capacity import build
 from tests.ceph_maintenance.test_ceph import _app, fake  # noqa: F401 - fixture
@@ -26,13 +25,13 @@ T = 1_800_000_000.0
 def _db():
     db = sqlite3.connect(":memory:", isolation_level=None)
     db.row_factory = sqlite3.Row
-    experimental.tables(db, "cephcare", ac.TABLE_STEPS)
+    tables.migrate(db)
     return db
 
 
 def _row(db, *, kind="move-pgs", at=T, ok=1, results=None, undone=None):
     db.execute(
-        "INSERT INTO exp_cephcare_actions (at, username, kind, title, commands, undo, results, ok,"
+        "INSERT INTO ceph_actions (at, username, kind, title, commands, undo, results, ok,"
         " undone_at) VALUES (?, 'admin', ?, 'Move 3 PGs', '[]', '[]', ?, ?, ?)",
         (at, kind, json.dumps(results or [{"line": "x", "ok": True, "said": ""}]), ok, undone),
     )
@@ -104,7 +103,7 @@ async def test_the_balancer_left_off_for_a_week():
     )
     on = cp.capacity(*build({f"m{i}": [(i, 100, 40)] for i in range(1, 4)}))
     assert await _alerts(on, db, now=T + 2 * 86400) == []  # turned on by hand since
-    db.execute("UPDATE exp_cephcare_actions SET undone_at = 1")
+    db.execute("UPDATE ceph_actions SET undone_at = 1")
     assert await _alerts(off, db, now=T + 2 * 86400) == []
 
 
@@ -224,7 +223,7 @@ async def test_a_stopped_undo_and_one_dealt_with_since():
     db = _db()
     _row(db, ok=1, results=[{"line": "a", "ok": True, "said": ""}])
     undo = [{"line": "u1", "ok": True, "said": ""}, {"line": "u2", "ok": False, "said": "x" * 500}]
-    db.execute("UPDATE exp_cephcare_actions SET undo_results = ?", (json.dumps(undo),))
+    db.execute("UPDATE ceph_actions SET undo_results = ?", (json.dumps(undo),))
     [a] = await _alerts({"error": "down"}, db)
     assert a.detail.startswith("Its undo ran; then u2 failed") and len(a.detail) < 400  # capped
     # an action run after it: it was dealt with, the alert clears

@@ -12,9 +12,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from mcui import experimental
 from mcui.ceph_maintenance import actions as ac
-from mcui.ceph_maintenance import api
+from mcui.ceph_maintenance import api, tables
 from tests.ceph_maintenance.test_capacity import _recorded
 from tests.ceph_maintenance.test_ceph import KEY, _app, fake  # noqa: F401 - fixture
 from tests.test_api import login
@@ -254,9 +253,9 @@ def test_only_the_lines_an_action_may_run():
 def test_undo_with_nothing_to_undo_and_odd_states():
     db = sqlite3.connect(":memory:", isolation_level=None)
     db.row_factory = sqlite3.Row
-    experimental.tables(db, "cephcare", ac.TABLE_STEPS)
+    tables.migrate(db)
     db.execute(
-        "INSERT INTO exp_cephcare_actions (at, username, kind, title, commands, undo, results, ok)"
+        "INSERT INTO ceph_actions (at, username, kind, title, commands, undo, results, ok)"
         " VALUES (1, 'a', 'x', 't', '[]', '[]', '[]', 1)"
     )
     import asyncio
@@ -299,7 +298,7 @@ def test_the_server_checks_the_balancer_itself():
 
     db = sqlite3.connect(":memory:", isolation_level=None)
     db.row_factory = sqlite3.Row
-    experimental.tables(db, "cephcare", ac.TABLE_STEPS)
+    tables.migrate(db)
     with pytest.raises(ac.Refused, match="the balancer is on"):
         asyncio.run(
             ac.run(db=db, audit=print, act=None, read=None, fresh=fresh, username="a", sid="a" * 16)  # type: ignore[arg-type]

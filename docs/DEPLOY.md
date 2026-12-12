@@ -401,9 +401,13 @@ or off on the **Settings** page. Its keys stay where they are. Its alerts move f
 `experimental` under `[alerts] disabled` should name `ceph_maintenance` too (a warning at
 start says so).
 
-Upgrading from the previous release needs nothing beyond the usual steps. Skipping
-releases, note:
+Upgrading usually needs nothing beyond the usual steps. Note:
 
+- **To 0.7.0 or later:** the database moves on (Ceph care's history of actions joins the
+  app's own tables), and older versions can't open it afterwards. Back up first: the
+  bundle as in [Day to day](#7-day-to-day), the container as in
+  [Podman Quadlet](#92-podman-quadlet-recommended-fine-on-a-microcloud-member)
+  (**Backup**).
 - **To 0.6.0 or later from 0.5.x or older:** the database moves on (Kubernetes' tables
   join the app's own), and older versions can't open it afterwards. Back up first.
   Kubernetes, if you used it as an experimental feature (`[experimental] features =
@@ -529,8 +533,8 @@ place of `systemctl enable`.
   ```
   (With a loaded image tarball, `podman load` then tag it the same way.)
 - **Roll back:** `sudo podman tag ghcr.io/moon127/microcloud-ui:<old version> mcui:latest`
-  (pull it first if it's gone), then restart. Back up first: a newer version may have
-  changed the database.
+  (pull it first if it's gone), then restart. Going back past a release that changed the
+  database needs a backup made before upgrading to it.
 - **Backup:** `/etc/mcui`, plus the volume: stop the service, then
   `sudo podman volume export mcui-data -o mcui-data.tar`.
 - **Uninstall:**
