@@ -3,6 +3,10 @@
 microcloud-ui shows these on its **Ceph** page (`/ceph`): health, monitors, OSDs, pools,
 latency history and the busiest instance disks/volumes (from the per-RBD-image stats below).
 
+That's the page's **Status** tab. Its **Maintenance** tab (beta, switched on by an admin
+on Settings) asks Ceph itself for the reasons, explains its warnings and why one disk
+fills first, and suggests what to do. See [Ceph maintenance](CEPH-MAINTENANCE.md).
+
 **Monitors** lists each monitor with its host, rank, address and whether it's in quorum,
 from the mgr. Its free disk space comes from node_exporter on its host (see
 [`HOST-METRICS.md`](HOST-METRICS.md)): the filesystem holding

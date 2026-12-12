@@ -1,8 +1,8 @@
 """Ceph maintenance (D110, adopted D111): Ceph's warnings explained, where the space goes,
 suggestions with their commands, actions (with a second key) and alerts. It runs
 ``ceph`` from ceph-common on the server with a key of its own. Part of the app since
-0.7.0, as a beta switched on by an admin on Settings. Guide: docs/experimental/cephcare.md
-(moving to docs/CEPH-MAINTENANCE.md, D111)."""
+0.7.0, as a beta switched on by an admin on Settings. Guide:
+docs/CEPH-MAINTENANCE.md."""
 
 from __future__ import annotations
 

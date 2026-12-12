@@ -38,6 +38,8 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Ceph, MicroCeph** | Storage spread over the members' disks, kept in three copies, so a disk or member can fail without losing data. MicroCeph is Canonical's packaging of Ceph |
 | **OSD** | One disk in Ceph |
 | **Monitor** | One of the Ceph services that keep the map of the cluster; clients ask them first. A MicroCloud runs one on each of its first three machines
+| **Manager (mgr)** | The Ceph service that serves the metrics and runs modules such as the balancer; one is active at a time |
+| **Caps** | The list of what a Ceph key may do (`mon`, `mgr`, …), set when the key is made or with `ceph auth caps` |
 | **Keyring** | A file holding a Ceph key (cephx) and the client's name, e.g. `client.mcui`; whoever has it can do what that key allows
 | **Up, in, out (an OSD)** | *Up*: running and answering. *In*: Ceph keeps data on it. A disk that's been down 10 minutes is marked *out*, and Ceph copies its data to the others
 | **Placement group (PG)** | A slice of a pool's data; Ceph places, copies and checks data a PG at a time. Healthy ones are *active+clean*
@@ -76,6 +78,7 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Cluster admin, cluster viewer** | microcloud-ui roles for the whole MicroCloud: change anything, or see everything. Not the same as Kubernetes' `cluster-admin` |
 | **Project user** | Someone limited to some projects, as a viewer, operator or admin of each ([users](USERS.md#roles)) |
 | **The name of this installation** | Set on Settings, it heads alerts and the browser tab, so you can tell two microcloud-ui installations apart |
+| **Beta (a feature)** | Finished and supported, but used on fewer real clusters than the rest; off until an admin switches it on in Settings |
 | **Edge** | Builds of the latest development version, for trying what's next; releases are the stable ones |
 
 ## Kubernetes

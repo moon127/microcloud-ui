@@ -392,16 +392,6 @@ sudo snap refresh lxd --cohort=+      # later, when you choose
 
 ## Upgrading from older releases
 
-**Ceph maintenance (Ceph care before 0.7.0), a key made on an edge build before 0.6.5:** that key can also start Ceph's balancer, which moves data between disks. Narrow it with one command on a member ([how](experimental/cephcare.md#narrow-a-key-made-with-mgr-allow-r)); the key and the app keep working, with nothing to copy again or restart.
-
-**To 0.7.0 or later, if you used Ceph care** (`[experimental] features = ["cephcare"]`): it's
-now **Ceph maintenance (beta)**, a **Maintenance** tab on the Ceph page, switched on once at
-the first start; after that the line is ignored and can be removed, and it's switched on
-or off on the **Settings** page. Its keys stay where they are. Its alerts move from the rule
-*Experimental features* to *Ceph maintenance*: a config file that switches off
-`experimental` under `[alerts] disabled` should name `ceph_maintenance` too (a warning at
-start says so).
-
 Upgrading usually needs nothing beyond the usual steps. Note:
 
 - **To 0.7.0 or later:** the database moves on (Ceph care's history of actions joins the
@@ -410,6 +400,19 @@ Upgrading usually needs nothing beyond the usual steps. Note:
   bundle as in [Day to day](#7-day-to-day), the container as in
   [Podman Quadlet](#92-podman-quadlet-recommended-fine-on-a-microcloud-member)
   (**Backup**).
+- **To 0.7.0 or later, if you used Ceph care** (Ceph maintenance's name before 0.7.0,
+  `[experimental] features = ["cephcare"]`): it's now **Ceph maintenance (beta)**, a
+  **Maintenance** tab on the Ceph page, switched on once at the first start; after that
+  the line is ignored and can be removed, and it's switched on or off on the **Settings**
+  page. Its keys stay where they are. Its alerts move from the rule *Experimental
+  features* to *Ceph maintenance*: a config file that switches off `experimental` under
+  `[alerts] disabled` should name `ceph_maintenance` too (a warning at start says so).
+- **If you made Ceph care's key on an edge build before 0.6.5:** that key can also start
+  Ceph's balancer, which moves data between disks. Check, on a member (the `grep` keeps
+  the secret key off your screen): `sudo microceph.ceph auth get client.mcui | grep caps`.
+  If its `caps mgr` line says `allow r`, narrow it with
+  [one command](CEPH-MAINTENANCE.md#update-the-keys-rights); the key and the app keep
+  working, with nothing to copy again or restart.
 - **To 0.6.0 or later from 0.5.x or older:** the database moves on (Kubernetes' tables
   join the app's own), and older versions can't open it afterwards. Back up first.
   Kubernetes, if you used it as an experimental feature (`[experimental] features =
@@ -509,7 +512,7 @@ place of `systemctl enable`.
   then trust them in LXD as in §4. Fill in `[lxd]`, run `sudo podman exec mcui mcui check`
   and `sudo systemctl restart mcui`. The container sees `/etc/mcui` at the same path, so
   the config is the same as the bundle's.
-- **Ceph maintenance (beta)** works in the container too (the image has `ceph-common`, so skip installing it). As with the LXD credentials, give its key to uid 8843 rather than `mcui`: [its guide](experimental/cephcare.md#give-it-a-key) has the commands.
+- **Ceph maintenance (beta)** works in the container too (the image has `ceph-common`, so skip installing it). As with the LXD credentials, give its key to uid 8843 rather than `mcui`: [its guide](CEPH-MAINTENANCE.md#give-it-a-key) has the commands.
 - **`mcui check` when the container won't start** (a config error, or a database from a
   newer version, stops it with exit code 2):
   run the check in a throwaway container instead:
@@ -574,7 +577,7 @@ Docker's restart policies can't leave out an exit code, so a config error, or a 
 from a newer version, keeps the container restarting rather than stopping it: the reason
 is in `docker compose logs mcui`.
 
-**Ceph maintenance (beta)** works with Compose too: its key goes in `etc-mcui/ceph`, owned by 8843 (run the `chown -R 8843:8843 etc-mcui` again after adding it), as [its guide](experimental/cephcare.md#give-it-a-key) shows.
+**Ceph maintenance (beta)** works with Compose too: its key goes in `etc-mcui/ceph`, owned by 8843 (run the `chown -R 8843:8843 etc-mcui` again after adding it), as [its guide](CEPH-MAINTENANCE.md#give-it-a-key) shows.
 
 ### 9.4 Container troubleshooting
 

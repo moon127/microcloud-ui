@@ -98,7 +98,7 @@ critical]` in percent: `ceph_raw` (75, 85), `ceph_pool` (80, 90), `local_pool` (
 (30, 7). Rule names for `disabled`: `ceph_health`, `ceph_raw`, `ceph_pool`, `local_pool`,
 `host_fs`, `host_memory`, `host_clock`, `member_status`, `lxd_security`, `instance_oom`,
 `instance_rootfs`, `project_limits`, `ovn_uplink`, `network_addresses`, `cert_expiry`,
-`collection`, `notify_failing`, `wrong_codes`, `experimental`, `kubernetes`, `kubernetes_nodes` (`break_glass`
+`collection`, `notify_failing`, `wrong_codes`, `experimental`, `kubernetes`, `kubernetes_nodes`, `ceph_maintenance` (`break_glass`
 can't be switched off).
 A cluster admin can change both on **Settings → Alerts**; values saved there
 win.

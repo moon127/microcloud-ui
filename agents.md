@@ -173,9 +173,7 @@ history.
   redirects, the Settings switch (`ceph_maintenance.enabled`, carried over once from
   `features = ["cephcare"]`, refused off while its balancer pause or a stopped action is
   open), its alerts under their own rule `ceph_maintenance` (moved once, as Kubernetes'),
-  `cephcare` in `ADOPTED`; the docs corrected in place (guide still at
-  `docs/experimental/cephcare.md`). **dev3 (table) done:** `ceph_actions`, schema 7. **Next:** the guide to `docs/CEPH-MAINTENANCE.md` with the two docs reviewers
-  and the owner's +1, LIVE-TESTS entries; then a regression round and the owner's own
+  `cephcare` in `ADOPTED`; the docs corrected in place. **dev3 (table) done:** `ceph_actions`, schema 7. **Guide moved** to `docs/CEPH-MAINTENANCE.md` (screenshots `ceph-maintenance-*.png`), after the two docs reviewers and the owner's +1 (one page, actions after troubleshooting, an Advanced section). **Next:** LIVE-TESTS entries; then a regression round and the owner's own
   testing. The owner makes the read-only key; Lima (`limactl`, VM `ceph`) runs `ceph` on
   the Mac.
 - **Waiting on the owner (don't start unprompted):**

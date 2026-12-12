@@ -149,7 +149,7 @@ key's folder:
 - `brew install lima`
 - `limactl start --name=ceph --set '.mounts=[{"location":"~/.config/mcui/ceph"}]' template://ubuntu-lts`
 - `limactl shell ceph sudo apt-get install -y ceph-common`
-- put the key at `~/.config/mcui/ceph/mcui.keyring` (`chmod 600`), made as in [the guide](../experimental/cephcare.md#give-it-a-key)
+- put the key at `~/.config/mcui/ceph/mcui.keyring` (`chmod 600`), made as in [the guide](../CEPH-MAINTENANCE.md#give-it-a-key)
 - `MCUI_CEPH_COMMAND="limactl shell --workdir / ceph ceph" make serve`
 - switch it on: **Settings → Ceph maintenance**
 

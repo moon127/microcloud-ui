@@ -27,7 +27,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
    | Experimental features (flags, layout, removal) | `docs/dev/EXPERIMENTAL.md` |
    | Kubernetes (beta): the user guide (front page, then a page per task) | `docs/KUBERNETES.md`, `docs/kubernetes/*.md` |
    | Kubernetes: design notes, the spike, phases K1–K5m | `docs/dev/KUBERNETES-DESIGN.md` |
-   | Ceph maintenance (beta, D110, D111) | `docs/experimental/cephcare.md` (moving to `docs/CEPH-MAINTENANCE.md`) |
+   | Ceph maintenance (beta, D110, D111) | `docs/CEPH-MAINTENANCE.md` |
    | Development setup, live tests and fixtures, a new machine | `docs/dev/DEVELOPMENT.md` |
 
    `docs/README.md` indexes everything: **user docs in `docs/`, developer docs in

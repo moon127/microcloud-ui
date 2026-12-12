@@ -257,6 +257,7 @@ export const ALERTS_HISTORY: AlertRow[] = [
 const THRESHOLDS: Record<string, [number, number]> = {
   ceph_raw: [75, 85], ceph_pool: [80, 90], local_pool: [80, 90], host_fs: [85, 95], host_memory: [90, 95], instance_rootfs: [90, 95],
   project_limits: [90, 98], ovn_uplink: [80, 95], network_addresses: [80, 95], cert_days: [30, 7],
+  kubernetes_nodes: [85, 95],
 };
 const RULE_INFO: [string, string, string | null, number][] = [
   ["ceph_health", "Ceph's own health checks (OSD nearfull, down, degraded, slow...)", null, 0],
@@ -279,6 +280,8 @@ const RULE_INFO: [string, string, string | null, number][] = [
   ["wrong_codes", "Wrong two-factor codes after the right password (3 in an hour)", null, 0],
   ["experimental", "Alerts from experimental features switched on (such as a newer release)", null, 0],
   ["kubernetes", "Kubernetes (beta): newer k3s releases, stopped upgrades, newer images", null, 0],
+  ["ceph_maintenance", "Ceph maintenance (beta): a disk at backfillfull, little room left, the balancer left off, Ceph unreadable, an action stopped partway", null, 0],
+  ["kubernetes_nodes", "Kubernetes (beta) nodes running hot: CPU over an hour, memory over 15 minutes (%)", "kubernetes_nodes", 0],
 ];
 /** Where alerts go (D94): the kinds as the backend lists them, and a few channels. */
 const NOTIFY_KINDS = {
@@ -1040,6 +1043,7 @@ export function answer(method: string, url: URL): unknown {
         : { enabled: false, recovery_left: 0, required: true, totp: false, keys: [] },
     "/api/settings/general": { name: "microcloud-ui", default: "microcloud-ui" },
     "/api/settings/kubernetes": { enabled: false, clusters: [] },
+    "/api/settings/ceph-maintenance": { enabled: true, locked: "" },
     "/api/settings/sign-in": {
       require_2fa: "admins",
       break_glass: "admin",
