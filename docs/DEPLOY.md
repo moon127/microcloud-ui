@@ -239,8 +239,8 @@ sudo mcui user list | add | passwd | delete
 sudoedit /etc/mcui/config.toml && sudo systemctl restart mcui
 ```
 
-A config error stops the service with exit code 2 and doesn't restart it in a
-loop. The reason is in `journalctl -u mcui`, for example a key readable by others: run `chmod 600`.
+A config error, or a database from a newer version (after going back to an older
+one), stops the service with exit code 2 and doesn't restart it in a loop. The reason is in `journalctl -u mcui`, for example a key readable by others: run `chmod 600`.
 
 **Upgrade:** download the new bundle (and check it, §2), unpack it and run `sudo ./install.sh`. The new version
 goes into a new directory, and `current` is switched over. Read the release notes, and
@@ -295,6 +295,7 @@ size and long enough timeouts (§10).
 |---|---|
 | `this bundle is for Python 3.12 but python3 is 3.14` | Built for another Ubuntu (here 24.04, installing on 26.04). Use the bundle with the server's Python: py3.14 for 26.04, py3.12 for 24.04 (22.04 isn't supported) |
 | Service stopped, journal says `config error: … chmod 600` | A key is readable by group or other, or not owned by `mcui` |
+| Service stopped, journal says `the database … is from a newer microcloud-ui` | You went back to an older version after upgrading. Install the newer one again, or restore the database from a backup made before upgrading |
 | Browser: certificate warning | The self-signed `ui.crt`. Trust it or install your own (§5) |
 | Sign-in does nothing | You're on plain HTTP. Use `https://` (or the proxy's HTTPS) |
 | Console or terminal: "cross-origin websocket refused" | A proxy changed the `Host` header (§5) |
@@ -404,7 +405,8 @@ start says so).
 Upgrading usually needs nothing beyond the usual steps. Note:
 
 - **To 0.7.0 or later:** the database moves on (Ceph care's history of actions joins the
-  app's own tables), and older versions can't open it afterwards. Back up first: the
+  app's own tables), and older versions can't open it afterwards (going back, versions
+  before 0.7.0 restart over and over with a traceback, rather than stopping). Back up first: the
   bundle as in [Day to day](#7-day-to-day), the container as in
   [Podman Quadlet](#92-podman-quadlet-recommended-fine-on-a-microcloud-member)
   (**Backup**).
@@ -508,7 +510,8 @@ place of `systemctl enable`.
   and `sudo systemctl restart mcui`. The container sees `/etc/mcui` at the same path, so
   the config is the same as the bundle's.
 - **Ceph maintenance (beta)** works in the container too (the image has `ceph-common`, so skip installing it). As with the LXD credentials, give its key to uid 8843 rather than `mcui`: [its guide](experimental/cephcare.md#give-it-a-key) has the commands.
-- **`mcui check` when the container won't start** (a config error stops it, exit code 2):
+- **`mcui check` when the container won't start** (a config error, or a database from a
+  newer version, stops it with exit code 2):
   run the check in a throwaway container instead:
   ```bash
   sudo podman run --rm --network host -v /etc/mcui:/etc/mcui:ro -v mcui-data:/var/lib/mcui mcui:latest check
@@ -523,7 +526,8 @@ place of `systemctl enable`.
   - `sudo podman healthcheck run mcui`
   - `sudo podman exec mcui mcui user list`
   
-  A config error stops it with exit code 2 and doesn't restart it, as with the bundle.
+  A config error, or a database from a newer version, stops it with exit code 2 and
+  doesn't restart it, as with the bundle.
 - **Upgrade:** pull the new release by its version, so the old one keeps a name to go back
   to, and point `mcui:latest` at it:
   ```bash
@@ -565,6 +569,10 @@ If the Docker host is itself an LXD instance on an OVN network, the bridge's 150
 stalls HTTPS to LXD. Set the MTU to 1442, using the commented block at the end of
 `compose.yaml`. The plain `docker run` equivalent is the same set of options: `--read-only`,
 `--cap-drop ALL`, `--security-opt no-new-privileges`, `-p 8843:8843`, and the two volumes.
+
+Docker's restart policies can't leave out an exit code, so a config error, or a database
+from a newer version, keeps the container restarting rather than stopping it: the reason
+is in `docker compose logs mcui`.
 
 **Ceph maintenance (beta)** works with Compose too: its key goes in `etc-mcui/ceph`, owned by 8843 (run the `chown -R 8843:8843 etc-mcui` again after adding it), as [its guide](experimental/cephcare.md#give-it-a-key) shows.
 

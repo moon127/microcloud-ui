@@ -13,7 +13,7 @@ WorkingDirectory=/var/lib/mcui
 ExecStart=/opt/mcui/current/bin/mcui -c /etc/mcui/config.toml serve
 Restart=on-failure
 RestartSec=5
-# exit 2 is a config error: say so in the journal instead of restarting in a loop
+# exit 2 is a config error or a newer app's database: say so in the journal instead of restarting in a loop
 RestartPreventExitStatus=2
 Environment=PYTHONUNBUFFERED=1
 LimitNOFILE=65536

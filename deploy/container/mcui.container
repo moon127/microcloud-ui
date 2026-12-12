@@ -29,7 +29,7 @@ HealthStartPeriod=20s
 
 [Service]
 Restart=on-failure
-# exit 2 is a config error: show it in the journal instead of restarting in a loop
+# exit 2 is a config error or a newer app's database: show it in the journal instead of restarting in a loop
 RestartPreventExitStatus=2
 # first start may pull or load the image
 TimeoutStartSec=300

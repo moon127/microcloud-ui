@@ -136,6 +136,37 @@ CREATE TABLE IF NOT EXISTS settings (
 # 7: Ceph maintenance adopted (D111): exp_cephcare_actions renamed to ceph_actions, the same
 SCHEMA_VERSION = 7
 
+
+class TooNew(RuntimeError):
+    """The database is from a newer microcloud-ui: refused, with exit 2 from the command
+    line, so systemd doesn't restart into it again and again (review)."""
+
+
+def _too_new(version: int, path: Path | str | None = None) -> TooNew:
+    where = f" ({path})" if path and str(path) != ":memory:" else ""
+    return TooNew(
+        f"the database{where} (schema {version}) is from a newer microcloud-ui than this "
+        f"one ({SCHEMA_VERSION}): install the newer version again, or restore the database "
+        "from a backup made before upgrading"
+    )
+
+
+def check_version(data_dir: Path) -> None:
+    """Refuse a database from a newer microcloud-ui before anything starts. Read only,
+    and nothing is made if there's no database yet (a WAL database may get its empty
+    -wal and -shm files, owned as the database is, which the app uses next; review)."""
+    path = data_dir / "mcui.db"
+    if not path.is_file():
+        return
+    db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        version = int(db.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        db.close()
+    if version > SCHEMA_VERSION:
+        raise _too_new(version, path)
+
+
 # 0 -> 1 (D81): the users.role CHECK gains 'project'. SQLite can't alter a CHECK, so the
 # table is rebuilt; sessions reference it, so foreign keys are off meanwhile.
 MIGRATE_1 = """
@@ -230,6 +261,7 @@ class Store:
         hasher: PasswordHasher | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
+        self.path = path
         if path != ":memory:":
             private_db(Path(path))
         self.db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
@@ -247,10 +279,7 @@ class Store:
         if version > SCHEMA_VERSION:
             # an older app on a newer database could miss newer sign-in rules (a key-only
             # user would sign in by password alone): refused (D99 review)
-            raise RuntimeError(
-                f"the database (schema {version}) is from a newer microcloud-ui than this "
-                f"one ({SCHEMA_VERSION}): upgrade, or restore a backup from before"
-            )
+            raise _too_new(version, self.path)
         fresh = not self.db.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'"
         ).fetchone()

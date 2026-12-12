@@ -1,5 +1,6 @@
 import io
 import os
+from pathlib import Path
 
 import httpx
 import pytest
@@ -318,3 +319,53 @@ def test_module_entrypoint(monkeypatch):
     with pytest.raises(SystemExit) as e:
         runpy.run_module("mcui", run_name="__main__")
     assert e.value.code == 0
+
+
+def _newer_database(data_dir):
+    import sqlite3
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(data_dir / "mcui.db")
+    db.execute("PRAGMA user_version = 99")
+    db.close()
+
+
+def test_a_newer_apps_database_stops_serve_with_exit_2(
+    fake_uvicorn, no_lxd_config, tmp_path, capsys
+):
+    """After rolling back past a schema change: one line and exit 2, which the systemd
+    unit and the Quadlet don't restart, not a traceback every 5 s (review)."""
+    _newer_database(tmp_path / "data")
+    assert cli.main(["--config", str(no_lxd_config), "serve"]) == 2
+    assert fake_uvicorn == {}  # never started
+    err = capsys.readouterr().err
+    assert (
+        f"mcui: the database ({tmp_path / 'data' / 'mcui.db'}) (schema 99) is from a newer" in err
+    )
+    assert "Traceback" not in err
+
+
+def test_a_newer_apps_database_stops_other_commands_with_exit_2(no_lxd_config, tmp_path, capsys):
+    _newer_database(tmp_path / "data")
+    assert cli.main(["--config", str(no_lxd_config), "user", "list"]) == 2
+    assert "restore the database from a backup made before upgrading" in capsys.readouterr().err
+
+
+def test_a_newer_apps_database_fails_the_check_too(no_lxd_config, tmp_path, capsys):
+    _newer_database(tmp_path / "data")
+    assert cli.main(["--config", str(no_lxd_config), "check"]) == 2
+    assert "is from a newer microcloud-ui" in capsys.readouterr().err
+
+
+def test_no_database_yet_is_fine_and_nothing_is_made(tmp_path):
+    from mcui.auth.store import check_version
+
+    check_version(tmp_path / "data")
+    assert not (tmp_path / "data").exists()
+
+
+def test_the_systemd_units_dont_restart_on_exit_2():
+    root = Path(__file__).resolve().parents[2]
+    for unit in ("deploy/mcui.service", "deploy/container/mcui.container"):
+        lines = [x.strip() for x in (root / unit).read_text().splitlines()]
+        assert "RestartPreventExitStatus=2" in lines and "Restart=on-failure" in lines

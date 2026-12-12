@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from mcui import __version__
+from mcui.auth.store import TooNew, check_version
 from mcui.config import (
     CONFIG_ENV,
     DEFAULT_CONFIG,
@@ -100,6 +101,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as e:
         print(f"mcui: config error: {e}", file=sys.stderr)
         return 2
+    except TooNew as e:
+        print(f"mcui: {e}", file=sys.stderr)
+        return 2
 
 
 def _settings(args: argparse.Namespace) -> Settings:
@@ -115,6 +119,7 @@ def _serve(args: argparse.Namespace) -> int:
     if args.config is not None:
         os.environ[CONFIG_ENV] = str(args.config)
     server = _settings(args).server  # fail fast with a readable error
+    check_version(server.data_dir)  # a newer app's database: exit 2, not a restart loop
     used = config_path(args.config)
     print(
         f"mcui: config {used}"
@@ -168,6 +173,9 @@ def _with_clients(args: argparse.Namespace, fn: ClientsFn) -> int:
 
 def _check(args: argparse.Namespace) -> int:
     from mcui.check import run_check
+
+    # what stops serve stops the check too: a newer app's database (review)
+    check_version(_settings(args).server.data_dir)
 
     async def fn(settings: Settings, api: LXDClient, metrics: LXDClient) -> int:
         ok = await run_check(settings, api, metrics, print)
