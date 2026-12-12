@@ -554,6 +554,8 @@ stalls HTTPS to LXD. Set the MTU to 1442, using the commented block at the end o
 `compose.yaml`. The plain `docker run` equivalent is the same set of options: `--read-only`,
 `--cap-drop ALL`, `--security-opt no-new-privileges`, `-p 8843:8843`, and the two volumes.
 
+**Ceph care (experimental)** works with Compose too: its key goes in `etc-mcui/ceph`, owned by 8843 (run the `chown -R 8843:8843 etc-mcui` again after adding it), as [its guide](experimental/cephcare.md#give-it-a-key) shows. <!-- experimental: cephcare -->
+
 ### 9.4 Container troubleshooting
 
 | Symptom | Cause |

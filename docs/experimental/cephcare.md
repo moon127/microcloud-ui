@@ -24,7 +24,9 @@ It also [raises alerts](#get-alerted) the app's other Ceph alerts can't.
 
   It's only the client: it doesn't install or change Ceph itself, and on a MicroCloud
   member it leaves MicroCeph's snap alone.
-- **That server must reach the Ceph monitors** on ports 3300 and 6789. On a MicroCloud
+- **That server must reach the Ceph monitors** on ports 3300 and 6789 (with Compose, the
+  container reaches them through Docker's bridge: if the page can't reach them but `nc`
+  works on the host, see the MTU note in `compose.yaml`). On a MicroCloud
   member it does. On another machine, try both ports against a member's address (it
   should say *succeeded* or *open*):
 
@@ -37,7 +39,8 @@ It also [raises alerts](#get-alerted) the app's other Ceph alerts can't.
 
 ## Turn it on
 
-In `/etc/mcui/config.toml`, then restart (`sudo systemctl restart mcui`):
+In `/etc/mcui/config.toml`, then restart (`sudo systemctl restart mcui`; with Compose,
+edit `etc-mcui/config.toml` beside `compose.yaml` and run `docker compose restart`):
 
 ```toml
 [experimental]
@@ -364,6 +367,7 @@ alone:
 
 ```
 sudo install -o mcui -g mcui -m 600 mcui-act.keyring /etc/mcui/ceph/mcui-act.keyring
+# in the container: -o 8843 -g 8843 instead (and etc-mcui/ceph with Compose)
 rm mcui-act.keyring
 ```
 
@@ -428,25 +432,38 @@ run, but it won't stop someone else changing the same thing at the same time.
 
 With Ceph care on, these join the app's [alerts](../ALERTS.md): the bell, the banner,
 the Alerts page and any channels you send alerts to (chat, email and the rest). They
-cover what the app's other Ceph alerts can't see:
+cover what the app's other Ceph alerts can't see. Each is listed by the title you'll see:
 
-- **A disk at or past backfillfull** (90% by default): **critical**. Ceph itself only
-  warns here, but Ceph no longer copies data onto that disk, and at full (95%) writes to
-  its pools stop: act now.
-- **Little room left before the first warning:** when what still fits before a disk
-  reaches nearfull is under 5% of the main pool's data. A warning ahead of Ceph's own.
-- **The balancer left off:** a week after Ceph care turned it off to move placement
-  groups by hand, while it's still off (Ceph gives no warning of its own).
-- **Ceph care can't read Ceph** for 10 minutes or more: its key, its rights or the
-  monitors. Its other alerts stay as they were meanwhile, rather than clearing.
-- **An action stopped partway** (or its undo): some of its commands ran, then one failed.
-  Undo it from the Actions list, and the alert clears; if you finish it by hand instead,
-  acknowledge the alert (it also clears once another action has run).
+- **"osd.N on <member> is 91.0% full"**: a disk at or past
+  [backfillfull](../GLOSSARY.md) (90% by default). **Critical**: act now. Ceph no longer
+  copies data onto that disk, and at full (95%) writes to its pools stop. Free space
+  (delete snapshots, instances or images you don't need) or add a disk, then see
+  [the suggestions](#follow-a-suggestion). Ceph's own `OSD_BACKFILLFULL` arrives too, as a
+  warning, for the same disk: this is the one to go by.
+- **"About N GiB more data before osd.N reaches nearfull"**: less than 5% of what's in
+  the [main pool](#see-where-the-space-goes) still fits before Ceph's first warning. A
+  warning: plan now (free space, add a disk, or follow a suggestion). Once a disk reaches
+  nearfull, Ceph's own `OSD_NEARFULL` takes over.
+- **"The balancer has been off for N days"**: a week or more after Ceph care turned the
+  [balancer](../GLOSSARY.md) off to move placement groups by hand. A warning: while it's
+  off, nothing evens out the disks as data grows. When the moves no longer matter (say,
+  after adding a disk), undo *Turn the balancer off* under **Actions**.
+- **"Ceph care can't read Ceph"**: for 10 minutes or more. A warning that names the
+  reason (its key, what the key may do, or the monitors): see
+  [When it doesn't connect](#when-it-doesnt-connect). Until it reads again, its other
+  alerts stay as they were: they don't clear, and new problems don't raise new ones.
+- **"A Ceph care action stopped partway: …"** (or its undo): some of its commands ran,
+  then one failed. A warning. Undo it from **Actions** and the alert clears. If you finish
+  it by hand instead, acknowledging it only hides it; it clears once another action has
+  run.
 
 Each links to its part of the Ceph care page, and clears by itself when the reason goes,
 a little past its line, so a disk sitting at 90% doesn't raise and clear it again and
-again. To raise them, Ceph care reads Ceph once a minute while it's on, whether or not
-anyone has the page open.
+again. Their limits are fixed. They're all under one rule on **Settings → Alerts**,
+*Alerts from experimental features switched on* (`experimental`): switch it off there to
+mute them, or name it in a channel's filters to send them to that channel only. To raise
+them, Ceph care reads Ceph once a minute while it's on, whether or not anyone has the
+page open.
 
 ## When it doesn't connect
 
