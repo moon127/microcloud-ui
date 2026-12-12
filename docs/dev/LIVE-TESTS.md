@@ -315,3 +315,15 @@ alerts, Kubernetes setting); in Chrome: no tabs and "Page not found" off, both t
 `/ceph-care#cc-space` to the tab at its section, the Settings box unticked from the page
 taking the tabs away, no console errors; 0.6.5 on the migrated data refused it (exit 1,
 traceback), and this version on a newer database stopped with exit 2 and one line.
+
+Ceph maintenance's actions on 0.7.0.dev0 (2026-12-12, D111), in the `cephlab` sandbox
+only, through the app's own routes and switch (the monitors from the lab's mgr metrics, its
+own read and actions keys): the four ticks and the actions key recognised; *Let the
+balancer even out the disks more closely* run (tolerance 5 to 1) and a second run at once
+refused by the cool-down; once the balancer had done, *Turn the balancer off* run (off in
+Ceph); switching off then refused on Settings, saying why; undoing the older action
+refused ("undo the later action first"); both undone newest first (balancer on, tolerance
+5); switched off allowed; the audit log with the switch and both undos; no Ceph read
+started after off (a read already under way finished in the same second). The lab put back
+as it was.
+
