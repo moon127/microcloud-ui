@@ -9,6 +9,7 @@ metrics; Ceph care asks Ceph, with a key of its own, for the reasons.
 shows [where the space goes](#see-where-the-space-goes) and why one disk fills before the
 others, and [suggests what to do](#follow-a-suggestion), with the commands. If you allow
 it, a cluster admin can [run a suggestion from the page](#let-ceph-care-run-a-suggestion).
+It also [raises alerts](#get-alerted) the app's other Ceph alerts can't.
 
 ![Ceph care explaining a down disk and its degraded data](../screenshots/cephcare-health.png)
 
@@ -407,6 +408,30 @@ run, but it won't stop someone else changing the same thing at the same time.
    **Actions** then says *Off* and the Run buttons go. No restart needed.
 3. So the key works nowhere, remove it from Ceph, on any member:
    `sudo microceph.ceph auth rm client.mcui-act`.
+
+## Get alerted
+
+With Ceph care on, these join the app's [alerts](../ALERTS.md): the bell, the banner,
+the Alerts page and any channels you send alerts to (chat, email and the rest). They
+cover what the app's other Ceph alerts can't see:
+
+- **A disk at or past backfillfull** (90% by default): **critical**. Ceph itself only
+  warns here, but Ceph no longer copies data onto that disk, and at full (95%) writes to
+  its pools stop: act now.
+- **Little room left before the first warning:** when what still fits before a disk
+  reaches nearfull is under 5% of the main pool's data. A warning ahead of Ceph's own.
+- **The balancer left off:** a week after Ceph care turned it off to move placement
+  groups by hand, while it's still off (Ceph gives no warning of its own).
+- **Ceph care can't read Ceph** for 10 minutes or more: its key, its rights or the
+  monitors. Its other alerts stay as they were meanwhile, rather than clearing.
+- **An action stopped partway** (or its undo): some of its commands ran, then one failed.
+  Undo it from the Actions list, and the alert clears; if you finish it by hand instead,
+  acknowledge the alert (it also clears once another action has run).
+
+Each links to its part of the Ceph care page, and clears by itself when the reason goes,
+a little past its line, so a disk sitting at 90% doesn't raise and clear it again and
+again. To raise them, Ceph care reads Ceph once a minute while it's on, whether or not
+anyone has the page open.
 
 ## When it doesn't connect
 

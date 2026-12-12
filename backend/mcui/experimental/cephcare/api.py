@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from mcui import experimental
 from mcui.api.deps import AdminDep, ClusterReadDep, ServicesDep
 from mcui.experimental.cephcare import actions as ac
+from mcui.experimental.cephcare import alerts as al
 from mcui.experimental.cephcare import capacity as cp
 from mcui.experimental.cephcare import health as hc
 from mcui.experimental.cephcare.ceph import (
@@ -74,6 +75,19 @@ class Care:
     capacity: Shared = field(default_factory=lambda: Shared(FRESH_CAPACITY))
     act: Ceph | None = None  # the actions' key (C4)
     acting: asyncio.Lock = field(default_factory=asyncio.Lock)  # one action at a time
+    db: Any = None  # the app's database: the actions' history
+    watch: al.Watch = field(default_factory=al.Watch)  # since when Ceph can't be read (C5)
+
+    async def alerts(self, ctx: Any) -> list[Any]:
+        """Ceph care's alerts (C5), for the experimental rule: from the shared capacity
+        answer (no ceph runs of their own beyond its once a minute) and the history."""
+        return await al.alerts(
+            capacity=lambda: self.capacity.get(lambda: _capacity(self.ceph)),
+            db=self.db,
+            watch=self.watch,
+            unknown=ctx.unknown,
+            opened=ctx.open,
+        )
 
     def forget(self) -> None:
         """After a change: every reader asks Ceph again."""
@@ -91,7 +105,7 @@ def make(services: Services) -> Care:
         return mon_addresses([s.labels for s in last.exposition.by_name("ceph_mon_metadata")])
 
     experimental.tables(services.store.db, NAME, ac.TABLE_STEPS)
-    return Care(Ceph(mons), act=Ceph(mons, keyring=act_keyring_path))
+    return Care(Ceph(mons), act=Ceph(mons, keyring=act_keyring_path), db=services.store.db)
 
 
 def _care(services: Services) -> Care:

@@ -732,6 +732,7 @@ def capacity(
         ],
         "suggestions": tips,
         "balancer": {
+            "known": bool(b_),  # its status read this time (an optional command)
             "active": bool(b_.get("active")),
             "mode": str(b_.get("mode") or ""),
             "deviation": dev,

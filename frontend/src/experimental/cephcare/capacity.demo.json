@@ -285,6 +285,7 @@
   }
  ],
  "balancer": {
+  "known": true,
   "active": true,
   "mode": "upmap",
   "deviation": 1,

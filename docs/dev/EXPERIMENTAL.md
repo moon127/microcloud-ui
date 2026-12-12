@@ -61,8 +61,9 @@ as single lines (a multi-line block can't be marked):
 - `// experimental: <name>` (TypeScript, JavaScript)
 - `{/* experimental: <name> */}` (inside JSX)
 - `<!-- experimental: <name> -->` (Markdown: at the **end** of the line, so a list item
-  stays one. Table rows can't carry a marker; keep a feature's tables, such as its live
-  tests, in its own guide, with one marked line pointing there)
+  stays one. A table row carries it inside its last cell, with no closing `|`: the row
+  renders as before and goes with the feature. Keep a feature's own big tables, such as
+  its live tests, in its own guide)
 
 It looks in `backend/mcui`, `backend/tests`, `backend/pyproject.toml`, `frontend/src`,
 `frontend/screenshots`, `frontend/eslint.config.js`, `frontend/vite.config.ts`, `docs`,

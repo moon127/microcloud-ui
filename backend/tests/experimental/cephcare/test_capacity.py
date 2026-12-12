@@ -75,6 +75,7 @@ def test_a_real_cluster_with_members_of_different_sizes():
     # the balancer is on, says it's done, yet osd.2 is over: the reason given
     assert "osd.2 carries more PGs" in k["balancer"]["text"]
     assert r["balancer"] == {
+        "known": True,
         "active": True,
         "mode": "upmap",
         "deviation": 1,

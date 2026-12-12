@@ -139,7 +139,7 @@ export interface CephCareCapacity {
     autoscale: string;
     pg_bytes: number;
   }[];
-  balancer: { active: boolean; mode: string; deviation: number; result: string };
+  balancer: { known: boolean; active: boolean; mode: string; deviation: number; result: string };
   suggestions: CephSuggestion[];
 }
 

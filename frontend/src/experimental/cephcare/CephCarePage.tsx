@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useAccess } from "../../access";
 import Confirm from "../../Confirm";
 import { formatBytes } from "../../format";
+import { useHashScroll } from "../../hashScroll";
 import { useApi } from "../../useApi";
 import {
   fetchCephCareActions,
@@ -25,6 +26,7 @@ import {
  *  do about whichever is missing. */
 export default function CephCarePage() {
   const { data, error } = useApi("cephcare-status", fetchCephCareStatus, 30_000);
+  useHashScroll(data); // an alert's link to #cc-connection
   // bumped after an action: every part asks again
   const [tick, setTick] = useState(0);
   const admin = useAccess().clusterAdmin;
@@ -282,6 +284,7 @@ interface Said {
 
 function Capacity({ tick, bump, admin, tell }: { tick: number; bump: () => void; admin: boolean; tell: (s: Said | null) => void }) {
   const { data, error } = useApi(`cephcare-capacity-${tick}`, fetchCephCareCapacity, 60_000);
+  useHashScroll(data); // an alert's link to #cc-space
   if (error) return <p role="alert">{error}</p>;
   if (!data) return <p className="muted">Reading Ceph&apos;s space…</p>;
   if (data.error) return <p role="alert">Couldn&apos;t read Ceph&apos;s space: {data.error}</p>;
@@ -460,6 +463,7 @@ const AFTER_UNDO: Record<string, string> = {
 
 function WithActions({ tick, bump, list, tell }: { tick: number; bump: () => void; list: CephSuggestion[]; tell: (s: Said | null) => void }) {
   const { data, error } = useApi(`cephcare-actions-${tick}`, fetchCephCareActions);
+  useHashScroll(data); // an alert's link to #cc-actions
   const [asking, setAsking] = useState<CephSuggestion | null>(null);
   const [undoing, setUndoing] = useState<CephAction | null>(null);
   const [busy, setBusy] = useState(false);

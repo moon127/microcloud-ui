@@ -162,3 +162,19 @@ describe("Ceph care: actions", () => {
     expect(screen.queryByRole("button", { name: /Run it/ })).toBeNull();
   });
 });
+
+describe("Ceph care: an alert's link", () => {
+  it("scrolls to its section once it's drawn", async () => {
+    mock();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll; // jsdom has none
+    try {
+      renderAt(<CephCarePage />, { url: "/ceph-care#cc-actions" });
+      await screen.findByRole("heading", { name: "Actions" });
+      await vi.waitFor(() => expect(scroll).toHaveBeenCalled());
+      expect(scroll.mock.contexts.some((el) => (el as HTMLElement).id === "cc-actions")).toBe(true);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+});
