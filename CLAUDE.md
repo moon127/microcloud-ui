@@ -5,7 +5,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
 
 ## Read first
 
-1. [`agents.md`](agents.md): the ground rules, the **design-decision log (D1–D112)** and
+1. [`agents.md`](agents.md): the ground rules, the **design-decision log (D1–D113)** and
    **Status** (what's built and what's next), plus working conventions and test-cloud facts.
    Read Status and the latest decisions before changing anything.
 2. `docs/dev/REQUIREMENTS.md` (requirement IDs), `docs/dev/PLAN.md` (phases).
@@ -118,8 +118,23 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
   uplink addresses, the CSI identity and the rest are in the session memory, never in the
   repo. **Ceph:** the test cloud's OSDs run near-full; every live run checks OSD use first
   and has a guard that cancels it above 87.5% (ceiling 88%). Image-heavy and three-node
-  runs need the owner's say-so. Live-run scripts live in the session scratchpad; never
-  import one from another (they run on import).
+  runs need the owner's say-so.
+- **The live suite is in the repo, `scripts/live/` (owner, 2026-12-13):** live checks the
+  session runs itself (against the test projects, the `cephlab` sandbox or throwaway Lima
+  VMs), kept so they survive and get reviewed like code; CI never runs them. They widen
+  nothing: the test-cloud limits above (D41) and the owner's say-so rules still hold, and
+  cluster-wide actions stay the owner's. Every script cleans up after itself, pass or fail;
+  one that writes to the test cloud checks OSD use first and stops above 87.5%. **No real addresses,
+  hostnames, keys or identities in them:** they read those from the dev config or take
+  them as arguments. One-off spikes can still start in the scratchpad; a script that runs
+  on import is never imported by another. Results go in LIVE-TESTS "Already verified",
+  dated. `scripts/live/README.md` lists them. A run doesn't start with an OSD over 80%.
+- **Approved by the owner (2026-12-13, D113), standing:** a three-node nested MicroCloud
+  in `mcui-test` (`scripts/live/nested_cloud.py`; limits raised only while it's up, the
+  OSD guard on), and a two-cloud DR rig there after it. **Cluster-wide actions (evacuate,
+  restore, member failures, projects, warnings, upgrades) run inside the nested clouds
+  only; on the real cloud they stay the owner's.** Prototyping LXD's cluster links in the
+  rig is a spike; turning it into an app feature needs its own D row and the owner.
 - **Phase 5 (MicroCloud 3.4 LTS support, `docs/dev/PLAN.md`)** is done (2026-11-13); the test
   cloud runs 3.4 (MicroOVN 26.03 `flow-restore-wait` gotcha: `docs/DEPLOY.md`). **Phase 6**
   (users and project access, D81) is done and released (0.2.0). **Phase 7** (backups,
@@ -146,12 +161,16 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
 - Python venv at `.venv` (Python 3.14; there's no `uv`). Node 22. `make install` sets
   everything up. Run backend tools as `.venv/bin/…`, or through `make`. `npx vitest` and
   `npx tsc` run from `frontend/`.
-- **There's no `lxc`, Docker, Podman or Linux VM on the Mac.** Live work goes through the
-  LXD API with the dev certificates:
+- **There's no `lxc`, Docker or Podman on the Mac.** Live work on the test cloud goes
+  through the LXD API with the dev certificates:
   - `.venv/bin/python scripts/lxd_api.py GET "/1.0/instances?project=mcui-test"`
   - in Python: `req`, `wait`, `exec_`, `push`
   
-  For Linux-only checks (installers, systemd, containers), use a throwaway VM as above.
+  For Linux-only checks (installers, systemd, containers), use a throwaway VM as above, or
+  a throwaway **Lima** VM on the Mac (arm64; `ceph` and `cephlab` are long-lived ones).
+  **Lima VMs get no mounts from the Mac** (`--mount-none`): Lima's templates share the
+  home folder, and with it `~/.config/mcui`'s keys (D113 review). The one exception is the
+  `ceph` VM's read-only `~/.config/mcui/ceph` (the Ceph key only, D110).
 - **GitHub:** `origin` is `github.com/moon127/microcloud-ui` (public). `gh` is installed
   and logged in as the owner; use it for Actions runs and logs. Unauthenticated API calls
   are limited to 60 an hour, so don't poll with `curl`.

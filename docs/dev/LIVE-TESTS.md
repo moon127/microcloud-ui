@@ -327,8 +327,13 @@ refused ("undo the later action first"); both undone newest first (balancer on, 
 started after off (a read already under way finished in the same second). The lab put back
 as it was.
 
-arm64 (2026-12-13, release 0.7.1, a throwaway Lima VM on the owner's M4 Mac: Ubuntu 24.04
-aarch64 with its own standalone LXD 6.10.3, so no cluster keys left the Mac): the
+arm64 (2026-12-13, release 0.7.1, a throwaway Lima VM on an Apple-silicon Mac: Ubuntu
+24.04 aarch64 with its own standalone LXD 6.10.3. The VM was made from Lima's default
+template, which mounts the Mac's whole home folder read-only, so all of it, the dev
+cluster's keys included, was readable inside the VM while it ran; the run itself never
+read it, and the VM was deleted afterwards. Whether to rotate the dev certificates is the
+owner's call. `scripts/live/arm64_check.py` now makes its VM with `--mount-none` and
+checks nothing is mounted): the
 `mcui-0.7.1-py3.12-aarch64` bundle checked against `SHA256SUMS` and installed with
 `install.sh` (asks for `python3-venv`, as DEPLOY says), the service up as 0.7.1, `mcui
 check` OK (LXD, metrics certificate); then `ghcr.io/moon127/microcloud-ui:0.7.1` under
@@ -341,4 +346,23 @@ architecture:** after `exit`, LXD sends an empty text frame and waits for the cl
 close; the app passed it on and kept the session open, so the terminal never said
 "[session ended]" (B1). Fixed in 0.7.2.dev (the relay ends on that frame), checked again in
 the same VM.
+
+arm64 with `scripts/live/arm64_check.py` (2026-12-13): 0.7.1 failed at the terminal step,
+as it should (the bug above); edge 0.7.2.dev2 passed every step for the bundle and the
+image.
+
+Nested KVM (2026-12-13, `scripts/live/nested_kvm_probe.py`): a small Ubuntu VM in
+`mcui-test` on each member in turn has `/dev/kvm` and the KVM module's `nested=Y` on all
+three (Intel Xeon D), so a test cloud nested in `mcui-test` can run VMs too. The project's
+limits raised for the run and put back, the VM and its image deleted, OSDs at 61%.
+
+Nested MicroCloud (2026-12-13, `scripts/live/nested_cloud.py up`): three Ubuntu 24.04 VMs
+in `mcui-test`, one on each member, MicroCloud 3.4 (LXD 6.10.3, MicroCeph Tentacle,
+MicroOVN 26.03) joined by `microcloud preseed` with a fixed initiator, in 7 minutes;
+three members online, MicroCeph on all three. The app (`mcui check`, run from the Mac
+through a network forward) sees the cluster, its three members and each member's metrics.
+Found while building it: two NICs on one OVN network clash on DNS names (the uplink has a
+network of its own); `microcloud preseed` refuses `lookup_subnet` with an
+`initiator_address`; LXD answers `/wait?timeout=` with an error while an operation runs.
+Each failed build took everything down and put the limits back.
 

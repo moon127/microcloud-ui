@@ -1,0 +1,35 @@
+# Live checks
+
+Checks the development session runs against real systems, not fixtures: the test
+projects on the test cloud, the `cephlab` MicroCeph sandbox, or throwaway Lima VMs on the
+Mac. CI never runs them. They're kept here, rather than in a scratchpad, so they survive
+and get reviewed like any other code (owner, 2026-12-13).
+
+Rules for every script here:
+
+- **It cleans up after itself, pass or fail:** VMs, images, volumes, load balancers,
+  identities, and any limit it raised, put back.
+- **Scripts that write to the test cloud check Ceph's OSD use first** (not starting over
+  80%) and keep a guard that stops
+  the run above 87.5%.
+- **Lima VMs get no mounts from the Mac** (`--mount-none`): Lima's templates share the
+  home folder, which holds the dev keys. (The long-lived `ceph` VM mounts only the Ceph
+  key's folder, read-only, D110.)
+- **No real addresses, hostnames, keys or identities in the code.** They come from the dev
+  config or the command line. Examples use the documentation ranges (192.0.2.x).
+- **Its results go in [`docs/dev/LIVE-TESTS.md`](../../docs/dev/LIVE-TESTS.md)** under
+  "Already verified live by the session", with the date and the version checked.
+
+| Script | What it checks | Where | How long |
+|---|---|---|---|
+| [`nested_kvm_probe.py`](nested_kvm_probe.py) | Whether a VM in `mcui-test` can run VMs of its own (nested KVM), on each member | The test project, one small VM at a time | About 3 minutes a member |
+| [`nested_cloud.py`](nested_cloud.py) | `up`, `status`, `down`: a three-node MicroCloud 3.4 in VMs in `mcui-test`, for the tests that change a whole cluster; a scratch app's config for it | The test project (3 VMs, 2 OVN networks, a forward on an agreed uplink address) | About 7 minutes up, 1 down |
+| [`arm64_check.py`](arm64_check.py) | A release's (or edge's) aarch64 bundle and container image (under the bundle's Quadlet unit): install, `mcui check`, sign-in, an instance, a terminal, metrics | A throwaway Lima VM on an Apple-silicon Mac, with its own LXD and no mounts from the Mac | About 15 minutes |
+
+[`common.py`](common.py) holds what the test-cloud scripts share: Ceph's fullness from the
+managers' metrics and a guard, the project's limits raised and put back (after the run's
+leftovers are removed: they count against them), and clean-up helpers.
+
+Run them from the repository root with the project's Python, for example
+`.venv/bin/python scripts/live/arm64_check.py edge`. Each script's docstring has its
+options.
