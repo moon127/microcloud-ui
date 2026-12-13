@@ -143,6 +143,15 @@ async def stream_export(
         raise _error(r)
     chunks = r.aiter_raw()
     head = await anext(chunks, b"")
+    if not head:
+        # LXD lists a backup before it's written, and exports it empty meanwhile (live,
+        # D113): not a backup, so not a download (another tab, a reload, a second user)
+        await r.aclose()
+        audit.close()
+        raise HTTPException(
+            status_code=409,
+            detail="This backup is still being written: download it once it's finished.",
+        )
 
     async def body() -> Any:
         yield head

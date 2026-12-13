@@ -1,35 +1,42 @@
-"""A MicroCloud of three VMs inside the test project, for the tests that change a whole
-cluster (owner, 2026-12-13: "yes to all 3", D113): evacuate and restore, members going
-offline, Ceph manager failover, projects, warnings, upgrades. Nested KVM works on the
-members (``nested_kvm_probe.py``), so it can run VMs too.
+"""MicroClouds in VMs inside the test project (owner, 2026-12-13: "yes to all 3", D113), for
+the tests that change a whole cluster, and for disaster recovery between two clouds.
+Nested KVM works on the members (``nested_kvm_probe.py``), so they can run VMs too.
 
     .venv/bin/python scripts/live/nested_cloud.py up --listen <an agreed uplink address> \
-        --out <a private folder for the app's credentials>
-    .venv/bin/python scripts/live/nested_cloud.py status
-    .venv/bin/python scripts/live/nested_cloud.py down
+        --out <a private folder, outside the repo> [--cloud nested|dr]
+    .venv/bin/python scripts/live/nested_cloud.py status [--cloud …]
+    .venv/bin/python scripts/live/nested_cloud.py down [--cloud …]
+
+Two kinds (``--cloud``), one up at a time (they share the project's raised limits):
+
+- ``nested`` (the default): one MicroCloud of three VMs ``mcui-test-nested-1..3``, one on
+  each member, MicroCeph on a 20 GiB block volume each, for the cluster-wide tests
+  (``nested_cluster_tests.py``);
+- ``dr``: two separate one-VM MicroClouds, ``mcui-test-dra-1`` (A) and ``mcui-test-drb-1``
+  (B), on different members, with local storage on a 20 GiB block volume each, for the
+  disaster-recovery tests (``dr_tests.py``): back up on A, lose A, restore on B.
 
 ``up`` makes, as MicroCloud 3.4.1's docs do it (install.md, initialize.md):
 
-- two OVN networks, NATed, never routed, with documentation addresses:
-  ``mcui-test-nested`` (198.51.100.0/24) for the members' traffic, and
-  ``mcui-test-nested-up`` (203.0.113.0/24) on a second NIC, their OVN uplink;
-- three VMs ``mcui-test-nested-1..3``, one on each member, 2 vCPU, 5 GiB, a 20 GiB root,
-  and a 20 GiB block volume each for MicroCeph;
+- each kind's two OVN networks, NATed, never routed, with documentation addresses: the
+  members' (``mcui-test-nested``, 198.51.100.0/24; ``mcui-test-dr``, 192.0.2.0/24) and, on
+  a second NIC, their OVN uplink (``…-up``, 203.0.113.0/24);
+- the VMs: 2 vCPU, 5 GiB, a 20 GiB root, the storage volume;
 - the snaps (LXD 6/stable, MicroCeph tentacle, MicroOVN 26.03, MicroCloud 3/stable), then
-  ``microcloud preseed`` on all three at once, with a fixed initiator address (no
-  multicast);
+  ``microcloud preseed`` with a fixed initiator address (no multicast);
 - a network forward from ``--listen`` (an address of the uplink's agreed for tests, never
-  in the repo) to each member's LXD API (8443, 8444, 8445) and Ceph manager metrics (9283,
-  9284, 9285), and Ceph's ``prometheus`` module enabled;
-- a client and a metrics certificate made on the Mac in ``--out`` and trusted by the nested
-  LXD, with its cluster certificate and a config fragment for a scratch app.
+  in the repo) to each VM's LXD API (8443, 8444, …) and, for ``nested``, each Ceph
+  manager's metrics (9283, 9284, 9285), with Ceph's ``prometheus`` module enabled;
+- per cloud, a client and a metrics certificate made on the Mac in ``--out`` (``dr``: its
+  ``a/`` and ``b/``), trusted by its LXD, with its cluster certificate and a config for a
+  scratch app.
 
 The test project's limits are raised for as long as it's up, and the old ones kept on the
-project (``user.mcui-nested``) for ``down`` to put back. Ceph's fullness is checked before
-and watched during ``up``; over 87.5%, it stops and takes everything down. ``down``
-removes the forward, the VMs, their volumes, the network and the images pulled, then puts
-the limits back. Nested instances get no internet through the uplink (the outer OVN port
-only passes the VM's own addresses); the members themselves do, for snaps and images.
+project (``user.mcui-<cloud>``) for ``down`` to put back. Ceph's fullness is checked before
+and watched during ``up``; over 87.5%, it stops and takes everything down. ``down`` removes
+the forward, the VMs, their volumes, the networks and the images pulled, then puts the
+limits back. Instances inside get no internet through the uplink (the outer OVN port only
+passes the VM's own addresses); the VMs themselves do, for snaps and images.
 """
 
 from __future__ import annotations
@@ -42,6 +49,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -57,22 +65,80 @@ from common import (  # noqa: E402
 )
 from lxd_api import exec_, req, wait  # noqa: E402
 
-# in the default project (mcui-test has no networks of its own): the members' network, and
-# a second for their OVN uplink (two NICs on one OVN network clash on DNS names: live)
-NET = "mcui-test-nested"
-UPNET = "mcui-test-nested-up"
-UPSUB = "203.0.113"  # documentation range too
-VMS = [f"mcui-test-nested-{i}" for i in (1, 2, 3)]
-SUBNET = "198.51.100"  # documentation range, NATed behind the network's own router
-ADDR = {vm: f"{SUBNET}.{11 + i}" for i, vm in enumerate(VMS)}
-STATE = "user.mcui-nested"  # on the project: the limits to put back
-LIMITS = {
-    "limits.virtual-machines": "3",
-    "limits.instances": "3",
-    "limits.cpu": "6",
-    "limits.memory": "16GiB",
-    "limits.disk": "130GiB",
-}
+UPSUB = "203.0.113"  # the uplink networks' (documentation range)
+
+
+@dataclass(frozen=True)
+class Cloud:
+    """One kind of nested set-up: its networks, its clusters (each a list of VM names), how
+    they store, and what the project needs raised."""
+
+    key: str
+    net: str
+    subnet: str
+    clusters: tuple[tuple[str, ...], ...]
+    ceph: bool
+    limits: dict[str, str]
+
+    @property
+    def upnet(self) -> str:
+        return f"{self.net}-up"
+
+    @property
+    def vms(self) -> list[str]:
+        return [vm for c in self.clusters for vm in c]
+
+    @property
+    def state(self) -> str:
+        return f"user.mcui-{self.key}"
+
+    def addr(self, vm: str) -> str:
+        return f"{self.subnet}.{11 + self.vms.index(vm)}"
+
+    def port(self, vm: str, base: int = 8443) -> int:
+        """``vm``'s forwarded port for ``base`` (its LXD API, or a Ceph manager's 9283)."""
+        return base + self.vms.index(vm)
+
+    def folder(self, out: Path, cluster: tuple[str, ...]) -> Path:
+        """Where one cluster's credentials and app config go."""
+        if len(self.clusters) == 1:
+            return out
+        return out / "ab"[self.clusters.index(cluster)]
+
+
+NESTED = Cloud(
+    key="nested",
+    net="mcui-test-nested",
+    subnet="198.51.100",
+    clusters=(("mcui-test-nested-1", "mcui-test-nested-2", "mcui-test-nested-3"),),
+    ceph=True,
+    limits={
+        "limits.virtual-machines": "3",
+        "limits.instances": "3",
+        "limits.cpu": "6",
+        "limits.memory": "16GiB",
+        "limits.disk": "130GiB",
+    },
+)
+DR = Cloud(
+    key="dr",
+    net="mcui-test-dr",
+    subnet="192.0.2",
+    clusters=(("mcui-test-dra-1",), ("mcui-test-drb-1",)),
+    ceph=False,
+    limits={
+        "limits.virtual-machines": "2",
+        "limits.instances": "2",
+        "limits.cpu": "4",
+        "limits.memory": "11GiB",
+        "limits.disk": "90GiB",
+    },
+)
+CLOUDS = {c.key: c for c in (NESTED, DR)}
+
+# the nested cloud's, as nested_cluster_tests.py uses them
+NET, STATE, VMS = NESTED.net, NESTED.state, NESTED.vms
+
 IMAGE = {
     "type": "image",
     "alias": "24.04",
@@ -122,40 +188,35 @@ def project() -> dict[str, str]:
 
 def set_project(config: dict[str, str]) -> None:
     p = req("GET", f"/1.0/projects/{PROJECT}")["metadata"]
-    req(
-        "PUT",
-        f"/1.0/projects/{PROJECT}",
-        json={"config": config, "description": p.get("description", "")},
-    )
+    body = {"config": config, "description": p.get("description", "")}
+    req("PUT", f"/1.0/projects/{PROJECT}", json=body)
 
 
-def up(listen: str, out: Path) -> None:
+def up(cloud: Cloud, listen: str, out: Path) -> None:
     if out.resolve().is_relative_to(Path(__file__).resolve().parents[2]):
         raise SystemExit("--out must be outside the repository: it holds keys and a config")
-    if STATE in project():
-        raise SystemExit("it's up already (or a run stopped halfway): `nested_cloud.py down` first")
+    config = project()
+    if any(c.state in config for c in CLOUDS.values()):
+        raise SystemExit("one is up already (or a run stopped halfway): `down` it first")
     out.mkdir(parents=True, exist_ok=True)
     out.chmod(0o700)
     keep = images()
     global guard
     with ceph_guard() as guard:
         before = project()
-        set_project(
-            before
-            | LIMITS
-            | {STATE: json.dumps({k: before.get(k) for k in LIMITS} | {"images": sorted(keep)})}
-        )
-        say("limits raised:", ", ".join(f"{k}={v}" for k, v in LIMITS.items()))
+        state = {k: before.get(k) for k in cloud.limits} | {"images": sorted(keep)}
+        set_project(before | cloud.limits | {cloud.state: json.dumps(state)})
+        say("limits raised:", ", ".join(f"{k}={v}" for k, v in cloud.limits.items()))
         try:
-            build(listen, out)
+            build(cloud, listen, out)
         except BaseException:
             say("failed: taking it down")
-            down()
+            down(cloud)
             raise
 
 
-def build(listen: str, out: Path) -> None:
-    for name, sub in ((NET, SUBNET), (UPNET, UPSUB)):
+def build(cloud: Cloud, listen: str, out: Path) -> None:
+    for name, sub in ((cloud.net, cloud.subnet), (cloud.upnet, UPSUB)):
         config = {
             "network": "UPLINK",
             "ipv4.address": f"{sub}.1/24",
@@ -164,34 +225,34 @@ def build(listen: str, out: Path) -> None:
             "ipv6.address": "none",
         }
         wait(req("POST", "/1.0/networks", json={"name": name, "type": "ovn", "config": config}))
-    say("networks", NET, UPNET)
-    hosts = [m["server_name"] for m in members()][:3]
-    for vm, host in zip(VMS, hosts, strict=True):
+    say("networks", cloud.net, cloud.upnet)
+    hosts = [m["server_name"] for m in members()]
+    if len(hosts) < max(len(c) for c in cloud.clusters) or len(hosts) < len(cloud.clusters):
+        raise SystemExit(f"{len(hosts)} members: too few for one VM on each")  # (review)
+    disk = "osd" if cloud.ceph else "local"
+    for i, vm in enumerate(cloud.vms):
         check_stop()
-        osd = {"name": f"{vm}-osd", "content_type": "block", "config": {"size": "20GiB"}}
-        wait(req("POST", f"/1.0/storage-pools/remote/volumes/custom?project={PROJECT}", json=osd))
-        wait_guarded(
-            req(
-                "POST",
-                f"/1.0/instances?project={PROJECT}&target={host}",
-                json={
-                    "name": vm,
-                    "type": "virtual-machine",
-                    "source": IMAGE,
-                    "config": {"limits.cpu": "2", "limits.memory": "5GiB"},
-                    "devices": {
-                        "root": {"type": "disk", "path": "/", "pool": "remote", "size": "20GiB"},
-                        "eth0": {"type": "nic", "network": NET, "ipv4.address": ADDR[vm]},
-                        "eth1": {"type": "nic", "network": UPNET},
-                        "osd": {"type": "disk", "pool": "remote", "source": f"{vm}-osd"},
-                    },
-                },
-            ),
-            guard,
-        )
+        vol = {"name": f"{vm}-{disk}", "content_type": "block", "config": {"size": "20GiB"}}
+        wait(req("POST", f"/1.0/storage-pools/remote/volumes/custom?project={PROJECT}", json=vol))
+        devices = {
+            "root": {"type": "disk", "path": "/", "pool": "remote", "size": "20GiB"},
+            "eth0": {"type": "nic", "network": cloud.net, "ipv4.address": cloud.addr(vm)},
+            "eth1": {"type": "nic", "network": cloud.upnet},
+            disk: {"type": "disk", "pool": "remote", "source": f"{vm}-{disk}"},
+        }
+        body = {
+            "name": vm,
+            "type": "virtual-machine",
+            "source": IMAGE,
+            "config": {"limits.cpu": "2", "limits.memory": "5GiB"},
+            "devices": devices,
+        }
+        target = hosts[i % len(hosts)]  # one per member
+        create = req("POST", f"/1.0/instances?project={PROJECT}&target={target}", json=body)
+        wait_guarded(create, guard)
         wait(req("PUT", f"/1.0/instances/{vm}/state?project={PROJECT}", json={"action": "start"}))
-        say("VM", vm, "on a member, at", ADDR[vm])
-    for vm in VMS:
+        say("VM", vm, "on a member, at", cloud.addr(vm))
+    for vm in cloud.vms:
         for _ in range(60):
             check_stop()
             try:
@@ -202,176 +263,204 @@ def build(listen: str, out: Path) -> None:
             time.sleep(5)
         else:
             raise SystemExit(f"{vm}: the agent never answered")
-    say("agents up; netplan and snaps on all three")
+    say("agents up; netplan and snaps")
 
     def prepare(vm: str) -> None:
         run(vm, NETPLAN, "netplan")
         run(vm, SNAPS, "snap install")
 
-    with ThreadPoolExecutor(3) as pool:
-        list(pool.map(prepare, VMS))
+    with ThreadPoolExecutor(len(cloud.vms)) as pool:
+        list(pool.map(prepare, cloud.vms))
     check_stop()
-    osd = {
-        vm: run(vm, "ls /dev/disk/by-id/ | grep -m1 'lxd_osd$'", "find the OSD disk").strip()
-        for vm in VMS
+    for n, cluster in enumerate(cloud.clusters):
+        form(cloud, cluster, n)
+    expose(cloud, listen, out)
+
+
+def form(cloud: Cloud, cluster: tuple[str, ...], n: int) -> None:
+    """``microcloud preseed`` on the cluster's VMs at once; its own uplink range."""
+    disk = "osd" if cloud.ceph else "local"
+    found = {
+        vm: run(vm, f"ls /dev/disk/by-id/ | grep -m1 'lxd_{disk}$'", "find the disk").strip()
+        for vm in cluster
     }
-    preseed = {
+
+    def storage(vm: str) -> dict[str, object]:
+        path = f"/dev/disk/by-id/{found[vm]}"
+        if cloud.ceph:
+            return {"ceph": [{"path": path, "wipe": True}]}
+        return {"local": {"path": path, "wipe": True}}
+
+    first = 200 + 10 * n  # each cluster's OVN routers get their own addresses
+    preseed: dict[str, object] = {
         # a fixed initiator, no multicast: MicroCloud then refuses lookup_subnet (live)
-        "initiator_address": ADDR[VMS[0]],
+        "initiator_address": cloud.addr(cluster[0]),
         "session_passphrase": secrets.token_hex(12),
         "systems": [
             {
                 "name": vm,
-                "address": ADDR[vm],
+                "address": cloud.addr(vm),
                 "ovn_uplink_interface": "enp6s0",
-                "storage": {"ceph": [{"path": f"/dev/disk/by-id/{osd[vm]}", "wipe": True}]},
+                "storage": storage(vm),
             }
-            for vm in VMS
+            for vm in cluster
         ],
-        "ceph": {"cephfs": True},
-        "ovn": {"ipv4_gateway": f"{UPSUB}.1/24", "ipv4_range": f"{UPSUB}.200-{UPSUB}.220"},
+        "ovn": {
+            "ipv4_gateway": f"{UPSUB}.1/24",
+            "ipv4_range": f"{UPSUB}.{first}-{UPSUB}.{first + 9}",
+        },
     }
+    if cloud.ceph:
+        preseed["ceph"] = {"cephfs": True}
     text = json.dumps(preseed)  # JSON is YAML
-    say("microcloud preseed on all three")
+    say("microcloud preseed:", ", ".join(cluster))
 
     def join(vm: str) -> str:
         return run(vm, f"echo '{text}' | microcloud preseed", "microcloud preseed")
 
-    with ThreadPoolExecutor(3) as pool:
-        list(pool.map(join, VMS))
+    # every member's own answer, not only the first failure: a joiner's error explains the
+    # initiator's "hasn't reached out" (live)
+    with ThreadPoolExecutor(len(cluster)) as pool:
+        futures = {vm: pool.submit(join, vm) for vm in cluster}
+    errors = [f"{vm}: {f.exception()}" for vm, f in futures.items() if f.exception()]
+    if errors:
+        raise SystemExit("microcloud preseed:\n" + "\n".join(errors))
     check_stop()
-    cluster = run(VMS[0], "lxc cluster list -f csv </dev/null", "lxc cluster list")
-    if cluster.count("ONLINE") != 3:
-        raise SystemExit(f"the nested cluster isn't three members online:\n{cluster}")
-    # Ceph's metrics, as the app's docs have users do (CEPH-METRICS.md): off by default
-    for _ in range(12):  # right after the preseed, no manager may have listed its modules
-        if exec_(VMS[0], "microceph.ceph mgr module enable prometheus")[0] == 0:
-            break
-        time.sleep(5)
-    else:
-        raise SystemExit("couldn't enable Ceph's prometheus module")
-    say("nested cluster:", cluster.count("ONLINE"), "members online;",
-        run(VMS[0], "microceph status | head -3 | tr '\\n' ' '", "microceph status"))  # fmt: skip
-    expose(listen, out)
+    listed = run(cluster[0], "lxc cluster list -f csv </dev/null", "lxc cluster list")
+    if listed.count("ONLINE") != len(cluster):
+        raise SystemExit(f"{cluster[0]}'s cluster isn't all online:\n{listed}")
+    if cloud.ceph:
+        # Ceph's metrics, as the app's docs have users do (CEPH-METRICS.md): off by default
+        for _ in range(12):  # right after the preseed, no manager may have listed its modules
+            if exec_(cluster[0], "microceph.ceph mgr module enable prometheus")[0] == 0:
+                break
+            time.sleep(5)
+        else:
+            raise SystemExit("couldn't enable Ceph's prometheus module")
+    say(f"cluster of {cluster[0]}: {listed.count('ONLINE')} online")
 
 
-# the first member's LXD API and Ceph metrics; each member's API on a port of its own, for
-# the per-member metrics scrape (the app's [metrics] member_overrides)
-PORTS = [
-    {"protocol": "tcp", "listen_port": "8443", "target_address": ADDR[VMS[0]]},
-    {"protocol": "tcp", "listen_port": "9283", "target_address": ADDR[VMS[0]]},
-] + [
-    # the other members' LXD APIs (the per-member metrics scrape) and Ceph managers (the
-    # app follows a failover: the active one moves)
-    {
-        "protocol": "tcp",
-        "listen_port": str(port + n),
-        "target_address": ADDR[vm],
-        "target_port": str(port),
-    }
-    for n, vm in ((1, VMS[1]), (2, VMS[2]))
-    for port in (8443, 9283)
-]
+def ports(cloud: Cloud) -> list[dict[str, str]]:
+    """Each VM's LXD API (8443, 8444, …) and, with Ceph, its manager (9283, 9284, …)."""
+    out = []
+    for vm in cloud.vms:
+        for base in (8443, 9283) if cloud.ceph else (8443,):
+            out.append(
+                {
+                    "protocol": "tcp",
+                    "listen_port": str(cloud.port(vm, base)),
+                    "target_address": cloud.addr(vm),
+                    "target_port": str(base),
+                }
+            )
+    return out
 
 
-def expose(listen: str, out: Path) -> None:
-    """The nested LXD API and Ceph metrics on ``listen``; credentials for an app in ``out``."""
-    wait(
-        req(
-            "POST",
-            f"/1.0/networks/{NET}/forwards",
-            json={
-                "listen_address": listen,
-                "ports": PORTS,
-            },
-        )
-    )
+PORTS = ports(NESTED)
+
+
+def expose(cloud: Cloud, listen: str, out: Path) -> None:
+    """The VMs' APIs (and Ceph metrics) on ``listen``; credentials for an app per cluster."""
+    fwd = {"listen_address": listen, "ports": ports(cloud)}
+    wait(req("POST", f"/1.0/networks/{cloud.net}/forwards", json=fwd))
+    for cluster in cloud.clusters:
+        folder = cloud.folder(out, cluster)
+        folder.mkdir(mode=0o700, exist_ok=True)
+        credentials(cloud, cluster, listen, folder)
+        api = f"https://{listen}:{cloud.port(cluster[0])}"
+        say(f"{cluster[0]}'s LXD API at {api}; its app's config in {folder}/config.toml")
+
+
+def credentials(cloud: Cloud, cluster: tuple[str, ...], listen: str, folder: Path) -> None:
+    first = cluster[0]
     for name, cn in (("client", "microcloud-ui"), ("metrics", "microcloud-ui-metrics")):
         subprocess.run(  # noqa: S603
             ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:secp384r1",  # noqa: S607
-             "-nodes", "-days", "30", "-subj", f"/CN={cn}", "-keyout", str(out / f"{name}.key"),
-             "-out", str(out / f"{name}.crt")],
+             "-nodes", "-days", "30", "-subj", f"/CN={cn}", "-keyout", str(folder / f"{name}.key"),
+             "-out", str(folder / f"{name}.crt")],
             check=True, capture_output=True,
         )  # fmt: skip
-        (out / f"{name}.key").chmod(0o600)
-        crt = (out / f"{name}.crt").read_text()
+        (folder / f"{name}.key").chmod(0o600)
+        crt = (folder / f"{name}.crt").read_text()
         kind = " --type=metrics" if name == "metrics" else ""
         run(
-            VMS[0],
+            first,
             f"cat > /root/{name}.crt <<'EOF'\n{crt}EOF\n"
             f"lxc config trust add /root/{name}.crt{kind} </dev/null",
             "trust",
         )
-    (out / "lxd-cluster.crt").write_text(
-        run(VMS[0], "cat /var/snap/lxd/common/lxd/cluster.crt", "cluster cert")
+    (folder / "lxd-cluster.crt").write_text(
+        run(first, "cat /var/snap/lxd/common/lxd/cluster.crt", "cluster cert")
     )
-    (out / "config.toml").write_text(
-        f"""# a scratch app against the nested MicroCloud (nested_cloud.py); start it with its own
-# data directory: MCUI_SERVER__DATA_DIR=<dir> mcui --config <this> serve --port 8014
+    overrides = "\n".join(f'"{vm}" = "https://{listen}:{cloud.port(vm)}"' for vm in cluster)
+    ceph = ""
+    if cloud.ceph:
+        mgrs = ", ".join(f'"http://{listen}:{cloud.port(vm, 9283)}"' for vm in cluster)
+        ceph = f"\n[ceph]\nmgr_endpoints = [{mgrs}]\n"
+    else:
+        ceph = "\n[ceph]\nenabled = false\n"
+    (folder / "config.toml").write_text(
+        f"""# a scratch app against a nested MicroCloud (nested_cloud.py); start it with its own
+# data directory: MCUI_SERVER__DATA_DIR=<dir> mcui --config <this> serve --port <port>
 [server]
 secure_cookies = false
 
 [lxd]
-endpoints   = ["https://{listen}:8443"]
-server_cert = "{out}/lxd-cluster.crt"
-server_name = "{VMS[0]}"
-client_cert = "{out}/client.crt"
-client_key  = "{out}/client.key"
+endpoints   = ["https://{listen}:{cloud.port(first)}"]
+server_cert = "{folder}/lxd-cluster.crt"
+server_name = "{first}"
+client_cert = "{folder}/client.crt"
+client_key  = "{folder}/client.key"
 
 [metrics]
-cert = "{out}/metrics.crt"
-key  = "{out}/metrics.key"
+cert = "{folder}/metrics.crt"
+key  = "{folder}/metrics.key"
 
 [metrics.member_overrides]
-"{VMS[0]}" = "https://{listen}:8443"
-"{VMS[1]}" = "https://{listen}:8444"
-"{VMS[2]}" = "https://{listen}:8445"
-
-[ceph]
-mgr_endpoints = ["http://{listen}:9283", "http://{listen}:9284", "http://{listen}:9285"]
-"""
+{overrides}
+{ceph}"""
     )
-    say(f"up: the nested LXD API at https://{listen}:8443; an app's config in {out}/config.toml")
 
 
-def down() -> None:
+def down(cloud: Cloud) -> None:
     config = project()
-    state = json.loads(config.get(STATE, "{}"))
+    if cloud.state not in config and not any(c.state in config for c in CLOUDS.values()):
+        say(f"nothing of {cloud.key} is up; cleaning anything left all the same")
+    elif cloud.state not in config:
+        up_now = [c.key for c in CLOUDS.values() if c.state in config]
+        raise SystemExit(
+            f"{cloud.key} isn't up, {', '.join(up_now)} is: `down --cloud {up_now[0]}`"
+        )
+    state = json.loads(config.get(cloud.state, "{}"))
     with contextlib.suppress(SystemExit):
-        for f in req("GET", f"/1.0/networks/{NET}/forwards")["metadata"]:
+        for f in req("GET", f"/1.0/networks/{cloud.net}/forwards")["metadata"]:
             wait(req("DELETE", f"{f.split('?')[0]}"))
-    for vm in VMS:
+    disk = "osd" if cloud.ceph else "local"
+    for vm in cloud.vms:
         delete_instance(vm)
-        vols = {
-            u.split("?")[0].rsplit("/", 1)[1]
-            for u in req("GET", f"/1.0/storage-pools/remote/volumes/custom?project={PROJECT}")[
-                "metadata"
-            ]
-        }
-        if f"{vm}-osd" in vols:
-            wait(
-                req(
-                    "DELETE", f"/1.0/storage-pools/remote/volumes/custom/{vm}-osd?project={PROJECT}"
-                )
-            )
+        vols = req("GET", f"/1.0/storage-pools/remote/volumes/custom?project={PROJECT}")
+        names = {u.split("?")[0].rsplit("/", 1)[1] for u in vols["metadata"]}
+        if f"{vm}-{disk}" in names:
+            path = f"/1.0/storage-pools/remote/volumes/custom/{vm}-{disk}?project={PROJECT}"
+            wait(req("DELETE", path))
     nets = {u.split("?")[0] for u in req("GET", "/1.0/networks")["metadata"]}
-    for name in (NET, UPNET):
+    for name in (cloud.net, cloud.upnet):
         if f"/1.0/networks/{name}" in nets:
             wait(req("DELETE", f"/1.0/networks/{name}"))
     delete_images(set(state.get("images", [])) if state else images())
     if state:  # the limits as they were, the state key gone
-        back = {k: v for k, v in config.items() if k != STATE and k not in LIMITS}
-        back |= {k: v for k, v in state.items() if k in LIMITS and v is not None}
+        back = {k: v for k, v in config.items() if k != cloud.state and k not in cloud.limits}
+        back |= {k: v for k, v in state.items() if k in cloud.limits and v is not None}
         set_project(back)
         say("limits put back")
-    say("down: forward, VMs, volumes, network and pulled images removed")
+    say("down: forward, VMs, volumes, networks and pulled images removed")
 
 
-def status() -> None:
+def status(cloud: Cloud) -> None:
     config = project()
-    print("up" if STATE in config else "down", {k: config.get(k) for k in LIMITS})
-    for vm in VMS:
-        got = req("GET", f"/1.0/instances?project={PROJECT}&recursion=1")["metadata"]
+    print("up" if cloud.state in config else "down", {k: config.get(k) for k in cloud.limits})
+    got = req("GET", f"/1.0/instances?project={PROJECT}&recursion=1")["metadata"]
+    for vm in cloud.vms:
         st = next((i for i in got if i["name"] == vm), None)
         print(vm, st["status"] if st else "absent", st.get("location") if st else "")
 
@@ -381,18 +470,17 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     u = sub.add_parser("up")
     u.add_argument("--listen", required=True, help="an uplink address agreed for tests")
-    u.add_argument(
-        "--out", required=True, type=Path, help="a private folder for the app's credentials"
-    )
-    sub.add_parser("down")
-    sub.add_parser("status")
+    u.add_argument("--out", required=True, type=Path, help="a private folder, outside the repo")
+    for p in (u, sub.add_parser("down"), sub.add_parser("status")):
+        p.add_argument("--cloud", choices=sorted(CLOUDS), default="nested")
     a = ap.parse_args()
+    cloud = CLOUDS[a.cloud]
     if a.cmd == "up":
-        up(a.listen, a.out)
+        up(cloud, a.listen, a.out)
     elif a.cmd == "down":
-        down()
+        down(cloud)
     else:
-        status()
+        status(cloud)
     return 0
 
 

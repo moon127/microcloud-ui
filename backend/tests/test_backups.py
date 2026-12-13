@@ -110,6 +110,18 @@ async def test_export_without_length(app):
 
 
 @respx.mock
+async def test_export_of_a_backup_still_being_written(app, services):
+    """LXD lists a backup before it's written and exports it empty meanwhile (live, D113):
+    a 409 that says so, not an empty file, and no export in the audit log."""
+    respx.get(f"{B}/b1/export").mock(return_value=httpx.Response(200, content=b""))
+    async with client(app) as c:
+        await admin(c)
+        r = await c.get(f"{U}/b1/export")
+    assert r.status_code == 409 and "still being written" in r.json()["detail"]
+    assert last_audit(services)[0] != "backup.export"  # the sign-in is the last entry
+
+
+@respx.mock
 async def test_export_missing(app):
     respx.get(f"{B}/b9/export").mock(return_value=lxd_err("Backup not found", 404))
     async with client(app) as c:

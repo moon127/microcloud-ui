@@ -23,7 +23,8 @@ Rules for every script here:
 | Script | What it checks | Where | How long |
 |---|---|---|---|
 | [`nested_kvm_probe.py`](nested_kvm_probe.py) | Whether a VM in `mcui-test` can run VMs of its own (nested KVM), on each member | The test project, one small VM at a time | About 3 minutes a member |
-| [`nested_cloud.py`](nested_cloud.py) | `up`, `status`, `down`: a three-node MicroCloud 3.4 in VMs in `mcui-test`, for the tests that change a whole cluster; a scratch app's config for it | The test project (3 VMs, 2 OVN networks, a forward on an agreed uplink address) | About 7 minutes up, 1 down |
+| [`nested_cloud.py`](nested_cloud.py) | `up`, `status`, `down` (`--cloud nested\|dr`): a three-node MicroCloud 3.4 for the cluster-wide tests, or two one-node MicroClouds for disaster recovery; a scratch app's config per cloud | The test project (3 or 2 VMs, 2 OVN networks, a forward on an agreed uplink address) | About 7 minutes up, 1 down |
+| [`dr_tests.py`](dr_tests.py) | Through two scratch apps: a container and a custom volume backed up and downloaded on cloud A, A stopped hard, both imported on cloud B, files compared by SHA-256; the time from A's loss to the data checked | The DR clouds (`nested_cloud.py up --cloud dr` first) | About 2 minutes |
 | [`nested_cluster_tests.py`](nested_cluster_tests.py) | Through a scratch app on the nested cloud: members, projects (C4), evacuate and restore (C1, C2), a member offline (A3), Ceph manager failover (E2), warnings (C3) | The nested MicroCloud (`nested_cloud.py up` first) | About 6 minutes |
 | [`arm64_check.py`](arm64_check.py) | A release's (or edge's) aarch64 bundle and container image (under the bundle's Quadlet unit): install, `mcui check`, sign-in, an instance, a terminal, metrics | A throwaway Lima VM on an Apple-silicon Mac, with its own LXD and no mounts from the Mac | About 15 minutes |
 

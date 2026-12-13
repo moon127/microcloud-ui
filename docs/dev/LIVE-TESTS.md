@@ -384,3 +384,19 @@ says: the nested cloud turns it on. **Left for the owner:** C1's `stop` mode and
 C3's acknowledge, reopen and delete on a real warning; C4 with a non-empty project; A3's
 banner and its timing; C2a, C2b; every part about the page in a browser.
 
+Disaster recovery between two MicroClouds (2026-12-13, 0.7.2.dev on main, OSDs ≤61%,
+`scripts/live/nested_cloud.py up --cloud dr` then `scripts/live/dr_tests.py`, a full cycle
+up, test, down): two one-VM MicroCloud 3.4 clouds (LXD 6.10.3, local storage, MicroOVN),
+up in about 6 minutes. Through cloud A's app, a container with 2 MiB of random data and an
+attached custom volume with another 2 MiB, both backed up (5 and 2 MiB) and downloaded;
+A's VM stopped hard; through cloud B's app, the volume and then the container imported, the
+container started, both files identical by SHA-256: 7 s from A's loss to the data checked
+(B's app started meanwhile). **Found:** a backup is listed before it's written and LXD
+exports it empty meanwhile: the app now refuses that download (409, "still being written")
+instead of saving an empty file; LXD caches an empty image index it fetched while its
+network was down (after a restart, or the test network's DNS dropping out) and fails
+"Failed getting image … unexpected end of JSON input" until the cached `index.json` and
+`images.json` under `/var/snap/lxd/common/lxd/cache/` are removed. **Left:** Kubernetes
+recovery across clouds, LXD's cluster links and replicators (D113's other parts), a real
+two-site loss, Ceph-backed clouds, VMs, and the pages in a browser.
+
