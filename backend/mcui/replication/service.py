@@ -138,6 +138,15 @@ async def missing(
     return out
 
 
+def running(there: dict[str, Any] | None) -> int | None:
+    """How many of the other side's instances of a project are running (or frozen), or
+    None when it doesn't say (an older app): never "stopped" on no evidence."""
+    insts = (there or {}).get("instances") or []
+    if any("status" not in i for i in insts):
+        return None
+    return sum(1 for i in insts if i.get("status") in ("Running", "Frozen"))
+
+
 def check_inventory(inv: dict[str, Any]) -> dict[str, Any]:
     """A paired app's inventory, its shape checked (review: an odd answer from the other
     side must never break this side's pages)."""
@@ -352,6 +361,14 @@ class Replication:
             projects.append({**p, **extra} if extra and p.get("link") == extra["link"] else p)
         return {**view, "projects": projects, "peers": st["seen"], "offers": st["offers"]}
 
+    def note_peer(self, project: str, role: str) -> None:
+        """What a step just learnt live about the other side's role for a project, kept
+        until the next refresh (review: a cached "leader" after a switchover raised a
+        false "live on both")."""
+        extra = self._peer_state["projects"].get(project)
+        if extra is not None:
+            extra["peer"] = {**extra["peer"], "role": role}
+
     def _pairs(self) -> list[Any]:
         if self.peers is None:
             return []
@@ -410,7 +427,12 @@ class Replication:
                 there = inv["projects"].get(name)
                 extra: dict[str, Any] = {
                     "link": link,
-                    "peer": {"link": link, "role": there.get("role", "") if there else "absent"},
+                    "peer": {
+                        "link": link,
+                        "role": there.get("role", "") if there else "absent",
+                        # failing back: the copy back waits for the other side to stop
+                        "running": running(there),
+                    },
                 }
                 if pr.get("replica_mode") == "leader" and there is not None:
                     try:

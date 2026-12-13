@@ -283,7 +283,7 @@ const RULE_INFO: [string, string, string | null, number][] = [
   ["kubernetes", "Kubernetes (beta): newer k3s releases, stopped upgrades, newer images", null, 0],
   ["ceph_maintenance", "Ceph maintenance (beta): a disk at backfillfull, little room left, the balancer left off, Ceph unreadable, an action stopped partway", null, 0],
   ["kubernetes_nodes", "Kubernetes (beta) nodes running hot: CPU over an hour, memory over 15 minutes (%)", "kubernetes_nodes", 0],
-  ["replication", "Disaster recovery (beta): copies failing or late (times their schedule), a project that couldn't take over, one live with nothing copying it", "replication", 0],
+  ["replication", "Disaster recovery (beta): copies failing or late (times their schedule), a project that couldn't take over, one live with nothing copying it, one live on both", "replication", 0],
 ];
 /** Where alerts go (D94): the kinds as the backend lists them, and a few channels. */
 const NOTIFY_KINDS = {

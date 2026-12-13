@@ -47,6 +47,8 @@ class FakeLXD:
         self.runs: list[tuple[str, str, str]] = []
         self.refuse_profiles: set[str] = set()
         self.refuse_replicators = False
+        self.copy_fails = False
+        self.bulk: list[tuple[str, str, bool]] = []
         self.router = router
         router.route(url__startswith=ep).mock(side_effect=lambda r: self.handle(r))
 
@@ -71,6 +73,8 @@ class FakeLXD:
         body = json.loads(request.content) if request.content else {}
         p = q.get("project", "default")
         if path.startswith("/1.0/operations/"):
+            if "opfail" in path:
+                return lxd_ok({**OP, "id": "opfail", "status": "Failure", "err": "copy failed"})
             return lxd_ok({**OP, "status": "Success"})
         if path == "/1.0":
             return lxd_ok(
@@ -154,7 +158,8 @@ class FakeLXD:
         if g:
             if g[2]:
                 self.runs.append((p, g[1], body["action"]))
-                return httpx.Response(202, json={"type": "async", "metadata": OP})
+                op = {**OP, "id": "opfail"} if self.copy_fails else OP
+                return httpx.Response(202, json={"type": "async", "metadata": op})
             if m == "PUT":
                 self.replicators[(p, g[1])].update(body)
             if m == "DELETE":
@@ -175,6 +180,12 @@ class FakeLXD:
             self.profiles[(p, g[1])] = {"name": g[1], **body}
             return lxd_ok({})
         if path == "/1.0/instances":
+            if m == "PUT":  # every instance at once (instance_bulk_state_change)
+                st = body["state"]
+                self.bulk.append((p, st["action"], st["force"]))
+                for i in self.instances.get(p, []):
+                    i["status"] = "Running" if st["action"] == "start" else "Stopped"
+                return httpx.Response(202, json={"type": "async", "metadata": OP})
             return lxd_ok(self.instances.get(p, []))
         if path == "/1.0/networks":
             return lxd_ok(list(self.networks.values()))
@@ -321,7 +332,7 @@ async def test_protect_accept_activate_copy(clouds):
         mine = (await c.get("/api/replication/projects/web")).json()
     web = next(p for p in v["projects"] if p["project"] == "web")
     assert v["peers"] == {"site-b": {"state": "ok", "error": ""}}
-    assert web["peer"] == {"link": "site-b", "role": "standby"}
+    assert web["peer"] == {"link": "site-b", "role": "standby", "running": 0}
     assert web["missing"] == [
         {
             "instance": "c2",

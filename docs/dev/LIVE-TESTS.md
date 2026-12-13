@@ -486,3 +486,16 @@ reached through the pinned fingerprint after the CAs refused them, and unprotect
 a PATCH that unsets `replica.cluster` (`""`: LXD removes the key); the page's
 "not copied" list is now refreshed in the background, within a minute of a copy.
 
+R3, failover and failback from the apps (2026-12-13, `scripts/live/dr_failover_tests.py`,
+the DR rig, two scratch apps over https; all removed, the rig taken down after): passes,
+before and after the code review, a marker file following the data. **A planned
+switchover:** A stood down (stopped, a last copy, demoted), B took over and started: A's
+marker on B. **A failback:** written on B; B stopped for hand-back (still the leader), A
+(seeing B stopped through the inventory) copied back, B stood down (after the review,
+only with "copied back" confirmed), A took over: B's marker on A. **A loss:** written on
+A and copied; A's VM stopped hard; B took over without force (A's app answered but its
+LXD didn't: no live leader there; LXD's promotion went through unforced): A's marker on
+B. A came back with its stale container running and its project still the leader: A's
+alert *Project drp is live on both MicroClouds* (critical) fired. A stood down (no last
+copy, force-stopped), then the failback brought B's later marker home.
+

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from fastapi import Depends, HTTPException
 
 from mcui.api.deps import ServicesDep
-from mcui.replication import actions, links, peer_api, switch, tables
+from mcui.replication import actions, failover, links, peer_api, switch, tables
 from mcui.replication.api import router
 from mcui.replication.peers import PeerStore
 from mcui.replication.service import Replication
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 __all__ = ["ON", "ROUTERS", "router", "setup", "switch"]
 
 # its routers that answer only when it's on: the pages', the links', and the paired app's
-ROUTERS = [router, links.router, peer_api.router, actions.router]
+ROUTERS = [router, links.router, peer_api.router, actions.router, failover.router]
 
 
 def setup(services: Services) -> None:

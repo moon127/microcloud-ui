@@ -99,6 +99,16 @@ def project_alerts(ctx: Context, p: dict[str, Any]) -> list[Alert]:
             f"Project {name} couldn't {where} as it is",
             "; ".join(c["text"] for c in blocking),
         )
+    peer = p.get("peer") or {}
+    if p["role"] == "leader" and peer.get("role") == "leader":
+        alert(
+            "both-live",
+            "critical",
+            f"Project {name} is live on both MicroClouds",
+            f"{peer.get('link') or 'The other side'} says it's live there too (split brain): "
+            "each changes apart, and one side's changes will be lost. Stand down the one "
+            "that shouldn't be live, after saving anything only it has.",
+        )
     if p["state"] == "unprotected" and p["role"] == "leader":
         alert(
             "unprotected",

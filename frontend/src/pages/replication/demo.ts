@@ -33,6 +33,8 @@ export function replicationDemo(now: number): ReplicationView {
   const lab: ProjectReplication = {
     project: "lab",
     role: "standby",
+    // site-b's side of it, as last seen: not answering (the take-over screenshot)
+    peer: { link: "site-b", role: "" },
     link: "site-b",
     replicators: [],
     state: "standby",

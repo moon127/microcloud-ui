@@ -12,6 +12,7 @@ import {
 } from "../../api";
 import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
+import Failover from "./Failover";
 import { useApi } from "../../useApi";
 
 /** Disaster recovery (beta, D114): what a cluster admin can do with a project's protection. */
@@ -158,6 +159,7 @@ export default function ProjectActions({ p }: { p: ProjectReplication }) {
           )}
         </p>
       )}
+      <Failover p={p} />
       <div className="actions" role="toolbar" aria-label={`Protection of ${p.project}`}>
         {p.role === "leader" && rep && (
           <>

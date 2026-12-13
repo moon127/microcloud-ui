@@ -51,7 +51,12 @@ ROLES = ("maker", "joiner")
 
 
 class PeerError(Exception):
-    """The other app couldn't be reached, or its answer couldn't be trusted."""
+    """The other app couldn't be reached, or its answer couldn't be trusted. ``answered``:
+    it did answer (it's up), with an error or something this side won't take."""
+
+    def __init__(self, message: str, answered: bool = False) -> None:
+        super().__init__(message)
+        self.answered = answered
 
 
 def other(role: str) -> str:
@@ -351,14 +356,16 @@ async def _once(
         raise PeerError(f"not reachable at {base}: {type(e).__name__}") from e
     if not answer_ok(p, nonce, r.headers.get("X-MCUI-Signature"), raw, clock()):
         if r.status_code in (401, 403, 404):
-            raise PeerError(f"it refused the request (HTTP {r.status_code}): is it still linked?")
-        raise PeerError(f"its answer isn't signed with the link's key (HTTP {r.status_code})")
+            raise PeerError(
+                f"it refused the request (HTTP {r.status_code}): is it still linked?", True
+            )
+        raise PeerError(f"its answer isn't signed with the link's key (HTTP {r.status_code})", True)
     try:
         got = json.loads(raw) if raw else {}
     except ValueError as e:
-        raise PeerError("its answer isn't JSON") from e
+        raise PeerError("its answer isn't JSON", True) from e
     if r.status_code >= 400:
-        raise PeerError(f"it said: {got.get('detail') if isinstance(got, dict) else got}")
+        raise PeerError(f"it said: {got.get('detail') if isinstance(got, dict) else got}", True)
     if not isinstance(got, dict):
         raise PeerError("its answer isn't an object")
     return got, seen

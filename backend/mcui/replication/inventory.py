@@ -68,6 +68,7 @@ async def build(lxd: LXDClient, link: str) -> dict[str, Any]:
             "instances": [
                 {
                     "name": i["name"],
+                    "status": str(i.get("status") or ""),  # failing back: stopped there?
                     "profiles": list(i.get("profiles") or []),
                     "needs": needs(i.get("expanded_devices") or {}),
                 }

@@ -1,8 +1,9 @@
 # Disaster recovery between two MicroClouds: design proposal
 
 **Status: approved by the owner (2026-12-13, D114), with the readiness check added;** all
-seven decisions as recommended. Built in phases R1–R3, tracked in `agents.md` Status. R1
-built 2026-12-13; the readiness check changed by what LXD does (2a).
+seven decisions as recommended. Built in phases R1–R3, tracked in `agents.md` Status. R1,
+R2 and R3 built 2026-12-13 (all on edge, each reviewed and live-tested in the DR rig);
+the readiness check changed by what LXD does (2a).
 
 ## Why, and what it rests on
 

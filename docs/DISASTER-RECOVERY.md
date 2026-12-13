@@ -6,16 +6,16 @@ copying itself, with **cluster links** (a trusted connection between two MicroCl
 **replicators** (a schedule that copies a project's instances across).
 
 **Taking over isn't automatic.** If the first MicroCloud is lost, you tell the second to
-take over with two commands ([Fail over](#fail-over)), and you move your traffic to it
+take over on its page ([Fail over](#fail-over)), and you move your traffic to it
 yourself.
 
 microcloud-ui's **Disaster recovery** page shows whether that protection is working:
 which projects are copied, how fresh each copy is (so how much you'd lose), and whether
 the copies are complete. It alerts you when copies fail or fall behind.
 
-**What it does today:** you link the two MicroClouds and protect projects from the page,
-and it watches the copies. Failing over and back is done with LXD's commands, which this
-guide gives; doing those from the page comes in a later release.
+**What it does:** you link the two MicroClouds, protect projects, fail over and fail back
+from the page, and it watches the copies. LXD's own commands for each are in this guide
+too.
 
 **It's a beta:** reviewed and tested to the same standard as the rest of microcloud-ui,
 but used on fewer real clusters. It's off until an admin [turns it on](#turn-it-on).
@@ -309,6 +309,7 @@ The alert rule **Disaster recovery** (`replication`) raises:
   **Settings → Alerts**;
 - a **warning** when a standby is missing something its copies need, or a live project
   uses the default project's profiles, so LXD couldn't fail it back;
+- **critical** when a project is live on both MicroClouds (split brain);
 - **info** when a project is live here with nothing copying it.
 
 Each links to the project's page, and project users get their own projects' alerts. See
@@ -316,25 +317,17 @@ Each links to the project's page, and project users get their own projects' aler
 
 ## Practise a planned move
 
-The commands below use `to-site-b`, the name microcloud-ui gives the replicator of a
-project protected towards `site-b` from the page; `lxc replicator list --project web`
-shows yours.
-
 Try it before you need it. With both MicroClouds up, move `web` to B with nothing lost:
-stop it first, so nothing is written after the last copy.
 
-```
-# on A: stop, a last copy, then step down
-lxc stop --all --project web
-lxc replicator run to-site-b --project web
-lxc project demote-replica web
-# on B: take over
-lxc project promote-replica web
-lxc start --all --project web
-```
+1. On **A**, the project's **Disaster recovery** section: **Stand down here**, with
+   **Make a last copy first** ticked. A stops the instances (so nothing is written after
+   the copy), makes the last copy, and becomes the standby. If the copy fails, it stops
+   there: the instances stay stopped and A stays live, and the message says what to do.
+2. On **B**: **Take over here**, with **Start its instances** ticked. B's page can take a
+   minute or two to show A as a standby; the take-over asks A itself.
+3. Move your traffic to B.
 
-No `--force` is needed: A is no longer the leader. While B is live, nothing copies it
-back: A's page shows its copies as failing until you [fail back](#fail-back).
+While B is live, nothing copies back to A: [fail back](#fail-back) when you want to return.
 
 ## Fail over
 
@@ -342,41 +335,60 @@ When A is lost:
 
 1. **Make sure A is really down, or cut off from your users.** LXD only refuses to
    promote B while B can still reach A and A's project is still the leader. **If the
-   link between the sites is down but A is still running, LXD promotes B without
+   link between the sites is down but A is still running, B can take over without
    complaint, and both sides are live ("split brain"):** users write to both, and
    whatever is written on A from then on is lost when you fail back. If A is running but
    must not be used, power it off or stop its instances from its own console first.
 2. **Check B.** On B's Disaster recovery page, the project should say **Standby**, with
    all its instances copied. The last good copy you saw on A is how much you'll lose.
-3. **On B, promote and start:**
+3. **On B: Take over here.** The dialog says whether A answers. If A still answers that
+   it's live, it refuses unless you tick **Take over anyway** (only if A must not be used).
+   **Start its instances** is ticked unless you untick it.
 
-   ```
-   lxc project promote-replica web
-   lxc start --all --project web
-   ```
-
-   `lxc start --all` also starts instances that were stopped on purpose on A; to start only
-   some, name them: `lxc start <name> <name> --project web`. Only if B can still reach A
-   and you're sure A must not be used, add `--force` to the promotion.
+   ![Taking over on the standby: A doesn't answer](screenshots/dr-takeover.png)
 4. **Move your traffic:** point DNS, port forwards or load balancers at B's addresses.
    LXD doesn't do that part.
 
 **When A comes back, deal with it before anything else.** LXD on A starts the instances
 that were running when it went down, with their old data, and A's project still thinks
-it's the leader. Keep A away from your users and run the first two commands of
-[Fail back](#fail-back) on it (stop its instances, demote its project). A's replicator
-can't overwrite B meanwhile: LXD refuses to copy to a project that's the leader, and the
-page shows A's copies as failing.
+it's the leader. A's page then shows **Live on both**, with a critical alert. Keep A away
+from your users: on A, **Stand down here**, without a last copy, ticking **Stop instances
+at once**. A's replicator can't overwrite B meanwhile: LXD refuses to copy to a project
+that's the leader.
 
 ## Fail back
 
 Failing back copies B's project over A's. **Anything A wrote after its last good copy,
 before it was lost, is overwritten.** If you need any of it, take it off A first (an
 [export or backup](WORKFLOWS.md) of the instance). Your services are down from stopping
-B until A starts.
+B until A takes over.
+
+With A a standby again (above), each page shows the steps, and what the other side has
+done:
+
+1. On **B**: **Stop for hand-back**. Its instances stop, cleanly, and B stays live, so A
+   can copy from it.
+2. On **A**: **Copy back from site-b** (it waits until A sees B's instances stopped:
+   within a minute).
+3. On **B**: **Stand down here**, ticking **site-a has copied back** (it's refused
+   without: nothing is copied from B, so standing it down first would lose what was
+   written there since it took over).
+4. On **A**: **Take over here**, then move your traffic back.
+
+A's replicator copies to B again on its schedule; the page shows the project
+**Protected** after the next copy.
+
+### The same with LXD's commands
+
+If a microcloud-ui isn't there to use (the replicator is `to-site-b` when the project was
+protected from the page; `lxc replicator list --project web` shows yours):
 
 ```
-# on A
+# fail over, on B (add --force to the promotion only if A must not be used)
+lxc project promote-replica web
+lxc start --all --project web
+
+# fail back: on A
 lxc stop --all --force --project web
 lxc project demote-replica web
 # on B (it stays the leader until the copy back is done)
@@ -390,15 +402,8 @@ lxc project promote-replica web
 lxc start --all --project web
 ```
 
-On A, `--force` stops the old instances at once: their data is about to be replaced. On
-B, stop them cleanly so their data is consistent before it's copied back (add `--force`
-only for one that won't stop). Keep this order: LXD refuses the copy back once B is
-demoted ("Project on the remote cluster must be in leader mode").
-
-Then point your traffic back at A. A's replicator copies to B again on its schedule; the
-page shows the project **Protected** after the next copy.
-
-A guided failover, failback and planned move from the page come in a later release.
+Keep this order: LXD refuses the copy back once B is demoted ("Project on the remote
+cluster must be in leader mode").
 
 ## Advanced: proxies and certificates
 
@@ -485,9 +490,8 @@ and B's on any member of B.
    lxc replicator run web-hourly --project web
    ```
 
-   The last line makes the first copy now, instead of waiting for the hour. (Practise a
-   planned move and Fail back above use `to-site-b`, the name microcloud-ui gives it: use
-   `web-hourly`, or yours.) The schedule
+   The last line makes the first copy now, instead of waiting for the hour. (The commands under
+   [Fail back](#the-same-with-lxds-commands) use `to-site-b`: use `web-hourly`, or yours.) The schedule
    takes `@hourly`, `@daily` or a cron line such as `0 */6 * * *`. Not sure? Use
    `@hourly`.
 
@@ -512,6 +516,14 @@ there.
 - **The restore fails with "Profile … not found"** when failing back a project that uses
   the default project's profiles. Give the project its own profiles before you need them.
 - **Switching the page off doesn't stop the copies:** LXD runs them on its own schedule.
+- **A step that fails part-way says how far it got:** a stand-down whose last copy fails
+  leaves the instances stopped and the project still live there (stand down again, or
+  without a last copy); a take-over whose instances don't start is still a take-over
+  (start them from the Instances page); a copy back that fails can be run again.
+- **Long steps behind a proxy:** a stand-down with a last copy takes as long as the copy.
+  Behind a proxy with a short timeout the page may say it failed while it carries on: see
+  the Operations page and wait. A second step on the same project is refused while one
+  runs.
 - **A project made with `features.images=false` can't have its settings changed in LXD
   afterwards** (an LXD bug): Stop protecting and Stop being a standby fail on it. Protect
   projects that use LXD's default, `true`.

@@ -539,7 +539,8 @@ export interface ProjectReplication {
   /** how late its copies are against the alert's thresholds as set */
   late?: "warning" | "critical" | null;
   /** the other side, from its microcloud-ui (when the link was made in the app) */
-  peer?: { link: string; role: "leader" | "standby" | "" | "absent" };
+  /** ``running``: null when the other side doesn't say (an older microcloud-ui) */
+  peer?: { link: string; role: "leader" | "standby" | "" | "absent" | "none"; running?: number | null };
   /** on a leader: its instances that aren't on the standby, and what the standby lacks */
   missing?: { instance: string; reasons: string[] }[];
   supported?: boolean;
@@ -587,6 +588,17 @@ export const copyProjectNow = (project: string) => send<Started>("POST", rp(proj
 export const setReplicationSchedule = (project: string, replicator: string, schedule: string) =>
   send<{ schedule: string }>("PUT", rp(project, "schedule"), { replicator, schedule });
 export const unprotectProject = (project: string) => send<{ project: string }>("POST", rp(project, "unprotect"));
+export const takeOver = (project: string, start: boolean, force: boolean) =>
+  send<{ project: string; warning: string }>("POST", rp(project, "take-over"), { start, force });
+export const standDown = (project: string, lastCopy: boolean, forceStop: boolean, copiedBack = false) =>
+  send<{ project: string; copied: boolean }>("POST", rp(project, "stand-down"), {
+    last_copy: lastCopy,
+    force_stop: forceStop,
+    copied_back: copiedBack,
+  });
+export const stopForHandBack = (project: string, forceStop = false) =>
+  send<{ project: string }>("POST", rp(project, "stop-for-hand-back"), { force_stop: forceStop });
+export const copyBack = (project: string) => send<Started>("POST", rp(project, "copy-back"));
 export const acceptOffer = (link: string, project: string) =>
   send<{ project: string; problems: string[] }>("POST", "/api/replication/offers/accept", { link, project });
 export const fetchReplication = () => api<ReplicationView>("/api/replication");
