@@ -10,6 +10,8 @@ export interface Health {
   kubernetes?: boolean;
   /** Ceph maintenance (beta) switched on (D111) */
   ceph_maintenance?: boolean;
+  /** Disaster recovery (beta) switched on (D114) */
+  replication?: boolean;
 }
 
 /** Global role; "project": none, access only through ``grants`` (D81). */
@@ -60,7 +62,7 @@ export const ackAlert = (id: number) => send<AlertRow>("POST", `/api/alerts/${id
 export interface AlertRuleInfo {
   name: string;
   description: string;
-  /** the threshold it uses, if any (cert_days is in days, the rest in %) */
+  /** the threshold it uses, if any (cert_days is in days, replication in times the schedule, the rest in %) */
   threshold: string | null;
   for_seconds: number;
 }
@@ -482,6 +484,72 @@ export interface CephMaintenanceSetting {
 export const fetchCephMaintenanceSetting = () => api<CephMaintenanceSetting>("/api/settings/ceph-maintenance");
 export const updateCephMaintenanceSetting = (enabled: boolean) =>
   send<CephMaintenanceSetting>("PUT", "/api/settings/ceph-maintenance", { enabled });
+/** Disaster recovery (beta, D114): ``supported`` is null when LXD couldn't be asked. */
+export interface ReplicationSetting {
+  enabled: boolean;
+  supported: boolean | null;
+}
+export const fetchReplicationSetting = () => api<ReplicationSetting>("/api/settings/replication");
+export const updateReplicationSetting = (enabled: boolean) =>
+  send<ReplicationSetting>("PUT", "/api/settings/replication", { enabled });
+
+export interface ReplicationLink {
+  name: string;
+  description: string;
+  type: string;
+  addresses: string[];
+  projects: string[];
+  replicators: number;
+}
+export interface Replicator {
+  name: string;
+  link: string;
+  schedule: string;
+  /** seconds between runs at most; null: no schedule or one that can't be read */
+  interval: number | null;
+  last_run_at: number | null;
+  last_run_status: string;
+  failed: boolean;
+  /** LXD's warning for a failed run, e.g. "Replication of 1 out of 2 instances failed" */
+  warning: string;
+  last_success_at: number | null;
+  oldest_snapshot_at: number | null;
+}
+export interface ReplicationCheck {
+  kind: string;
+  name: string;
+  instances: string[];
+  text: string;
+  /** would stop a takeover or a failback (the alert's "not ready" says the same) */
+  blocking: boolean;
+}
+export type ReplicationState = "ok" | "failing" | "never" | "manual" | "unprotected" | "standby" | "unread" | "none";
+export interface ProjectReplication {
+  project: string;
+  role: "leader" | "standby" | "";
+  link: string;
+  replicators: Replicator[];
+  state: ReplicationState;
+  last_good: number | null;
+  age: number | null;
+  interval: number | null;
+  /** on a standby: how many instances have been copied here */
+  copies: number | null;
+  checks: ReplicationCheck[];
+  /** how late its copies are against the alert's thresholds as set */
+  late?: "warning" | "critical" | null;
+  supported?: boolean;
+}
+export interface ReplicationView {
+  supported: boolean;
+  links: ReplicationLink[];
+  projects: ProjectReplication[];
+  read_at: number;
+}
+export const fetchReplication = () => api<ReplicationView>("/api/replication");
+export const fetchProjectReplication = (project: string) =>
+  api<ProjectReplication>(`/api/replication/projects/${encodeURIComponent(project)}`);
+
 export const updateGeneralSettings = (name: string) => send<GeneralSettings>("PUT", "/api/settings/general", { name });
 
 export const fetchSignInSettings = () => api<SignInSettings>("/api/settings/sign-in");

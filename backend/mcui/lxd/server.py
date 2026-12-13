@@ -28,6 +28,8 @@ FEATURES: dict[str, tuple[str, ...]] = {
     "image_registries": ("image_registries",),  # LXD 6.10+
     # Kubernetes clusters' volumes through the guest's /dev/lxd, with a bearer token (D108)
     "kubernetes": ("devlxd_volume_management", "auth_bearer_devlxd"),  # LXD 6.6+
+    # disaster recovery between two clouds (D114)
+    "replication": ("cluster_links", "replicators", "project_replica_mode"),  # LXD 6.10+
 }
 
 

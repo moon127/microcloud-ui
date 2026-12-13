@@ -14,6 +14,7 @@ beforeEach(() => {
   vi.spyOn(api, "fetchChannels").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchHostDeviceSettings").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchCephMaintenanceSetting").mockReturnValue(new Promise(() => {}));
+  vi.spyOn(api, "fetchReplicationSetting").mockReturnValue(new Promise(() => {}));
 });
 afterEach(() => vi.restoreAllMocks());
 

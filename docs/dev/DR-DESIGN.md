@@ -1,7 +1,8 @@
 # Disaster recovery between two MicroClouds: design proposal
 
 **Status: approved by the owner (2026-12-13, D114), with the readiness check added;** all
-seven decisions as recommended. Built in phases R1–R3, tracked in `agents.md` Status.
+seven decisions as recommended. Built in phases R1–R3, tracked in `agents.md` Status. R1
+built 2026-12-13; the readiness check changed by what LXD does (2a).
 
 ## Why, and what it rests on
 
@@ -103,9 +104,20 @@ Profiles can be copied to the standby with a button (R2): safe to copy. Networks
 forwards and load balancers aren't: they depend on each site's uplink and addresses, so
 the app shows the difference and leaves creating them to the admin.
 
-**Not yet known, tested first:** what LXD does when a network or pool an instance names
-is missing on the standby (the copy refused, or made and then unable to start). The live
-check covers both before the readiness check's wording is fixed.
+**Found live (2026-12-13, `scripts/live/dr_replicators.py`, LXD 6.10.3):** LXD **refuses
+to copy** an instance whose network, storage pool or profile is missing on the standby, or
+whose fixed address doesn't fit the standby's network of that name. It copies the rest;
+the run is `Failed`, and the leader gets an LXD warning "Replicator run failed" on the
+replicator, "Replication of 3 out of 4 instances failed", saying neither which nor why (the
+durable operation says only "One or more child operations failed"). So a standby never
+holds a copy it couldn't start, and **the standby-side check mostly can't fire**: it
+catches only what goes after a copy (a profile, a shared volume). What's missing shows as
+failing copies on the leader, with LXD's count. R1 as built: the leader shows LXD's
+warning and a plain list of what to check; the standby shows its copies and any gap. **An
+open question for the owner:** naming the instance and the reason needs either the
+standby's list of copies on the leader's page (the apps exchanging that over the link,
+or a read-only credential for the other cloud), or LXD reporting each child operation's
+error (an upstream request).
 
 ### 3. Failover and failback (cluster admins)
 

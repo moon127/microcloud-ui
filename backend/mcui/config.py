@@ -233,6 +233,7 @@ DEFAULT_THRESHOLDS: dict[str, tuple[float, float]] = {
     "cert_days": (30, 7),
     "kubernetes_nodes": (85, 95),  # a node VM's CPU (an hour) or memory (15 minutes), %
     "kubernetes_claims": (85, 95),  # a Kubernetes claim's use, % of its size (D112)
+    "replication": (2, 4),  # a last good copy's age, in multiples of its schedule (D114)
 }
 
 
@@ -245,6 +246,10 @@ def threshold_problem(name: str, pair: tuple[float, float]) -> str | None:
     if name == "cert_days":
         if not 0 < crit < warn <= 3650:
             return "days left: critical below warning, both above 0"
+        return None
+    if name == "replication":
+        if not 1 <= warn < crit <= 100:
+            return "times the schedule: warning below critical, both between 1 and 100"
         return None
     if not 0 < warn < crit <= 100:
         return "percent: warning below critical, both between 0 and 100"

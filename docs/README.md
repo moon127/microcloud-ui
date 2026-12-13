@@ -22,6 +22,7 @@ examples.
 | [Host metrics](HOST-METRICS.md) | node_exporter on each host, for disks, memory and network |
 | [Ceph metrics](CEPH-METRICS.md) | Turning on Ceph's metrics, and reading the Ceph page (balance and capacity) |
 | [Ceph maintenance (beta)](CEPH-MAINTENANCE.md) | Ceph's warnings explained, why one disk fills first, what to do, and (if you allow it) doing it for you |
+| [Disaster recovery (beta)](DISASTER-RECOVERY.md) | Copies of your projects on a second MicroCloud: how fresh they are, whether it could take over, failing over and back |
 | [Kubernetes (beta)](KUBERNETES.md) | Clusters, apps, templates, networking, storage, monitoring, access and troubleshooting |
 | [Glossary](GLOSSARY.md) | MicroCloud, LXD, Ceph, OVN, Kubernetes and certificate terms, in a line each |
 

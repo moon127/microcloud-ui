@@ -50,6 +50,8 @@ DESCRIPTIONS: dict[str, str] = {
     "kubernetes_nodes": "Kubernetes (beta) nodes running hot: CPU over an hour, memory over "
     "15 minutes (%)",
     "kubernetes_claims": "Kubernetes (beta) claims filling up, as % of their size",
+    "replication": "Disaster recovery (beta): copies failing or late (times their schedule), "
+    "a project that couldn't take over, one live with nothing copying it",
 }
 THRESHOLD_OF = {"cert_expiry": "cert_days"}  # rule -> its threshold, when not its own name
 

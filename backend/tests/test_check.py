@@ -48,7 +48,7 @@ async def test_all_good(settings, lxd):
     # LXD 6 features are hidden on this 5.21 fixture, and said so
     lxd6 = (
         "image_registries, kubernetes, load_balancer_health_checks, load_balancer_pools, "
-        "placement_groups, snapshot_volumes"
+        "placement_groups, replication, snapshot_volumes"
     )
     assert f"Unavailable (hidden in the UI): {lxd6}" in out and out.endswith("Result: OK")
 

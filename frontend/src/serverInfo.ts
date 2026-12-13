@@ -6,13 +6,15 @@ import { fetchHealth } from "./api";
  *   tab's title, so two clouds open side by side can be told apart. Set on Settings;
  * - the experimental features switched on (D101), whose pages are shown only then;
  * - whether Kubernetes (beta) is on (D105): its menu entry and pages only then;
- * - whether Ceph maintenance (beta) is on (D111): the Ceph page's Maintenance tab. */
+ * - whether Ceph maintenance (beta) is on (D111): the Ceph page's Maintenance tab;
+ * - whether disaster recovery (beta) is on (D114): its page and the project section. */
 export const DEFAULT_NAME = "microcloud-ui";
 
 let current = DEFAULT_NAME;
 let experimental: string[] = [];
 let kubernetes = false;
 let cephMaintenance = false;
+let replication = false;
 let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
@@ -27,6 +29,7 @@ function load() {
       experimental = h.experimental ?? [];
       kubernetes = !!h.kubernetes;
       cephMaintenance = !!h.ceph_maintenance;
+      replication = !!h.replication;
       setInstanceName(h.name ?? DEFAULT_NAME);
     })
     .catch(() => undefined); // the default will do
@@ -39,6 +42,7 @@ export function resetInstanceName() {
   experimental = [];
   kubernetes = false;
   cephMaintenance = false;
+  replication = false;
   setInstanceName(DEFAULT_NAME);
 }
 
@@ -99,5 +103,20 @@ export function useCephMaintenance(): boolean {
 /** Switched on or off on Settings: the tab follows at once (D111). */
 export function setCephMaintenance(on: boolean) {
   cephMaintenance = on;
+  listeners.forEach((l) => l());
+}
+
+/** Disaster recovery (beta) switched on (D114). */
+export function useReplication(): boolean {
+  const on = useSyncExternalStore(subscribe, () => replication);
+  useEffect(() => {
+    void load();
+  }, []);
+  return on;
+}
+
+/** Switched on or off on Settings: the menu follows at once (D114). */
+export function setReplication(on: boolean) {
+  replication = on;
   listeners.forEach((l) => l());
 }

@@ -977,6 +977,18 @@ async def ceph_maintenance(ctx: Context) -> list[Alert]:
     return found
 
 
+async def replication(ctx: Context) -> list[Alert]:
+    """Disaster recovery (D114), when it's switched on: copies failing, a last good copy
+    older than its schedule allows (multiples of its interval), a project that couldn't
+    take over or come back, one live with nothing copying it."""
+    r = getattr(ctx.services, "replication", None)
+    if r is None or not r.enabled():
+        return []
+    from mcui.replication import alerts as rep_alerts
+
+    return await rep_alerts.alerts(ctx, await r.read())
+
+
 async def kubernetes_nodes(ctx: Context) -> list[Alert]:
     """Kubernetes nodes running hot (D109): a node VM's CPU over an hour, or its memory
     over 15 minutes, against the thresholds (%)."""
@@ -1015,6 +1027,7 @@ RULES: dict[str, tuple[Rule, float]] = {
     "ceph_maintenance": (ceph_maintenance, 0),
     "kubernetes_nodes": (kubernetes_nodes, 0),  # its own averages are the wait
     "kubernetes_claims": (kubernetes_claims, 0),
+    "replication": (replication, 0),
 }
 
 

@@ -28,6 +28,8 @@ export const PAGES: {
   experimental?: string[];
   /** Kubernetes (beta) switched on for this shot only (D105) */
   kubernetes?: boolean;
+  /** disaster recovery (beta, D114) switched on for this shot */
+  replication?: boolean;
   /** Ceph maintenance (beta, D111) switched on for this shot */
   cephMaintenance?: boolean;
   prepare?: (p: Page) => Promise<void>;
@@ -263,6 +265,8 @@ export const PAGES: {
     },
     kubernetes: true,
   },
+  { file: "dr-overview.png", path: "/disaster-recovery", wait: "Linked MicroClouds", full: true, replication: true },
+  { file: "dr-project.png", path: "/projects/web", wait: "Copied to site-b", prepare: async (t) => { await t.getByRole("figure", { name: "Age of web's last good copy" }).waitFor(); await t.getByRole("region", { name: "Disaster recovery" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, replication: true },
   { file: "k3s-app-storage.png", path: "/kubernetes/lab/apps/shop/web", wait: "listening on :8080", prepare: async (t) => { await t.getByRole("region", { name: "Storage" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
   { file: "k3s-storage.png", path: "/kubernetes/lab/storage", wait: "wiki-data-before-upgrade", kubernetes: true },
   { file: "k3s-shares.png", path: "/kubernetes/lab/storage", wait: "wiki-data-before-upgrade", prepare: async (t) => { await t.getByRole("button", { name: "Add a network share" }).click(); const f = t.getByRole("form", { name: "Add a network share" }); await f.getByLabel("Name", { exact: true }).fill("tv"); await f.getByLabel("Kind").selectOption("smb"); await f.getByLabel(/^Server/).fill("nas.home.example.com"); await f.getByLabel(/^Share/).fill("media/tv"); await f.getByLabel("Username").fill("k3s-media"); await t.getByRole("region", { name: "Network shares" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
@@ -285,6 +289,7 @@ async function main() {
   let experimental: string[] = [];
   let kubernetes = false;
   let cephMaintenance = false;
+  let replication = false;
   try {
     const ctx = await browser.newContext({ viewport: { width: 1680, height: 1000 }, colorScheme: LIGHT ? "light" : "dark", timezoneId: "UTC", locale: "en-GB" });
     await ctx.addInitScript(`{ const t = ${NOW * 1000}; Date.now = () => t; }`);
@@ -293,7 +298,7 @@ async function main() {
       if (anonymous && new URL(req.url()).pathname === "/api/auth/me")
         return route.fulfill({ status: 401, json: { detail: "not logged in" } });
       let body = answer(req.method(), new URL(req.url()));
-      if (new URL(req.url()).pathname === "/api/health") body = { ...(body as object), experimental, kubernetes, ceph_maintenance: cephMaintenance };
+      if (new URL(req.url()).pathname === "/api/health") body = { ...(body as object), experimental, kubernetes, ceph_maintenance: cephMaintenance, replication };
       if (body === undefined) {
         missing.add(new URL(req.url()).pathname);
         return route.fulfill({ status: 404, json: { detail: "not in the demo" } });
@@ -313,6 +318,7 @@ async function main() {
       experimental = page.experimental ?? [];
       kubernetes = !!page.kubernetes;
       cephMaintenance = !!page.cephMaintenance;
+      replication = !!page.replication;
       const tab = await ctx.newPage();
       await tab.goto(base.replace(/\/$/, "") + page.path, { waitUntil: "networkidle" });
       if (page.wait) await tab.getByText(page.wait).first().waitFor();

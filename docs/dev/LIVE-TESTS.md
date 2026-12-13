@@ -418,3 +418,18 @@ standby works; with the project's own profiles the whole cycle works. The REST b
 `PUT /1.0/replicators/<r>/state` (run), `PUT /1.0/projects/<p>/state` (promote or demote),
 `replica_mode` on projects, all as operations.
 
+The Disaster recovery page, R1 (2026-12-13, `scripts/live/dr_replicators.py`, LXD 6.10.3
+in the two DR clouds, two scratch apps; OSDs ≤61%, all removed, the rig taken down after):
+passes. A link both ways; `drp` the leader on A with `r1` (`schedule=@hourly`, read by the
+app as 3600 s), the standby on B. With B lacking a bridge network, a pool and a profile
+that three of A's four containers use, **LXD copied only the fourth**: the run exits 1
+("One or more child operations failed"), `last_run_status` is `Failed`, and A gets an LXD
+warning *Replicator run failed* on the replicator, "Replication of 3 out of 4 instances
+failed" (neither which nor why; nothing on B). A's page: `failing`, with that warning; B's:
+the standby, 1 copy, no gaps. With the network (on another subnet), pool and profile made
+on B (a profile can be made in a standby project), the container with a fixed address
+outside B's subnet still isn't copied; with the same subnet, all four are, A's page `ok`,
+B's 4 copies and ready. A new container on A with a profile B lacks: A's alert
+`replication` "Copies of project drp are failing", linked to `/projects/drp#disaster-recovery`.
+`last_run_status` values seen: `Completed`, `Failed`.
+

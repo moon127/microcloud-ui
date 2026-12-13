@@ -7,8 +7,10 @@ import {
   fetchGeneralSettings,
   fetchCephMaintenanceSetting,
   fetchKubernetesSetting,
+  fetchReplicationSetting,
   updateCephMaintenanceSetting,
   updateKubernetesSetting,
+  updateReplicationSetting,
   fetchSignInSettings,
   saveOidcProvider,
   updateGeneralSettings,
@@ -31,7 +33,7 @@ import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
 import { useHashScroll } from "../../hashScroll";
-import { setCephMaintenance, setInstanceName, setKubernetes } from "../../serverInfo";
+import { setCephMaintenance, setInstanceName, setKubernetes, setReplication } from "../../serverInfo";
 import Notifications from "./Notifications";
 
 /** How long ago a timestamp (seconds) was, roughly. */
@@ -70,6 +72,7 @@ export default function SettingsPage() {
       <SignIn />
       <Kubernetes />
       <CephMaintenance />
+      <Replication />
       <Notifications />
       {s.data && <HostDevices key={JSON.stringify(s.data)} s={s.data} />}
     </>
@@ -94,6 +97,11 @@ function Alerts({ s }: { s: AlertSettingsView }) {
       if (!Number.isFinite(warn) || !Number.isFinite(crit)) return setProblem(`${name}: numbers only`);
       if (name === "cert_days" ? crit > warn : crit < warn) return setProblem(`${name}: critical must be past warning`);
       // as the server checks (config.threshold_problem)
+      if (name === "replication") {
+        if (!(warn >= 1 && crit <= 100 && warn < crit))
+          return setProblem(`${name}: times the schedule, warning below critical, between 1 and 100`);
+        continue;
+      }
       if (name === "cert_days" ? !(crit > 0 && warn <= 3650) : !(warn > 0 && crit <= 100))
         return setProblem(name === "cert_days" ? `${name}: days above 0` : `${name}: percent between 0 and 100`);
     }
@@ -108,8 +116,9 @@ function Alerts({ s }: { s: AlertSettingsView }) {
       <h2>Alerts</h2>
       <p className="muted">
         Checked every {s.interval_seconds} seconds{s.enabled ? "" : " (switched off in the config file)"}; cleared alerts
-        are kept {s.retention_days} days. Percentages, except certificates: days left. An alert fires once its condition
-        has held for the time shown, and clears 2 points below its threshold.
+        are kept {s.retention_days} days. Percentages, except certificates (days left) and disaster recovery (times a project&apos;s
+        copy schedule). An alert fires once its condition has held for the time shown, and clears 2 points below its threshold
+        (disaster recovery: a quarter of the schedule).
       </p>
       <div className="scroll">
         <table>
@@ -813,6 +822,53 @@ function CephMaintenance() {
           {locked && (
             <p className="muted" id="ceph-maintenance-locked">
               It can&apos;t be switched off now: {locked}.
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Disaster recovery (beta, D114): off by default; on only where LXD has replicators. It
+ *  can go off at any time: LXD keeps copying, the app stops watching. */
+function Replication() {
+  const { run, version } = useActions();
+  const s = useApi(`settings:replication:${version}`, fetchReplicationSetting);
+  const [busy, setBusy] = useState(false);
+  const on = !!s.data?.enabled;
+  const unsupported = s.data?.supported === false && !on;
+  return (
+    <section aria-label="Disaster recovery">
+      <h2 id="disaster-recovery">
+        Disaster recovery <span className="beta-badge">beta</span>
+      </h2>
+      {s.error && <p role="alert">{s.error}</p>}
+      {s.data && (
+        <>
+          <label>
+            <input
+              type="checkbox"
+              checked={on}
+              disabled={unsupported || busy}
+              aria-describedby={unsupported ? "dr-beta dr-unsupported" : "dr-beta"}
+              onChange={(e) => {
+                const want = e.target.checked;
+                setBusy(true);
+                void run(want ? "Switch disaster recovery on" : "Switch disaster recovery off", () =>
+                  updateReplicationSetting(want).then((r) => setReplication(r.enabled)),
+                ).finally(() => setBusy(false));
+              }}
+            />{" "}
+            Projects copied to a second MicroCloud: how fresh each copy is, whether the other side could take over, and alerts
+          </label>
+          <p className="muted" id="dr-beta">
+            Beta: supported, and reviewed and tested like the rest, but tried on real clusters less. It shows what LXD&apos;s
+            cluster links and replicators are doing; switching it on or off changes nothing in LXD.
+          </p>
+          {unsupported && (
+            <p className="muted" id="dr-unsupported">
+              Not available here: it needs LXD 6.10 or later (MicroCloud 3.4).
             </p>
           )}
         </>

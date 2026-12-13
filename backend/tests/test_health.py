@@ -31,6 +31,7 @@ async def test_health_ok(services):
         "experimental": [],
         "kubernetes": False,
         "ceph_maintenance": False,
+        "replication": False,
     }
 
 

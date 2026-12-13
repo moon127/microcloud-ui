@@ -10,6 +10,8 @@ import { asConfig } from "../instance/state";
 import { useAccess } from "../../access";
 import { useHashScroll } from "../../hashScroll";
 import Notifications from "./Notifications";
+import ProjectProtection from "../replication/ProjectProtection";
+import { useReplication } from "../../serverInfo";
 import Restrictions from "./Restrictions";
 
 export default function ProjectPage() {
@@ -23,6 +25,7 @@ export default function ProjectPage() {
   const [problem, setProblem] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
   const admin = access.clusterAdmin;
+  const dr = useReplication(); // disaster recovery (beta, D114)
   const p = proj.data;
   const isDefault = name === "default";
   useHashScroll(p);
@@ -81,6 +84,7 @@ export default function ProjectPage() {
           />
           {problem && <p role="alert">{problem}</p>}
           <p className="muted">Used by {p.used_by.length} objects (instances, profiles, images, volumes, networks).</p>
+          {dr && <ProjectProtection project={name} />}
           {access.can(name, "manage") && <Notifications project={name} />}
         </>
       )}

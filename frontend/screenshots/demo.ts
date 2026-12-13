@@ -5,6 +5,7 @@
 // on MicroCloud 2.x (LXD 5.21) the same pages appear without them.
 import { K3S_DEMO, K3S_DEMO_POST, K3S_NODE_METRICS } from "../src/pages/kubernetes/demo.ts";
 import { CEPHCARE_DEMO } from "../src/pages/ceph/demo.ts";
+import { replicationAge, replicationDemo } from "../src/pages/replication/demo.ts";
 import type {
   AuditEntry,
   AlertRow,
@@ -257,7 +258,7 @@ export const ALERTS_HISTORY: AlertRow[] = [
 const THRESHOLDS: Record<string, [number, number]> = {
   ceph_raw: [75, 85], ceph_pool: [80, 90], local_pool: [80, 90], host_fs: [85, 95], host_memory: [90, 95], instance_rootfs: [90, 95],
   project_limits: [90, 98], ovn_uplink: [80, 95], network_addresses: [80, 95], cert_days: [30, 7],
-  kubernetes_nodes: [85, 95],
+  kubernetes_nodes: [85, 95], replication: [2, 4],
 };
 const RULE_INFO: [string, string, string | null, number][] = [
   ["ceph_health", "Ceph's own health checks (OSD nearfull, down, degraded, slow...)", null, 0],
@@ -282,6 +283,7 @@ const RULE_INFO: [string, string, string | null, number][] = [
   ["kubernetes", "Kubernetes (beta): newer k3s releases, stopped upgrades, newer images", null, 0],
   ["ceph_maintenance", "Ceph maintenance (beta): a disk at backfillfull, little room left, the balancer left off, Ceph unreadable, an action stopped partway", null, 0],
   ["kubernetes_nodes", "Kubernetes (beta) nodes running hot: CPU over an hour, memory over 15 minutes (%)", "kubernetes_nodes", 0],
+  ["replication", "Disaster recovery (beta): copies failing or late (times their schedule), a project that couldn't take over, one live with nothing copying it", "replication", 0],
 ];
 /** Where alerts go (D94): the kinds as the backend lists them, and a few channels. */
 const NOTIFY_KINDS = {
@@ -1044,6 +1046,8 @@ export function answer(method: string, url: URL): unknown {
     "/api/settings/general": { name: "microcloud-ui", default: "microcloud-ui" },
     "/api/settings/kubernetes": { enabled: false, clusters: [] },
     "/api/settings/ceph-maintenance": { enabled: true, locked: "" },
+    "/api/settings/replication": { enabled: true, supported: true },
+    "/api/replication": replicationDemo(NOW),
     "/api/settings/sign-in": {
       require_2fa: "admins",
       break_glass: "admin",
@@ -1108,7 +1112,15 @@ export function answer(method: string, url: URL): unknown {
     const rows = s.get("state") === "history" ? ALERTS_HISTORY : ALERTS_ACTIVE;
     return signedIn.role === "project" ? rows.filter((a) => a.project !== null && mine(a.project)) : rows;
   }
+  if (p === "/api/metrics/query" && s.get("name") === "mcui_replication_age_seconds")
+    return replicationAge(NOW, Number(s.get("range") ?? 3600), Object.fromEntries(s.getAll("match").map((x) => x.split("=", 2))));
   if (p === "/api/metrics/query") return query(s);
+  const m0 = /^\/api\/replication\/projects\/([^/]+)$/.exec(p);
+  if (m0) {
+    const name = decodeURIComponent(m0[1]);
+    const found = replicationDemo(NOW).projects.find((x) => x.project === name);
+    return { supported: true, ...(found ?? { project: name, role: "", link: "", replicators: [], state: "none", last_good: null, age: null, interval: null, copies: null, checks: [] }) };
+  }
   if (p === "/api/metrics/top") {
     const t = top(s.get("metric") ?? "cpu", signedIn.role === "project" ? mine : undefined);
     return t;

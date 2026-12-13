@@ -96,4 +96,17 @@ describe("demo cluster", () => {
     // 192.0.2.0/24 and 198.51.100.0/24 are documentation ranges; 10.x are private instance addresses
     expect(ips.filter((a) => !/^(192\.0\.2|198\.51\.100|10)\./.test(a))).toEqual([]);
   });
+
+  it("answers disaster recovery's page, a project's section and its graph (D114)", () => {
+    const v = get("/api/replication") as { projects: { project: string; role: string }[] };
+    expect(v.projects.map((p) => `${p.project}:${p.role}`)).toEqual(["lab:standby", "web:leader"]);
+    expect((get("/api/replication/projects/web") as { state: string }).state).toBe("ok");
+    expect((get("/api/replication/projects/default") as { state: string }).state).toBe("none");
+    const age = answer("GET", new URL("http://demo/api/metrics/query?name=mcui_replication_age_seconds&match=project%3Dweb&range=86400")) as QueryResult;
+    const values = age.series[0].points.map(([, v]) => v);
+    expect(Math.max(...values)).toBeGreaterThan(3600); // the missed copy
+    expect(Math.min(...values)).toBeLessThan(300);
+    const none = answer("GET", new URL("http://demo/api/metrics/query?name=mcui_replication_age_seconds&match=project%3Dlab&range=3600")) as QueryResult;
+    expect(none.series).toEqual([]);
+  });
 });

@@ -62,6 +62,8 @@ class Services:
     kubernetes: Any = None
     # Ceph maintenance (D110, D111): made at every start, answering only when it's on
     ceph_maintenance: Any = None
+    # Disaster recovery (D114): made at every start, answering only when it's on
+    replication: Any = None
     _housekeeping: asyncio.Task[None] | None = None
     _alerting: asyncio.Task[None] | None = None
 

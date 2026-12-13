@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from mcui import __version__, ceph_maintenance, experimental, instance, kubernetes
+from mcui import __version__, ceph_maintenance, experimental, instance, kubernetes, replication
 from mcui.api import (
     acls,
     admin_settings,
@@ -139,6 +139,8 @@ def create_app(
             "kubernetes": kubernetes.switch.is_on(services),
             # Ceph maintenance (beta, D111): its tab is shown only when it's on
             "ceph_maintenance": ceph_maintenance.switch.is_on(services),
+            # Disaster recovery (beta, D114): its page is shown only when it's on
+            "replication": replication.switch.is_on(services),
         }
 
     app.include_router(auth.router)
@@ -181,6 +183,10 @@ def create_app(
     ceph_maintenance.setup(services)
     app.include_router(ceph_maintenance.router, dependencies=ceph_maintenance.ON)
     app.include_router(ceph_maintenance.switch.router)
+    # Disaster recovery (beta, D114): the same
+    replication.setup(services)
+    app.include_router(replication.router, dependencies=replication.ON)
+    app.include_router(replication.switch.router)
 
     if static_dir is not None and (static_dir / "index.html").is_file():
         root = static_dir.resolve()
