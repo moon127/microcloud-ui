@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import Confirm from "../../Confirm";
+import ClaimUse from "./ClaimUse";
 import { useApi } from "../../useApi";
 import StackPicker, { STACK_NAME } from "./StackPicker";
 import {
@@ -52,7 +53,7 @@ export default function StoragePage() {
       {got.error && <p role="alert">{got.error}</p>}
       {got.data && (
         <>
-          <Claims project={project} claims={got.data.claims} manage={manage} snapshots={got.data.snapshots_supported} drivers={got.data.share_drivers ?? {}} />
+          <Claims project={project} claims={got.data.claims} manage={manage} snapshots={got.data.snapshots_supported} drivers={got.data.share_drivers ?? {}} levels={got.data.claim_levels} />
           <Shares project={project} manage={manage} />
           <Snapshots project={project} snaps={got.data.snapshots} supported={got.data.snapshots_supported} manage={manage} />
         </>
@@ -69,12 +70,14 @@ function Claims({
   manage,
   snapshots,
   drivers,
+  levels,
 }: {
   project: string;
   claims: ClaimRow[];
   manage: boolean;
   snapshots: boolean;
   drivers: Partial<Record<"nfs" | "smb", boolean>>;
+  levels?: number[];
 }) {
   const { run } = useActions();
   const clusterAdmin = useAccess().clusterAdmin;
@@ -96,6 +99,7 @@ function Claims({
                 <th>Stack</th>
                 <th>Claim</th>
                 <th>Size</th>
+                <th>Used</th>
                 <th>Class</th>
                 <th>Used by</th>
                 <th>LXD volume</th>
@@ -133,6 +137,9 @@ function Claims({
                         (growing{c.capacity_gib ? ` from ${gib(c.capacity_gib)}` : ""})
                       </span>
                     )}
+                  </td>
+                  <td>
+                    <ClaimUse c={c} levels={levels} />
                   </td>
                   <td>{c.class}</td>
                   <td>{c.used_by.length ? c.used_by.join(", ") : <span className="muted">none</span>}</td>

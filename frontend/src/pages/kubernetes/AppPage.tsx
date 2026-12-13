@@ -4,6 +4,7 @@ import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import { ApiError } from "../../api";
 import Confirm from "../../Confirm";
+import AppVolumes from "./AppVolumes";
 import { CpuCell, MemoryCell, PodGraphs } from "./HotPods";
 import { useApi } from "../../useApi";
 import {
@@ -317,6 +318,7 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
         </section>
       )}
       {d.runs && <Runs runs={d.runs} cron={cron} />}
+      <AppVolumes project={project} stack={d.stack} vols={d.volumes ?? []} manage={manage} history={d.history !== false} levels={d.claim_levels} />
       <h2>Pods</h2>
       {d.pods.length === 0 ? (
         <p className="muted">{batch ? "None: a run's pods are kept with it." : "None running."}</p>

@@ -50,6 +50,15 @@ describe("VolumesPage", () => {
     vi.spyOn(api, "fetchMembers").mockResolvedValue([member("m1"), member("m2")]);
   });
 
+  it("a Kubernetes claim's volume names its claim and app (D112)", async () => {
+    localStorage.setItem("mcui.project", "lab");
+    const k = { project: "lab", namespace: "shop", claim: "db-data", apps: ["db"], managed: true };
+    vi.spyOn(api, "fetchVolumes").mockResolvedValue([volume({ name: "csi-1234", pool: "remote", description: "", kubernetes: k })]);
+    routes("/storage/volumes");
+    expect(await screen.findByRole("link", { name: "shop/db-data" })).toHaveAttribute("href", "/kubernetes/lab/storage");
+    expect(screen.getByRole("link", { name: "db" })).toHaveAttribute("href", "/kubernetes/lab/apps/shop/db");
+  });
+
   it("lists volumes, filters by pool, creates on a local pool's member", async () => {
     localStorage.setItem("mcui.project", "lab");
     vi.spyOn(api, "fetchVolumes").mockResolvedValue([
@@ -153,6 +162,16 @@ describe("VolumePage", () => {
         devices: n === "web" ? { data: { type: "disk", pool: "local", source: "data", path: "/srv" }, eth0: { type: "nic" } } : {},
       } as unknown as api.InstanceFull),
     );
+  });
+
+  it("a Kubernetes claim's volume says so (D112)", async () => {
+    const k = { project: "lab", namespace: "shop", claim: "db-data", apps: [], managed: true };
+    vi.spyOn(api, "fetchVolume").mockResolvedValue({ ...detail(), name: "csi-1234", kubernetes: k });
+    vi.spyOn(api, "fetchVolumeSnapshots").mockResolvedValue([]);
+    routes("/storage/volumes/lab/local/csi-1234");
+    expect(await screen.findByText("Kubernetes")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "shop/db-data" })).toBeInTheDocument();
+    expect(screen.getByText("(no app uses it now)")).toBeInTheDocument();
   });
 
   it("edits settings, snapshots and attachments", async () => {

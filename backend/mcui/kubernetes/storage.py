@@ -123,17 +123,19 @@ async def snapshots(k: Kube) -> list[dict[str, Any]] | None:
 
 
 async def claims(
-    k: Kube, apps_of: dict[tuple[str, str], set[str]] | None = None
+    k: Kube, apps_of: dict[tuple[str, str], set[str]] | None = None, namespace: str = ""
 ) -> list[dict[str, Any]]:
-    """Every claim outside Kubernetes' own namespaces: its size, class, state, the pods
-    (by app) using it, and ``apps_of``'s apps (scaled to none, say), its LXD volume,
-    whether it's in a stack the app made, and its snapshots' count."""
+    """Every claim outside Kubernetes' own namespaces (or in ``namespace`` only): its
+    size, class, state, the pods (by app) using it, and ``apps_of``'s apps (scaled to
+    none, say), its LXD volume, whether it's in a stack the app made, and its snapshots'
+    count."""
+    where = f"/api/v1/namespaces/{name(namespace)}" if namespace else "/api/v1"
     nss = {
         str((n.get("metadata") or {}).get("name")): (n.get("metadata") or {}).get("labels") or {}
         for n in await _items(k, "/api/v1/namespaces")
     }
     users: dict[tuple[str, str], set[str]] = {}
-    for p in await _items(k, "/api/v1/pods"):
+    for p in await _items(k, f"{where}/pods"):
         meta = p.get("metadata") or {}
         app = ((meta.get("labels") or {}).get("app.kubernetes.io/name")) or meta.get("name")
         for v in (p.get("spec") or {}).get("volumes") or []:
@@ -143,7 +145,7 @@ async def claims(
     for key, names in (apps_of or {}).items():
         users.setdefault(key, set()).update(names)
     out = []
-    for c in await _items(k, "/api/v1/persistentvolumeclaims"):
+    for c in await _items(k, f"{where}/persistentvolumeclaims"):
         meta, spec, st = c.get("metadata") or {}, c.get("spec") or {}, c.get("status") or {}
         ns = str(meta.get("namespace"))
         if ns in SYSTEM:
@@ -159,6 +161,8 @@ async def claims(
                 "managed": nss.get(ns, {}).get("app.kubernetes.io/managed-by") == "microcloud-ui",
                 "class": spec.get("storageClassName", ""),
                 "access": list(spec.get("accessModes") or []),
+                # a raw block device, not a filesystem: never measured (D112)
+                "block": spec.get("volumeMode") == "Block",
                 "phase": st.get("phase", ""),
                 "size_gib": req,
                 "capacity_gib": has,

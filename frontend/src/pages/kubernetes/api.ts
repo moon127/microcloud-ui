@@ -356,6 +356,12 @@ export interface AppDetail extends AppSummary {
   runs?: RunRow[] | null;
   /** its image's last update check (K5d); null: not checked yet */
   update?: ImageUpdate | null;
+  /** its claims (D112) */
+  volumes?: AppVolume[];
+  /** whether their use is kept over time (metric collection on) */
+  history?: boolean;
+  /** the claim alert's warning and critical levels (%), as Settings has them */
+  claim_levels?: number[];
 }
 
 /** The last check of a cluster's apps' images (K5d), by "stack/app". */
@@ -405,6 +411,19 @@ export interface ClaimRow {
   source?: string;
   /** made from the cluster's share of this name (K5c part 3) */
   cluster_share?: string;
+  /** how full it is (D112), from the nodes: null when no running pod mounts it */
+  size_bytes?: number;
+  used_bytes?: number | null;
+  used_pct?: number | null;
+  mounted?: boolean;
+  /** a raw block device: never measured */
+  block?: boolean;
+}
+/** One of an app's claims (D112): where it's mounted, and when it may fill. */
+export interface AppVolume extends ClaimRow {
+  mounts: { container: string; path: string; read_only: boolean; device?: boolean }[];
+  /** days until full at last week's rate; null: not growing, or too little history */
+  full_in_days?: number | null;
 }
 export interface SnapshotRow {
   namespace: string;
@@ -424,6 +443,8 @@ export interface Volumes {
   claims: ClaimRow[];
   snapshots: SnapshotRow[];
   snapshots_supported: boolean;
+  /** the claim alert's warning and critical levels (%), as Settings has them (D112) */
+  claim_levels?: number[];
 }
 const sp = (project: string, stack: string) => `${p(project)}/stacks/${encodeURIComponent(stack)}`;
 export const fetchVolumes = (project: string) => api<Volumes>(`${p(project)}/storage`);

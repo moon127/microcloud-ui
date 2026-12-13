@@ -956,6 +956,16 @@ async def kubernetes(ctx: Context) -> list[Alert]:
     return found
 
 
+async def kubernetes_claims(ctx: Context) -> list[Alert]:
+    """Kubernetes claims filling up (D112): a claim's use against the thresholds (% of
+    its size), from the last read of the clusters' nodes."""
+    k = getattr(ctx.services, "kubernetes", None)
+    if k is None or not k.enabled():
+        return []
+    found: list[Alert] = await k.claim_alerts(ctx)
+    return found
+
+
 async def ceph_maintenance(ctx: Context) -> list[Alert]:
     """Ceph maintenance's alerts (D110, D111), when it's switched on: a disk at
     backfillfull, little room left, the balancer left off, Ceph unreadable, an action
@@ -1004,6 +1014,7 @@ RULES: dict[str, tuple[Rule, float]] = {
     "kubernetes": (kubernetes, 0),
     "ceph_maintenance": (ceph_maintenance, 0),
     "kubernetes_nodes": (kubernetes_nodes, 0),  # its own averages are the wait
+    "kubernetes_claims": (kubernetes_claims, 0),
 }
 
 

@@ -31,6 +31,7 @@ from mcui.auth import policy
 from mcui.kubernetes import (
     addresses,
     certs,
+    claimusage,
     dnstest,
     health,
     helm,
@@ -254,6 +255,13 @@ class K3s:
         # what pods use (K5m): written to the app's metric store when it has one
         self.metric_store: Any = None
         self._usage_task: asyncio.Task[None] | None = None
+        self._claims_task: asyncio.Task[None] | None = None
+        # each live cluster's claims as last read, with how full they are (D112), and
+        # (when read, a node didn't answer)
+        self.claims_now: dict[str, list[dict[str, Any]]] = {}
+        self._claims_read: dict[str, tuple[float, bool]] = {}
+        # when each claim fills, as last worked out: (at, days) (review)
+        self._estimates: dict[tuple[str, str, str], tuple[float, float | None]] = {}
         self._usage_rates = podusage.Rates()
         # a cluster's own health (D109): known k3s fixes applied, its charts failing
         self._health: dict[str, dict[str, Any]] = {}
@@ -311,14 +319,19 @@ class K3s:
             self._usage_task = asyncio.create_task(self.usage_loop())  # K5m
         if self._health_task is None or self._health_task.done():
             self._health_task = asyncio.create_task(self.health_loop())  # D109
+        if self._claims_task is None or self._claims_task.done():
+            self._claims_task = asyncio.create_task(self.claims_loop())  # D112
 
     async def pause(self) -> None:
         """Switched off (D105): its background work stopped, ready to start again."""
         lbs, access, usage = self._lbs_task, self._access_loop, self._usage_task
-        hl = self._health_task
+        hl, cl = self._health_task, self._claims_task
         self._lbs_task = self._access_loop = self._usage_task = self._health_task = None
+        self._claims_task = None
         self._health.clear()  # switched on again: looked at afresh (review)
-        for task in (lbs, access, usage, hl, *self._access_task.values()):
+        self.claims_now.clear()
+        self._claims_read.clear()
+        for task in (lbs, access, usage, hl, cl, *self._access_task.values()):
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -332,7 +345,13 @@ class K3s:
         await self.stacks.aclose()  # its clients are made again when next needed
 
     async def aclose(self) -> None:
-        for task in (self._lbs_task, self._access_loop, self._usage_task, self._health_task):
+        for task in (
+            self._lbs_task,
+            self._access_loop,
+            self._usage_task,
+            self._health_task,
+            self._claims_task,
+        ):
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -1639,6 +1658,7 @@ class K3s:
         self.db.execute("DELETE FROM kube_clusters WHERE project = ?", (project,))
         self._status.pop(project, None)
         await self.stacks.forget(project)  # its API client goes too
+        self._drop_claims(project)  # its claims no longer named or alerted on (review)
 
     # --- adding and removing nodes (K5g) ------------------------------------------------
 
@@ -2632,6 +2652,144 @@ class K3s:
             except Exception as e:  # noqa: BLE001 - one cluster never stops the rest
                 log.info("k3s pod usage in %s: %s", row["project"], e)
         return written
+
+    async def claims_loop(self) -> None:
+        """How full each claim is, every ``claimusage.EVERY`` seconds for each cluster
+        that's up (D112): kept for the alert, written for the graphs; never ends quietly."""
+        while True:
+            await self.claims_once()
+            await asyncio.sleep(claimusage.EVERY)
+
+    def _drop_claims(self, project: str) -> None:
+        self.claims_now.pop(project, None)
+        self._claims_read.pop(project, None)
+        for key in [k for k in self._estimates if k[0] == project]:
+            del self._estimates[key]
+
+    def _live_projects(self) -> set[str]:
+        return {r["project"] for r in self.rows() if r["state"] in LIVE}
+
+    async def claims_once(self) -> int:
+        """One read of every live cluster's claims; samples written. A cluster that can't
+        be read keeps its last figures (its alerts are held, not cleared, then said to be
+        unknown once they're old); a failed write never stops the loop (review)."""
+        written = 0
+        live = self._live_projects()
+        for gone in [p for p in self.claims_now if p not in live]:
+            self._drop_claims(gone)
+        for p in sorted(live):
+            try:
+                rows, partial = await asyncio.wait_for(
+                    self.stacks.claims_round(p), timeout=claimusage.EVERY - 5
+                )
+                self.claims_now[p] = rows
+                self._claims_read[p] = (self.clock(), partial)
+                found = claimusage.samples(p, rows)
+                if found and self.metric_store is not None:
+                    written += await self.metric_store.write(int(self.clock()), found)
+            except Exception as e:  # noqa: BLE001 - one cluster never stops the rest
+                log.info("k3s claim usage in %s: %s", p, e)
+        return written
+
+    async def claim_alerts(self, ctx: Any) -> list[Alert]:
+        """For the core rule ``kubernetes_claims`` (D112): a claim at the rule's
+        thresholds (% of its size), from the last read. Linked to its app, else the
+        cluster's Storage page. Read too long ago, or a claim not seen because its node
+        didn't answer: held as unknown, neither raised nor cleared (review)."""
+        out = []
+        live = self._live_projects()
+        now = self.clock()
+        for p, rows in sorted(self.claims_now.items()):
+            if p not in live:
+                continue
+            at, partial = self._claims_read.get(p, (0.0, False))
+            if now - at > 2 * claimusage.EVERY:
+                ctx.unknown.add(f"kubernetes_claims:k3s:claim:{p}:")
+                continue
+            for c in rows:
+                subject = f"k3s:claim:{p}:{c['namespace']}:{c['name']}"
+                pct = c.get("used_pct")
+                if pct is None:
+                    if partial and not c.get("share") and not c.get("block"):
+                        ctx.unknown.add(f"kubernetes_claims:{subject}")
+                    continue
+                sev = ctx.level("kubernetes_claims", f"kubernetes_claims:{subject}", pct)
+                if sev is None:
+                    continue
+                users = list(c.get("used_by") or [])
+                link = (
+                    f"/kubernetes/{p}/apps/{c['namespace']}/{users[0]}"
+                    if c.get("managed") and len(users) == 1
+                    else f"/kubernetes/{p}/storage"
+                )
+                gib = c["size_bytes"] / 2**30
+                out.append(
+                    Alert(
+                        rule="kubernetes_claims",
+                        subject=subject,
+                        severity=sev,
+                        title=f"Claim {c['namespace']}/{c['name']} in {p}'s cluster is "
+                        f"{pct:.0f}% full",
+                        detail=f"It has {gib:.1f} GiB"
+                        + (f", used by {', '.join(users)}" if users else "")
+                        + ". Grow it before it fills: the app's writes fail when it's full "
+                        "(the app's page, Storage, or the cluster's Volumes page).",
+                        link=link,
+                        project=p,
+                        data={"value": pct},
+                    )
+                )
+        return out
+
+    def claim_of_volume(self, project: str, volume: str) -> dict[str, Any] | None:
+        """The Kubernetes claim an LXD ``csi-…`` volume holds (D112), from the last read:
+        its cluster's project, namespace, claim and apps; None when it isn't one, its
+        cluster is gone or Kubernetes is off."""
+        if (
+            not volume.startswith("csi-")
+            or not self.enabled()
+            or project not in self._live_projects()
+        ):
+            return None
+        for c in self.claims_now.get(project) or []:
+            if c.get("volume") == volume:
+                return {
+                    "project": project,
+                    "namespace": c["namespace"],
+                    "claim": c["name"],
+                    "apps": list(c.get("used_by") or []),
+                    "managed": bool(c.get("managed")),
+                }
+        return None
+
+    async def claim_estimates(
+        self, project: str, namespace: str, rows: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Each mounted claim's ``full_in_days``: when it fills at last week's rate (D112),
+        from the history; None without enough of it. Worked out once per history read
+        (the page polls every few seconds; review)."""
+        store = self.metric_store
+        end = int(self.clock())
+        for c in rows:
+            c["full_in_days"] = None
+            if store is None or c.get("used_bytes") is None:
+                continue
+            key = (project, namespace, str(c["name"]))
+            hit = self._estimates.get(key)
+            if hit and end - hit[0] < claimusage.EVERY:
+                c["full_in_days"] = hit[1]
+                continue
+            match = {"project": project, "namespace": namespace, "claim": str(c["name"])}
+            try:
+                got = await store.query(claimusage.USED, match, end - claimusage.WEEK, end)
+            except Exception as e:  # noqa: BLE001 - the page still shows the rest
+                log.info("k3s claim history in %s: %s", project, e)
+                continue
+            points = [pt for sd in got.series for pt in sd.points]
+            days = claimusage.full_in_days(sorted(points), c["size_bytes"], end)
+            self._estimates[key] = (end, days)
+            c["full_in_days"] = days
+        return rows
 
     async def health_loop(self) -> None:
         """Each live cluster's own health, every ``health.EVERY`` seconds (D109): known

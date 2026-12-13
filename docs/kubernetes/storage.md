@@ -6,6 +6,7 @@ Where apps keep their data: Ceph volumes, local disks, and shares on your NAS. B
 - [Storage classes](#storage-classes)
 - [Local storage](#local-storage)
 - [The Volumes page](#the-volumes-page)
+- [See how much space an app has left](#see-how-much-space-an-app-has-left)
 - [Snapshots](#snapshots)
 - [Backing up your apps' data](#backing-up-your-apps-data)
 - [Network shares](#network-shares)
@@ -54,8 +55,8 @@ while claims use it.
 ## The Volumes page
 
 The cluster page's **Storage** section links to the cluster's **Volumes** page. It lists
-every claim outside Kubernetes' own namespaces: its stack, size, class, the apps whose
-pods use it, and its LXD volume.
+every claim outside Kubernetes' own namespaces: its stack, size, how full it is
+([below](#see-how-much-space-an-app-has-left)), class, the apps whose pods use it, and its LXD volume.
 
 ![Volumes and snapshots](../screenshots/k3s-storage.png)
 
@@ -67,6 +68,60 @@ Cluster admins can, in stacks microcloud-ui made:
 - **Snapshot** it ([below](#snapshots)).
 - **Delete** a claim no app uses that has no snapshots, with its LXD volume. An app scaled
   to none still counts as using its claims.
+
+Each claim's LXD volume (`csi-…`) is also on the MicroCloud's own **Storage → Volumes**
+page, in the cluster's project. There it names its claim and the app using it, with links
+back.
+
+## See how much space an app has left
+
+An app's page has a **Storage** section: each claim it uses, where its containers mount
+it, how full it is, and its LXD volume.
+
+![An app's Storage section: its claim, where it's mounted, how full and when it may fill](../screenshots/k3s-app-storage.png)
+
+- **Used** is how much of the claim the app has filled, against the claim's own size,
+  checked on the nodes every few minutes. It says *filling up* at 85% and *nearly full*
+  at 95% (the claim alert's levels, below, if you change them).
+- **When it may fill:** once there's a day or more of history, a line such as *full in
+  about 9 days at this rate* says when the claim fills if it keeps growing as fast as it
+  did over the last week (a straight line through that week's figures). Nothing is said
+  while it isn't growing, or if it wouldn't fill within a year.
+- **Use over time** graphs each claim's use (kept while metric collection is on).
+- **Not mounted** means no running pod has the claim mounted right now, so there's
+  nothing to measure: an app scaled to none, or a pod that hasn't started. A raw block
+  claim (an app given a bare disk rather than a filesystem) is never measured; nor is a
+  [share](#network-shares), whose size is the NAS's business.
+
+The same figure is in the **Used** column of the cluster's [Volumes page](#the-volumes-page),
+for every claim.
+
+**Running out? Grow it.** When a claim is full, the app's writes fail with *No space left
+on device* (or *Disk quota exceeded* on `cephfs`), and many apps stop or crash. Cluster
+admins ([roles](../USERS.md#roles)) see **Grow** on the claim's row, here or on the
+Volumes page: pick a larger size, and the claim grows while the app keeps running. It
+counts against the project's disk limit and can't shrink later.
+
+**If Class says `cephfs`, go by this page, not by `df`.** `df` in the app's pod shows the
+whole CephFS filesystem, so the claim looks nearly empty, but the claim stops at its own
+size and the app's writes fail there.
+
+**Get alerted before it fills:** a claim at 85% of its size raises a warning, and at 95% a
+critical alert. It shows on the bell and goes to any
+[notification channels](../ALERTS.md#sending-alerts-out) you've set up, linked to the app
+(or to the Volumes page when the claim isn't one app's). A claim that isn't measured
+never alerts. The rule on **Settings → Alerts** is *Kubernetes (beta) claims filling up*,
+where a cluster admin can change both levels or switch it off ([alerts](../ALERTS.md)).
+
+### Advanced: where the figures come from
+
+Every few minutes microcloud-ui asks each node's kubelet for its volume statistics (the
+`/stats/summary` the LXD CSI driver fills in) through the cluster's API, and takes each
+claim's size from the claim itself. The kubelet's own capacity figure, as in
+`kubelet_volume_stats_capacity_bytes`, is the whole filesystem for `cephfs`, which is why
+`df` misleads there. LXD's volume state can't be used instead: it doesn't report use for an
+unmounted Ceph volume, and reports a CephFS volume as full. If a node doesn't answer, its
+claims show no figure until it does, and their alerts hold meanwhile.
 
 ## Snapshots
 

@@ -10,6 +10,7 @@ import { useCurrentProject } from "../../project";
 import { useApi } from "../../useApi";
 import { volumePath } from "./paths";
 import { LOCAL } from "./request";
+import KubeClaim from "./KubeClaim";
 import UploadVolume from "./UploadVolume";
 
 export default function VolumesPage() {
@@ -82,7 +83,7 @@ export default function VolumesPage() {
                   <td>{/^\d+$/.test(v.config.size ?? "") ? formatBytes(Number(v.config.size)) : v.config.size || "–"}</td>
                   <td>{volumeTarget(v) ?? "–"}</td>
                   <td className="num">{(v.used_by ?? []).length}</td>
-                  <td>{v.description}</td>
+                  <td>{v.kubernetes ? <KubeClaim k={v.kubernetes} /> : v.description}</td>
                 </tr>
               ))}
             </tbody>

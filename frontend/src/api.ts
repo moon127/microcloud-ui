@@ -1582,6 +1582,17 @@ export interface Volume {
   project?: string;
   pool: string;
   created_at?: string;
+  /** the Kubernetes claim a csi- volume holds (D112), when Kubernetes knows it */
+  kubernetes?: VolumeClaim | null;
+}
+
+/** A Kubernetes claim, as the volume it's kept on knows it (D112). */
+export interface VolumeClaim {
+  project: string;
+  namespace: string;
+  claim: string;
+  apps: string[];
+  managed: boolean;
 }
 
 export interface VolumeDetail extends Volume {

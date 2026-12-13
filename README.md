@@ -83,8 +83,10 @@ Uptime Kuma**, PostgreSQL, MariaDB and Valkey.
 - **Apps get their own address on your network**, and web apps a name such as
   `photos.home.example.com` with HTTPS (a padlock in the browser).
 - **Their data lives on your MicroCloud's shared storage** (three copies, on different
-  machines), with snapshots, and media apps can read your NAS's shares. Back up to
-  somewhere else as well: [storage](docs/kubernetes/storage.md#backing-up-your-apps-data).
+  machines), with snapshots, and media apps can read your NAS's shares. Each app's page
+  shows how full its volumes are and when they may fill, with an alert before they do.
+  Back up to somewhere else as well:
+  [storage](docs/kubernetes/storage.md#backing-up-your-apps-data).
 - **Upgrades, backups of the cluster, and more machines** are a click each.
 - **Graphs** show what each machine and each app uses, so you can find the busy ones, and
   an alert says when a node runs hot and the cluster needs scaling. Known k3s bugs are

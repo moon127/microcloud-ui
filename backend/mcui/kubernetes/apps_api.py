@@ -372,7 +372,12 @@ async def put_yaml(
 
 @router.get("/apps/{stack}/{app}")
 async def get_app(
-    project: ProjectName, stack: Stack, app: App, _: ProjectReadDep, k3s: K3sDep
+    project: ProjectName,
+    stack: Stack,
+    app: App,
+    _: ProjectReadDep,
+    k3s: K3sDep,
+    services: ServicesDep,
 ) -> dict[str, Any]:
     got = await _do(k3s.stacks.app(project, stack, app))
     if (got.get("form") or {}).get("tls") == "default" and got.get("web"):
@@ -389,6 +394,11 @@ async def get_app(
         seen = k3s.lbs.state(project).services.get(f"{stack}/{got['public']['service']}")
         got["public"]["error"] = (seen or {}).get("error", "")
     got["update"] = k3s.update_of(project, stack, app)  # its image's last check (K5d)
+    # when each claim fills at last week's rate (D112); whether its use is kept, and at
+    # what levels the page says it's filling (review)
+    got["volumes"] = await k3s.claim_estimates(project, stack, got.get("volumes") or [])
+    got["history"] = k3s.metric_store is not None
+    got["claim_levels"] = _claim_levels(services)
     return got
 
 
@@ -559,10 +569,24 @@ async def use_cluster_share(
     return {"status": "added" if made else "there"}
 
 
+def _claim_levels(services: Any) -> list[float]:
+    """The claim alert's warning and critical levels (%), as Settings has them: the pages
+    say "filling up" and "nearly full" at the same points (D112 review)."""
+    alerts = getattr(services, "alerts", None)
+    warn, crit = (
+        alerts.thresholds().get("kubernetes_claims", (85.0, 95.0)) if alerts else (85.0, 95.0)
+    )
+    return [warn, crit]
+
+
 @router.get("/storage")
-async def get_storage(project: ProjectName, _: ProjectReadDep, k3s: K3sDep) -> dict[str, Any]:
-    """Claims and snapshots (K5b)."""
-    return await _do(k3s.stacks.storage(project))
+async def get_storage(
+    project: ProjectName, _: ProjectReadDep, k3s: K3sDep, services: ServicesDep
+) -> dict[str, Any]:
+    """Claims and snapshots (K5b), with how full each claim is (D112)."""
+    got = await _do(k3s.stacks.storage(project))
+    got["claim_levels"] = _claim_levels(services)
+    return got
 
 
 @router.post("/stacks/{stack}/claims/{claim}/grow")

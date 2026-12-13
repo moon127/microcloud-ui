@@ -232,6 +232,7 @@ DEFAULT_THRESHOLDS: dict[str, tuple[float, float]] = {
     "network_addresses": (80, 95),
     "cert_days": (30, 7),
     "kubernetes_nodes": (85, 95),  # a node VM's CPU (an hour) or memory (15 minutes), %
+    "kubernetes_claims": (85, 95),  # a Kubernetes claim's use, % of its size (D112)
 }
 
 

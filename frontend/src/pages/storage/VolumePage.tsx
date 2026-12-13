@@ -32,6 +32,7 @@ import { useApi } from "../../useApi";
 import YamlEditor from "../../YamlEditor";
 import { NameDialog } from "../instance/Actions";
 import { asConfig } from "../instance/state";
+import KubeClaim from "./KubeClaim";
 import { poolPath, volumePath } from "./paths";
 
 const FORM_KEYS = [
@@ -134,6 +135,15 @@ export default function VolumePage() {
                 {v.state?.usage ? formatBytes(v.state.usage.used) : "–"}
                 {v.config.size ? ` of ${v.config.size}` : ""}
               </dd>
+              {v.kubernetes && (
+                <>
+                  <dt>Kubernetes</dt>
+                  <dd>
+                    <KubeClaim k={v.kubernetes} />
+                    <div className="muted">How full it is, from inside, is on its app&apos;s page.</div>
+                  </dd>
+                </>
+              )}
               {v.created_at && (
                 <>
                   <dt>Created</dt>

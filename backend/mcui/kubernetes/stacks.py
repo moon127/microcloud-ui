@@ -21,7 +21,18 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from mcui.kubernetes import apps, capacity, certs, helm, images, kube, podusage, shares, storage
+from mcui.kubernetes import (
+    apps,
+    capacity,
+    certs,
+    claimusage,
+    helm,
+    images,
+    kube,
+    podusage,
+    shares,
+    storage,
+)
 from mcui.kubernetes.apps import AppSpec
 from mcui.kubernetes.kube import Kube, KubeError
 
@@ -134,6 +145,9 @@ class Stacks:
         # other's half-made volume (review)
         self._share_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
         self.changed: Callable[[], None] | None = None  # an app's Services changed (K4a)
+        # how full claims are, per project: (read at, what the nodes said) (D112)
+        self._claim_use: dict[str, tuple[float, dict[claimusage.Key, dict[str, int]], bool]] = {}
+        self._claim_locks: dict[str, asyncio.Lock] = {}  # one read of the nodes at a time
 
     def client(self, project: str) -> Kube:
         """The project's cluster's client (the load balancer controller's too)."""
@@ -153,7 +167,8 @@ class Stacks:
         return client
 
     async def forget(self, project: str) -> None:
-        """The cluster is gone: close its client."""
+        """The cluster is gone: close its client, forget what its nodes said."""
+        self._claim_use.pop(project, None)
         hit = self._clients.pop(project, None)
         if hit:
             await hit[1].aclose()
@@ -393,6 +408,8 @@ class Stacks:
                 "certificate": certificate,
                 "secret_keys_set": secret_keys,
                 "pods": sorted([_pod(p) for p in pods], key=lambda p: p["name"]),
+                # its claims, where it mounts them and how full they are (D112)
+                "volumes": await self._app_volumes(project, k, stack, name, d),
                 # a job's runs (K5d), newest first; None for an app that serves
                 "runs": runs,
                 # its own objects' (what it owns, by Kubernetes' owner references)
@@ -403,6 +420,32 @@ class Stacks:
 
         result: dict[str, Any] = await self._call(project, go)
         return result
+
+    async def _app_volumes(
+        self, project: str, k: Kube, stack: str, app: str, d: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """The claims an app uses (D112): those its pod template names, and a StatefulSet's
+        replicas' own (``<template>-<app>-<n>``, by its templates only: a template never
+        takes a claim that merely shares its name; review), each with where it's mounted,
+        its size, how full it is, and the rest of the Storage page's row."""
+        direct, templates = claimusage.mounts(d, _pod_spec(d))
+        mine = {c for c, who in (await self._claim_users(k, stack)).items() if app in who}
+        if not mine and not direct and not templates:
+            return []
+        use, _ = await self._volume_use(project, k)
+        rows = claimusage.apply(await storage.claims(k, namespace=stack), use)
+        out = []
+        for c in rows:
+            cname = str(c["name"])
+            at = direct.get(cname)
+            if at is None:
+                for t, where in templates.items():
+                    if re.fullmatch(rf"{re.escape(t)}-{re.escape(app)}-\d+", cname):
+                        at = where
+                        break
+            if cname in mine or at is not None:
+                out.append({**c, "mounts": at or []})
+        return out
 
     async def _app_pod(self, k: Kube, stack: str, app: str, pod: str) -> None:
         """``pod`` is one of ``app``'s: a viewer reads an app's logs, not any pod's."""
@@ -1308,7 +1351,9 @@ class Stacks:
             for ns in await storage.ours(k):
                 for c, who in (await self._claim_users(k, ns)).items():
                     apps_of[(ns, c)] = who
-            claims = await storage.claims(k, apps_of)
+            claims = claimusage.apply(
+                await storage.claims(k, apps_of), (await self._volume_use(project, k))[0]
+            )
             # a share's CSI driver registered yet? (it's fetched from the internet; a
             # failed install would otherwise look like success; review)
             drivers: dict[str, bool] = {}
@@ -1329,6 +1374,57 @@ class Stacks:
             }
 
         result: dict[str, Any] = await self._call(project, go)
+        return result
+
+    async def _volume_use(
+        self, project: str, k: Kube, *, fresh: bool = False
+    ) -> tuple[dict[claimusage.Key, dict[str, int]], bool]:
+        """Every node's kubelet summary: how full each mounted claim is (D112), and whether
+        a node didn't answer (its claims are then unknown, not unmounted). Reused for
+        ``claimusage.FRESH`` seconds; read once at a time per cluster (viewers polling share
+        it), the nodes in parallel, each given ``claimusage.NODE_WAIT`` seconds (review)."""
+        lock = self._claim_locks.setdefault(project, asyncio.Lock())
+        async with lock:
+            hit = self._claim_use.get(project)
+            if hit and not fresh and self.clock() - hit[0] < claimusage.FRESH:
+                return hit[1], hit[2]
+            try:
+                nodes = (await k.get("/api/v1/nodes")).get("items") or []
+            except (KubeError, ValueError) as e:
+                log.info("k3s claim usage in %s: %s", project, e)
+                return {}, True
+
+            async def one(name: str) -> dict[claimusage.Key, dict[str, int]] | None:
+                try:
+                    summary = await asyncio.wait_for(
+                        k.get(f"/api/v1/nodes/{kube.name(name, label=False)}/proxy/stats/summary"),
+                        claimusage.NODE_WAIT,
+                    )
+                except (KubeError, ValueError, TimeoutError) as e:  # the others still count
+                    log.info("k3s claim usage in %s, node %s: %s", project, name, e)
+                    return None
+                return claimusage.from_summary(summary if isinstance(summary, dict) else {})
+
+            names = [str((n.get("metadata") or {}).get("name") or "") for n in nodes]
+            got = await asyncio.gather(*(one(n) for n in names if n))
+            partial = any(g is None for g in got)
+            use = claimusage.merge([g for g in got if g is not None])
+            self._claim_use[project] = (self.clock(), use, partial)
+            return use, partial
+
+    async def claims_round(self, project: str) -> tuple[list[dict[str, Any]], bool]:
+        """How full every claim is now (D112), for the history and the alert; and whether
+        a node didn't answer."""
+
+        async def go(k: Kube) -> tuple[list[dict[str, Any]], bool]:
+            apps_of: dict[tuple[str, str], set[str]] = {}
+            for ns in await storage.ours(k):
+                for c, who in (await self._claim_users(k, ns)).items():
+                    apps_of[(ns, c)] = who
+            use, partial = await self._volume_use(project, k, fresh=True)
+            return claimusage.apply(await storage.claims(k, apps_of), use), partial
+
+        result: tuple[list[dict[str, Any]], bool] = await self._call(project, go)
         return result
 
     async def _storage_change(

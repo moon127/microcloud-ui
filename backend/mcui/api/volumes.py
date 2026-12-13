@@ -23,6 +23,7 @@ from mcui.api.deps import (
     ProjectOperateDep,
     ProjectReadDep,
     ScopeDep,
+    ServicesDep,
     StoreDep,
 )
 from mcui.api.instances import NAME, ProjectName
@@ -76,10 +77,17 @@ async def _change(
 # --- reading ---------------------------------------------------------------------
 
 
+def _claim(services: Any, project: str, name: str) -> dict[str, Any] | None:
+    """A ``csi-…`` volume's Kubernetes claim (D112), when Kubernetes knows it."""
+    k = getattr(services, "kubernetes", None)
+    return k.claim_of_volume(project, name) if k is not None else None
+
+
 @router.get("")
 async def list_volumes(
     scope: ScopeDep,
     lxd: LXDDep,
+    services: ServicesDep,
     project: str = "default",
     pool: Annotated[str | None, Query(pattern=NAME, max_length=63)] = None,
     all_types: Annotated[bool, Query(alias="all")] = False,
@@ -97,7 +105,11 @@ async def list_volumes(
             return []  # a pool that's unavailable on the answering member
         # LXD lists snapshots as "vol/snap" too; they belong on the volume's page
         return [
-            {**scope.filter_used_by(v), "pool": p}
+            {
+                **scope.filter_used_by(v),
+                "pool": p,
+                "kubernetes": _claim(services, project, str(v.get("name", ""))),
+            }
             for v in vols or []
             if "/" not in v.get("name", "") and (all_types or v.get("type") == "custom")
         ]
@@ -112,6 +124,7 @@ async def get_volume(
     name: ObjName,
     session: ProjectReadDep,
     lxd: LXDDep,
+    services: ServicesDep,
     target: MemberName = None,
 ) -> dict[str, Any]:
     params = _params(project, target)
@@ -120,7 +133,7 @@ async def get_volume(
         _state(lxd, f"{_vol(pool, name)}/state", params),
     )
     vol = Scope.of(session.user).filter_used_by(vol)  # D90
-    return {**vol, "pool": pool, "state": state}
+    return {**vol, "pool": pool, "state": state, "kubernetes": _claim(services, project, name)}
 
 
 async def _state(lxd: LXDClient, path: str, params: dict[str, Any]) -> dict[str, Any] | None:

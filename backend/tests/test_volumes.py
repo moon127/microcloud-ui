@@ -43,7 +43,7 @@ async def test_list_across_pools(app):
     async with client(app) as c:
         await login(c, "viewer", "viewerpw")
         r = await c.get("/api/volumes", params={"project": "p"})
-        assert r.json() == [{"name": "v1", "type": "custom", "pool": "local"}]
+        assert r.json() == [{"name": "v1", "type": "custom", "pool": "local", "kubernetes": None}]
         assert params(loc) == {"recursion": "1", "project": "p"}
         r = await c.get("/api/volumes", params={"pool": "local", "all": "true"})
         assert [v["name"] for v in r.json()] == ["v1", "c1"]
@@ -62,6 +62,7 @@ async def test_detail_and_snapshots(app):
             "config": {"size": "1GiB"},
             "pool": "local",
             "state": {"usage": {"used": 5}},
+            "kubernetes": None,  # not a Kubernetes claim's (D112)
         }
         assert params(get) == {"project": "p", "target": "m1"} == params(state)
         state.mock(return_value=lxd_err("not supported", 400))
@@ -316,3 +317,42 @@ async def test_move(app, services):
         assert audit(services)[0][3] == {"to": "p/remote/v9"}
         assert (await c.post(url, json={"project": "p"}, headers=h)).status_code == 400
         assert (await c.post(url, json={}, headers=h)).status_code == 400
+
+
+@respx.mock
+async def test_a_kubernetes_claims_volume_says_whose(app, services):
+    """A csi- volume names its cluster's claim and apps (D112), from the last read."""
+    k = services.kubernetes
+    k.claims_now["p"] = [
+        {
+            "namespace": "shop",
+            "name": "db-data",
+            "volume": "csi-abc",
+            "used_by": ["db"],
+            "managed": True,
+        }
+    ]
+    services.store.set_setting("kubernetes.enabled", True)
+    k._live_projects = lambda: {"p"}  # its cluster is up
+    respx.get(POOLS).mock(return_value=lxd_ok([{"name": "remote"}]))
+    respx.get(f"{POOLS}/remote/volumes").mock(
+        return_value=lxd_ok(
+            [{"name": "csi-abc", "type": "custom"}, {"name": "csi-zzz", "type": "custom"}]
+        )
+    )
+    async with client(app) as c:
+        await login(c, "viewer", "viewerpw")
+        got = {
+            v["name"]: v["kubernetes"]
+            for v in (await c.get("/api/volumes", params={"project": "p"})).json()
+        }
+    assert got["csi-abc"] == {
+        "project": "p",
+        "namespace": "shop",
+        "claim": "db-data",
+        "apps": ["db"],
+        "managed": True,
+    }
+    assert got["csi-zzz"] is None  # not (yet) known
+    services.store.set_setting("kubernetes.enabled", False)
+    assert k.claim_of_volume("p", "csi-abc") is None  # Kubernetes off: nothing said

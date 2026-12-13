@@ -50,6 +50,7 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Nearfull, backfillfull, full** | The three fill levels Ceph acts on for each disk: a warning, no more data copied onto it, and writes to its pools stopped (85%, 90% and 95% by default; `sudo microceph.ceph osd dump \| grep ratio` shows yours)
 | **Balancer** | Ceph's tool that evens out how full the disks are by moving placement groups between them
 | **Reweight** | A number from 0 to 1 that tells Ceph to put less on a disk than its size (its *weight*) suggests; 1 is normal. Set with `ceph osd reweight`, often as a quick fix for a full disk
+| **CephFS** | Ceph's shared filesystem, which many machines (or pods) can use at once; the `cephfs` storage class |
 | **Ceph pool** | A named share of Ceph's space with its own number of copies. MicroCloud makes `lxd_remote` for LXD's instances and volumes; LXD's storage pool sits on top of it
 | **Autoscaler** | The part of Ceph that picks how many placement groups a pool has, and changes it as the pool grows
 | **Upmap (`pg-upmap-items`)** | A note in Ceph's map saying "keep this PG's copy on that disk instead". The balancer makes them; you can too. `rm-pg-upmap-items` removes them
@@ -91,7 +92,9 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Server, worker** | Nodes that run Kubernetes itself (its API and database) as well as apps, and nodes that only run apps |
 | **Pod** | One running copy of an app (one or more containers together) |
 | **Stack** | A group of apps that belong together, like a Docker Compose project. Kubernetes calls it a namespace |
-| **Claim** | An app's request for disk space, which becomes a volume |
+| **Claim** (PVC) | An app's request for disk space, which becomes a volume. Kubernetes calls it a PersistentVolumeClaim |
+| **Mounted** | A claim a running pod has attached, as a folder (or a disk) inside its containers. Only a mounted claim can be measured |
+| **Raw block claim** | A claim given to the app as a bare disk, with no filesystem; the app formats and manages it itself |
 | **CSI driver** | The plug-in that gives Kubernetes its volumes: here, from LXD |
 | **etcd** | The database where Kubernetes keeps everything it knows |
 | **kubectl, kubeconfig** | Kubernetes' command-line tool, and the file that tells it where a cluster is and who you are |
