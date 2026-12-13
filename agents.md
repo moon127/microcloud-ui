@@ -212,6 +212,16 @@ history.
   ending after `exit` (LXD's empty end-of-stream frame), fixed in 0.7.2.dev, reviewed by two
   agents. Open from that review: the VGA console says "Could not connect" when a channel
   ends after it was up (could say "Console closed").
+- **LXD issues filed (2026-12-13, by the session on the owner's "file it"; no fix PRs, no
+  CLA):** [#19722](https://github.com/canonical/lxd/issues/19722) the volatile-key check
+  (`restrict` for `restricted`; DevLXD's `volatile.<dev>.devlxd.owner` refused in restricted
+  projects: why only cluster admins run Kubernetes, D102);
+  [#19723](https://github.com/canonical/lxd/issues/19723) project rename in a cluster
+  reports a failure though done (worked round, D113);
+  [#19724](https://github.com/canonical/lxd/issues/19724) a backup's empty export while
+  it's written (refused by the app, D113);
+  [#19725](https://github.com/canonical/lxd/issues/19725) an empty image index cached after
+  a fetch while offline. Watch them; replies go to the owner as drafts.
 - **Waiting on the owner (don't start unprompted):**
   - **Tests without the owner's Mac or an existing cluster (owner, 2026-12-13, "for another
     day"):** how the live suite (D113) could run somewhere else, e.g. on CI runners or
