@@ -133,7 +133,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
   released (Phase 11 and the instance's name, D100). **Kubernetes (k3s, Phase 12, D102)**
   is released as a **beta in 0.6.0** (2026-12-07, D105): part of the app, switched on by
   an admin on Settings, off by default; the MicroCloud features are called stable.
-  **0.7.0** is the latest release (Ceph maintenance, a beta on Settings, D111; Ceph care adopted from experimental); new work goes into 0.7.1.dev. **Development is parked by the owner (2026-12-07)**:
+  **0.7.1** is the latest release (Kubernetes: an app's volumes and how full they are, a shell in its pods, D112); new work goes into 0.7.2.dev. **Development is parked by the owner (2026-12-07)**:
   read `agents.md` Status ("Where things stand") before picking anything up. Waiting on
   the owner: LIVE-TESTS (Kubernetes K0–K33, several needing Ceph headroom; alerts and
   sign-in rounds), the rest of Phase 8 (metric-store evaluation, export, quota history),
