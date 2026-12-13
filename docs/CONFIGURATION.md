@@ -96,7 +96,7 @@ critical]` in percent: `ceph_raw` (75, 85), `ceph_pool` (80, 90), `local_pool` (
 `host_fs` (85, 95), `host_memory` (90, 95), `instance_rootfs` (90, 95), `project_limits`
 (90, 98), `ovn_uplink` (80, 95), `network_addresses` (80, 95), `kubernetes_nodes` (85,
 95), `kubernetes_claims` (85, 95); `cert_days` is days left (30, 7); `replication` is
-times a project's copy schedule (2, 4). Rule names for
+in times a project's copy schedule, not percent (2, 4: `replication = [2, 4]`). Rule names for
 `disabled`: `ceph_health`, `ceph_raw`, `ceph_pool`, `local_pool`, `host_fs`,
 `host_memory`, `host_clock`, `member_status`, `lxd_security`, `instance_oom`,
 `instance_rootfs`, `project_limits`, `ovn_uplink`, `network_addresses`, `cert_expiry`,

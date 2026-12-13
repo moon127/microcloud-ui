@@ -433,3 +433,18 @@ B's 4 copies and ready. A new container on A with a profile B lacks: A's alert
 `replication` "Copies of project drp are failing", linked to `/projects/drp#disaster-recovery`.
 `last_run_status` values seen: `Completed`, `Failed`.
 
+The disaster recovery guide's claims, checked for its docs review (2026-12-13, the DR
+rig, LXD 6.10.3, a scratch script; all removed, the rig taken down after):
+`features.profiles` and `features.storage.volumes` can be neither enabled nor disabled on
+a project with instances ("cannot be enabled on non-empty projects"). The link's token:
+`core.remote_token_expiry` unset (no expiry); A lists the link `PENDING` and a pending
+"Cluster link certificate" identity until B uses it; a second use says "A cluster link
+already exists". **A planned move** (A: a last run, `stop --all`, demote; B: promote
+without force, `start --all`) keeps the data. **Moving back with B demoted first fails:**
+"Project on the remote cluster must be in leader mode to run replicator in restore mode",
+so the guide's order (restore while B is the leader, then demote B) stands. **A lost, B
+promoted, A back:** A's container comes back **running, with its old data**, and A's
+project still a leader; A's replicator run is refused ("Project on the remote cluster
+must be in standby mode to run replicator"), so B's data is safe, but users reaching A
+would see stale data: the guide says to stop and demote A first.
+

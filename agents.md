@@ -215,9 +215,10 @@ history.
   `replication`, the guide `docs/DISASTER-RECOVERY.md`; live in the DR rig
   (`dr_replicators.py`, LIVE-TESTS). LXD won't copy an instance the standby can't hold,
   so the standby-side readiness check mostly can't fire. **Owner, 2026-12-13 ("3 now, 1
-  in R2"):** an LXD issue asking which instances failed and why (drafted, awaiting "file
-  it"); in R2 the apps exchange their instance lists over the link (DR-DESIGN 2a). Next:
-  the guide's docs review, then R2 (link, protect, copy, the list exchange) and R3
+  in R2"):** an LXD issue asking which instances failed and why (filed on the owner's
+  "file it": canonical/lxd#19728); in R2 the apps exchange their instance lists over the link (DR-DESIGN 2a). The guide's docs review (two personas)
+  applied with the owner's +1 (2026-12-13), its claims checked in the DR rig first
+  (LIVE-TESTS). Next: R2 (link, protect, copy, the list exchange) and R3
   (failover, failback).
   Kubernetes recovery across clouds parked: the nested clouds' OVN uplink passes no traffic
   beyond the VMs' own addresses (a bridge uplink would fix it); then the owner's other LIVE-TESTS items the test projects can take (the proposal of
