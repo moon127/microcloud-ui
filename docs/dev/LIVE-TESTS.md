@@ -493,8 +493,9 @@ switchover:** A stood down (stopped, a last copy, demoted), B took over and star
 marker on B. **A failback:** written on B; B stopped for hand-back (still the leader), A
 (seeing B stopped through the inventory) copied back, B stood down (after the review,
 only with "copied back" confirmed), A took over: B's marker on A. **A loss:** written on
-A and copied; A's VM stopped hard; B took over without force (A's app answered but its
-LXD didn't: no live leader there; LXD's promotion went through unforced): A's marker on
+A and copied; A's VM stopped hard; B took over without force (A's app, still running on the Mac, timed out
+reading its stopped LXD, so B's call to it timed out: "doesn't answer"; LXD's promotion,
+unable to reach A, went through unforced): A's marker on
 B. A came back with its stale container running and its project still the leader: A's
 alert *Project drp is live on both MicroClouds* (critical) fired. A stood down (no last
 copy, force-stopped), then the failback brought B's later marker home.

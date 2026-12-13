@@ -100,6 +100,9 @@ def project_alerts(ctx: Context, p: dict[str, Any]) -> list[Alert]:
             "; ".join(c["text"] for c in blocking),
         )
     peer = p.get("peer") or {}
+    if peer.get("unreachable"):
+        # not known while the other side doesn't answer: an open "live on both" stays (review)
+        ctx.unknown.add(f"{RULE}:{name}:both-live")
     if p["role"] == "leader" and peer.get("role") == "leader":
         alert(
             "both-live",

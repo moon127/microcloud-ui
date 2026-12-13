@@ -4,8 +4,10 @@ here. Each step asks the other side live (never the page's cached view) before i
 
 - **Take over** (a standby): promote it, then start its instances if asked. Refused while
   the other side answers that it's still live, or answers but can't say (its app is up),
-  or doesn't hold the project, unless confirmed (``force``); LXD's own promotion is
-  forced only when the other side is live.
+  or doesn't hold the project, unless confirmed (``force``). LXD's promotion is forced
+  when the other side is live or the admin confirmed (never against a standby); unforced,
+  LXD itself refuses while it can reach a live other side, which is then asked to be
+  confirmed too (the other app down, its LXD up).
 - **Stand down** (a leader): its instances stopped, a last copy if it has a replicator,
   then demoted. A last copy is asked for only when the other side answers as a standby,
   checked before anything stops. A leader with no replicator (the side that took over)
@@ -186,9 +188,23 @@ async def take_over(
             "other_side": other.role or other.why,
         }
         try:
-            # LXD's promotion is forced only when the other side is live: it refuses
-            # itself while it can reach a live one
-            await _mode(lxd, name, "leader", force=other.role == "leader")
+            # LXD's promotion is forced when the other side is live, or when the admin
+            # confirmed and the other side isn't a standby (its app down while its LXD,
+            # still live, is reachable: LXD refuses unforced; docs review). Never forced
+            # against a standby: no need, and no split brain.
+            force_lxd = other.role == "leader" or (body.force and other.role != "standby")
+            try:
+                await _mode(lxd, name, "leader", force=force_lxd)
+            except LXDError as e:
+                if force_lxd or "force" not in str(e).lower():
+                    raise
+                # LXD reaches the other side and finds it live, though its app didn't
+                # answer: asked to be confirmed, not a raw error (review)
+                raise HTTPException(
+                    409,
+                    f"LXD on {link} still reports {name} live there ({e}), though its "
+                    "microcloud-ui doesn't answer: confirm only if it must not be used",
+                ) from e
         except LXDError as e:
             _audit(
                 services,

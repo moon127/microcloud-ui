@@ -367,7 +367,8 @@ class Replication:
         false "live on both")."""
         extra = self._peer_state["projects"].get(project)
         if extra is not None:
-            extra["peer"] = {**extra["peer"], "role": role}
+            peer = {k: v for k, v in extra["peer"].items() if k != "unreachable"}
+            extra["peer"] = {**peer, "role": role}
 
     def _pairs(self) -> list[Any]:
         if self.peers is None:
@@ -417,6 +418,21 @@ class Replication:
         for link, inv, err in results:
             seen[link] = {"state": "error" if inv is None else "ok", "error": err}
             if inv is None:
+                # its projects here still say so: the take-over dialog then says "doesn't
+                # answer", not "isn't linked" (docs review)
+                for name, pr in local.items():
+                    if (pr.get("config") or {}).get("replica.cluster") == link:
+                        extras[name] = {
+                            "link": link,
+                            # no error text: it names the other app's address, and project
+                            # users read this (review); cluster roles have it in "peers"
+                            "peer": {
+                                "link": link,
+                                "role": "",
+                                "running": None,
+                                "unreachable": True,
+                            },
+                        }
                 continue
             for name, there in inv["projects"].items():
                 if there.get("role") != "standby" and name not in local:
@@ -429,7 +445,8 @@ class Replication:
                     "link": link,
                     "peer": {
                         "link": link,
-                        "role": there.get("role", "") if there else "absent",
+                        # "" is kept for "doesn't answer": an answering side with no mode is "none"
+                        "role": (there.get("role", "") or "none") if there else "absent",
                         # failing back: the copy back waits for the other side to stop
                         "running": running(there),
                     },

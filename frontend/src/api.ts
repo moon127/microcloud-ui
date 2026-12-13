@@ -540,7 +540,13 @@ export interface ProjectReplication {
   late?: "warning" | "critical" | null;
   /** the other side, from its microcloud-ui (when the link was made in the app) */
   /** ``running``: null when the other side doesn't say (an older microcloud-ui) */
-  peer?: { link: string; role: "leader" | "standby" | "" | "absent" | "none"; running?: number | null };
+  peer?: {
+    link: string;
+    /** "" when it doesn't answer (``unreachable``) */
+    role: "leader" | "standby" | "" | "absent" | "none";
+    running?: number | null;
+    unreachable?: boolean;
+  };
   /** on a leader: its instances that aren't on the standby, and what the standby lacks */
   missing?: { instance: string; reasons: string[] }[];
   supported?: boolean;

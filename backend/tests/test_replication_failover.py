@@ -94,6 +94,7 @@ async def test_a_failover_and_a_forced_one(clouds):  # noqa: F811
     b.replication.transport = httpx.MockTransport(down)
     r = await post(b_app, "web/take-over", start=False)
     assert r.status_code == 200 and B.bulk == []
+    assert ("PUT", "/1.0/projects/web/state", {"force": "true"}) not in B.calls  # unforced
     assert B.projects["web"]["replica_mode"] == "leader"
     # forced, while the other answers live: allowed, said, and the alert fires
     A.projects["web"]["replica_mode"] = "leader"
@@ -228,8 +229,9 @@ async def test_take_over_asks_for_confirmation_when_the_other_side_cant_say(clou
     assert r.status_code == 409 and "can't say" in r.json()["detail"]
     r = await post(b_app, "web/take-over", start=False, force=True)
     assert r.status_code == 200
-    # confirmed, but LXD's promotion isn't forced: the other side wasn't live
-    assert ("PUT", "/1.0/projects/web/state", {"force": "true"}) not in B.calls
+    # confirmed: LXD's promotion forced too (A's LXD may be live behind an app that can't
+    # say: LXD would refuse unforced; docs review)
+    assert ("PUT", "/1.0/projects/web/state", {"force": "true"}) in B.calls
 
 
 async def test_a_take_over_that_promotes_but_cant_start_says_so(clouds):  # noqa: F811
@@ -295,3 +297,79 @@ async def test_running_is_unknown_from_an_older_app():
     assert running({"instances": [{"name": "c1"}]}) is None
     assert running({"instances": [{"name": "c1", "status": "Frozen"}]}) == 1
     assert running(None) == 0
+
+
+async def test_never_forced_against_a_standby_and_an_unreachable_side_is_said(clouds):  # noqa: F811
+    two_, A, B = clouds
+    (_, _), (b_app, b) = two_
+    await link(two_)
+    protected(A, B)
+    A.projects["web"]["replica_mode"] = "standby"  # A stood down
+    r = await post(b_app, "web/take-over", start=False, force=True)
+    assert r.status_code == 200
+    assert ("PUT", "/1.0/projects/web/state", {"force": "true"}) not in B.calls
+    # A's app unreachable: B's view still has the project's other side, as not answering
+    B.projects["web"]["replica_mode"] = "standby"
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route")
+
+    b.replication.transport = httpx.MockTransport(down)
+    await b.replication.refresh_peers()
+    v = await b.replication.read()
+    web = next(p for p in v["projects"] if p["project"] == "web")
+    assert web["peer"] == {"link": "site-a", "role": "", "running": None, "unreachable": True}
+    # a "live on both" open before it stopped answering is held, not cleared
+    from mcui.alerts import rules
+    from mcui.alerts.rules import Context
+    from mcui.config import DEFAULT_THRESHOLDS
+
+    B.projects["web"]["replica_mode"] = "leader"
+    b.replication.forget()
+    await b.replication.refresh_peers()
+    ctx = Context(b, {"replication:web:both-live": "critical"}, dict(DEFAULT_THRESHOLDS))
+    await rules.replication(ctx)
+    assert "replication:web:both-live" in ctx.unknown
+
+
+async def test_an_unreachable_app_with_a_live_lxd_asks_to_confirm(clouds):  # noqa: F811
+    """Review: the other app is down but LXD reaches the other side and finds it live."""
+    two_, A, B = clouds
+    (_, _), (b_app, b) = two_
+    await link(two_)
+    protected(A, B)
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route")
+
+    b.replication.transport = httpx.MockTransport(down)
+    orig = B.handle
+
+    def refuses_unforced(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/1.0/projects/web/state" and "force" not in request.url.params:
+            return httpx.Response(
+                400,
+                json={
+                    "type": "error",
+                    "error_code": 400,
+                    "error": 'Source project "web" on '
+                    'cluster "site-a" is still in leader mode, demote it first or use --force',
+                },
+            )
+        return orig(request)
+
+    B.handle = refuses_unforced  # type: ignore[method-assign]
+    r = await post(b_app, "web/take-over", start=False)
+    assert r.status_code == 409 and "still reports web live there" in r.json()["detail"]
+    assert B.projects["web"]["replica_mode"] == "standby"
+    r = await post(b_app, "web/take-over", start=False, force=True)
+    assert r.status_code == 200
+    assert ("PUT", "/1.0/projects/web/state", {"force": "true"}) in B.calls
+    # its peer entry (not answering) raises no "live on both"
+    from mcui.alerts import rules
+    from mcui.alerts.rules import Context
+    from mcui.config import DEFAULT_THRESHOLDS
+
+    await b.replication.refresh_peers()
+    found = {x.subject for x in await rules.replication(Context(b, {}, dict(DEFAULT_THRESHOLDS)))}
+    assert "web:both-live" not in found

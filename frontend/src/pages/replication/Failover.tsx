@@ -50,8 +50,8 @@ function TakeOverDialog({ p, onClose }: { p: ProjectReplication; onClose: () => 
         <p className="muted">{says}</p>
       )}
       <label>
-        <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Take over even if {link} answers
-        that it&apos;s live, or can&apos;t say: it must not be used any more
+        <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Take over even if {link} is still
+        live, or can&apos;t say: it must not be used any more
       </label>
       <label>
         <input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} /> Start its instances
