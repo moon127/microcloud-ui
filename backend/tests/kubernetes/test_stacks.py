@@ -327,14 +327,16 @@ async def test_an_apps_page(k8s, stacks):
         "Scaled up",
         "its address",
     }
-    assert "listening" in await stacks.logs("lab", "shop", "web", "web-7d4b9c6f5-x2kq9", "web", 100)
+    assert "listening" in await stacks.logs(
+        "lab", "shop", "web", "web-7d4b9c6f5-x2kq9", "web", 100, everywhere=True
+    )
     # a viewer reads the app's pods' logs only: not another app's, not the system's
     k8s.objects[f"{base}/pods/other-1"] = {"metadata": {"name": "other-1", "labels": {}}}
     with pytest.raises(Problem, match="isn't one of web's pods") as e:
-        await stacks.logs("lab", "shop", "web", "other-1")
+        await stacks.logs("lab", "shop", "web", "other-1", everywhere=True)
     assert e.value.status == 404
     with pytest.raises(Problem, match="the cluster's own") as e:
-        await stacks.logs("lab", "kube-system", "coredns", "coredns-1")
+        await stacks.logs("lab", "kube-system", "coredns", "coredns-1", everywhere=True)
     with pytest.raises(Problem, match="the cluster's own"):
         await stacks.app("lab", "lxd-csi", "x")
 

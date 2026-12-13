@@ -1127,8 +1127,8 @@ export const createInstance = (body: NewInstance) => send<Started>("POST", "/api
 
 export interface StreamStart {
   id: string;
-  kind: "exec" | "console" | "vga";
-  operation: string;
+  kind: "exec" | "console" | "vga" | "pod-shell";
+  operation?: string;
 }
 
 export const startExec = (project: string, name: string, size: { cols: number; rows: number }) =>

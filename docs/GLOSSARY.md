@@ -91,6 +91,9 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Kubernetes cluster** | One Kubernetes installation: a few VMs (its **nodes**) working together. Not the MicroCloud cluster it runs on |
 | **Server, worker** | Nodes that run Kubernetes itself (its API and database) as well as apps, and nodes that only run apps |
 | **Pod** | One running copy of an app (one or more containers together) |
+| **Debug container** | A container added to a running pod to look inside it, with tools the app's own image lacks. It stays listed in the pod until the pod is replaced. Kubernetes calls it an *ephemeral container* (`kubectl debug`) |
+| **Container image** | The packaged app a container runs, named `registry/name:tag`, such as `busybox:1.37` (from Docker Hub). Not the same as an LXD image |
+| **Replaced (pod)** | Kubernetes throws a pod away and starts a fresh one from its image: on a restart, an update or a move to another node. Changes made inside the old one are lost |
 | **Stack** | A group of apps that belong together, like a Docker Compose project. Kubernetes calls it a namespace |
 | **Claim** (PVC) | An app's request for disk space, which becomes a volume. Kubernetes calls it a PersistentVolumeClaim |
 | **Mounted** | A claim a running pod has attached, as a folder (or a disk) inside its containers. Only a mounted claim can be measured |

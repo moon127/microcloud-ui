@@ -402,3 +402,159 @@ def test_an_open_terminal_stays_while_allowed(app, services, monkeypatch):
 
         time.sleep(0.05)  # a few re-checks pass
         assert ws.receive_text() == "again"
+
+
+# --- a shell in a Kubernetes pod (D112) ------------------------------------------------
+
+
+def add_pod_shell(services, mode="exec"):
+    services.kubernetes.enabled = lambda: True
+    s = Stream(
+        "k1",
+        "pod-shell",
+        "admin",
+        "lab",
+        "shop/web-1",
+        "",
+        None,
+        {},
+        target={
+            "stack": "shop",
+            "pod": "web-1",
+            "container": "web",
+            "mode": mode,
+            "cols": 100,
+            "rows": 30,
+        },
+    )
+    services.streams.add(s)
+    return s
+
+
+@pytest.mark.parametrize("mode", ["exec", "attach"])
+def test_a_pod_shell_relays_the_clusters_websocket(app, services, monkeypatch, mode):
+    from mcui.kubernetes import podshell
+
+    opened = []
+    up = FakeUpstream([b"\x01$ "])
+
+    async def connect(*a):
+        opened.append(a)
+        return up
+
+    monkeypatch.setattr(services.kubernetes.stacks, "shell_connect", connect)
+    stream = add_pod_shell(services, mode)
+    with ws_session(app, services, "admin", stream).websocket_connect(
+        "/api/streams/k1", headers=ORIGIN
+    ) as ws:
+        if mode == "attach":
+            assert ws.receive_bytes() == podshell.ATTACHED
+        assert ws.receive_bytes() == b"$ "
+        ws.send_bytes(b"ls\n")
+        ws.send_text('{"command":"window-resize","args":{"width":90,"height":20}}')
+        ws.close()
+    assert opened == [("lab", "shop", "web-1", "web", mode)]
+    # a debug container's shell is told to end when the browser goes (live: it stays)
+    assert (podshell.stdin(podshell.LEAVE) in up.sent) == (mode == "attach")
+    assert up.sent[0] == podshell.resize(100, 30)  # the terminal's size first
+    assert b"\x00ls\n" in up.sent and podshell.resize(90, 20) in up.sent
+    assert up.closed
+
+
+def test_a_pod_shell_the_cluster_refuses(app, services, monkeypatch):
+    from mcui.kubernetes.stacks import Problem
+
+    async def connect(*a):
+        raise Problem("the cluster refused the shell: HTTP 403", 502)
+
+    monkeypatch.setattr(services.kubernetes.stacks, "shell_connect", connect)
+    stream = add_pod_shell(services)
+    with (
+        ws_session(app, services, "admin", stream).websocket_connect(
+            "/api/streams/k1", headers=ORIGIN
+        ) as ws,
+        pytest.raises(WebSocketDisconnect) as e,
+    ):
+        ws.receive_bytes()
+    assert e.value.code == 4502 and "HTTP 403" in e.value.reason
+
+
+def test_a_pod_shell_ends_when_kubernetes_is_switched_off(app, services, monkeypatch):
+    up = FakeUpstream([b"\x01$ "])
+
+    async def connect(*a):
+        return up
+
+    monkeypatch.setattr(services.kubernetes.stacks, "shell_connect", connect)
+    monkeypatch.setattr("mcui.api.streams.RECHECK_SECONDS", 0.05)
+    stream = add_pod_shell(services)
+    with ws_session(app, services, "admin", stream).websocket_connect(
+        "/api/streams/k1", headers=ORIGIN
+    ) as ws:
+        assert ws.receive_bytes() == b"$ "
+        services.kubernetes.enabled = lambda: False
+        with pytest.raises(WebSocketDisconnect) as e:
+            ws.receive_bytes()
+    assert e.value.code == 4403 and e.value.reason == "no longer allowed"
+    assert up.closed
+
+
+def test_a_pod_shell_is_used_once_and_needs_kubernetes_on(app, services, monkeypatch):
+    """Each attach would be a new shell: one per start, which was audited (review); and
+    none once Kubernetes is switched off (review)."""
+    up = FakeUpstream([b"\x01$ "])
+
+    async def connect(*a):
+        return up
+
+    monkeypatch.setattr(services.kubernetes.stacks, "shell_connect", connect)
+    stream = add_pod_shell(services)
+    tc = ws_session(app, services, "admin", stream)
+    with tc.websocket_connect("/api/streams/k1", headers=ORIGIN) as ws:
+        assert ws.receive_bytes() == b"$ "
+    assert services.streams.get("k1") is None
+    with (
+        tc.websocket_connect("/api/streams/k1", headers=ORIGIN) as ws,
+        pytest.raises(WebSocketDisconnect) as e,
+    ):
+        ws.receive_bytes()
+    assert e.value.reason == "no such session"
+    # someone else's attempt doesn't use it up
+    stream = add_pod_shell(services)
+    with (
+        ws_client(app, "other").websocket_connect("/api/streams/k1", headers=ORIGIN) as ws,
+        pytest.raises(WebSocketDisconnect),
+    ):
+        ws.receive_bytes()
+    assert services.streams.get("k1") is stream
+    services.kubernetes.enabled = lambda: False
+    with (
+        ws_session(app, services, "admin", stream).websocket_connect(
+            "/api/streams/k1", headers=ORIGIN
+        ) as ws,
+        pytest.raises(WebSocketDisconnect) as e,
+    ):
+        ws.receive_bytes()
+    assert e.value.code == 4403 and e.value.reason == "Kubernetes is switched off"
+
+
+def test_a_pod_shell_taken_meanwhile_isnt_opened_twice(app, services, monkeypatch):
+    """Two attaches at once: whichever takes it second gets nothing (review)."""
+    opened = []
+
+    async def connect(*a):
+        opened.append(a)
+        return FakeUpstream([])
+
+    monkeypatch.setattr(services.kubernetes.stacks, "shell_connect", connect)
+    stream = add_pod_shell(services)
+    real = services.streams.take
+    monkeypatch.setattr(services.streams, "take", lambda sid: real(sid) and None)
+    with (
+        ws_session(app, services, "admin", stream).websocket_connect(
+            "/api/streams/k1", headers=ORIGIN
+        ) as ws,
+        pytest.raises(WebSocketDisconnect) as e,
+    ):
+        ws.receive_bytes()
+    assert e.value.reason == "no such session" and opened == []

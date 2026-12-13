@@ -25,7 +25,8 @@ describe("Kubernetes on Settings (D105)", () => {
     renderAt(<SettingsPage />, { s: session() });
     const s = within(await screen.findByRole("region", { name: "Kubernetes" }));
     expect(s.getByRole("heading")).toHaveTextContent("beta");
-    expect(s.getByText(/^Beta: supported/)).toBeInTheDocument();
+    // the section's text comes after its setting loads: wait for it (flaky under load)
+    expect(await s.findByText(/^Beta: supported/)).toBeInTheDocument();
     const box = await s.findByRole("checkbox", { name: /Kubernetes clusters \(k3s\)/ });
     expect(box).not.toBeChecked();
     fireEvent.click(box);

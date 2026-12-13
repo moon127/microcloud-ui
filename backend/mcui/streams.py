@@ -8,6 +8,7 @@ import hashlib
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from websockets.asyncio.client import ClientConnection
 
@@ -39,6 +40,9 @@ class Stream:
     # shares it; after a logout, or the user deleted and made again under the same name
     # (SQLite can reuse the id), it no longer matches (D88)
     session: str | None = None
+    # a shell in a Kubernetes pod (kind "pod-shell", D112): stack, pod, container, mode
+    # (exec or attach), cols and rows; no LXD operation behind it
+    target: dict[str, Any] | None = None
 
     async def acquire_control(
         self, connect: Callable[[str], Awaitable[ClientConnection]]
@@ -66,6 +70,13 @@ class StreamRegistry:
         now = time.monotonic()
         self._streams = {k: v for k, v in self._streams.items() if now - v.created < STREAM_TTL}
         self._streams[s.id] = s
+
+    def take(self, stream_id: str) -> Stream | None:
+        """A stream used once (a pod shell: each attach would be a new, unaudited shell)."""
+        s = self.get(stream_id)
+        if s is not None:
+            del self._streams[stream_id]
+        return s
 
     def get(self, stream_id: str) -> Stream | None:
         s = self._streams.get(stream_id)

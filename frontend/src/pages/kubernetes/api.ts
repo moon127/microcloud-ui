@@ -1,4 +1,4 @@
-import { api, ApiError, send } from "../../api";
+import { api, ApiError, send, type StreamStart } from "../../api";
 
 /** k3s clusters (D102): the backend's /api/kubernetes routes. */
 export interface LiveNode {
@@ -448,6 +448,20 @@ export interface Volumes {
 }
 const sp = (project: string, stack: string) => `${p(project)}/stacks/${encodeURIComponent(stack)}`;
 export const fetchVolumes = (project: string) => api<Volumes>(`${p(project)}/storage`);
+/** A shell in one of an app's pods (D112), or in a debug container beside it: a stream
+ *  the terminal attaches to, as an instance's. */
+export const startPodShell = (
+  project: string,
+  stack: string,
+  app: string,
+  pod: string,
+  opts: { container: string; cols: number; rows: number; debug: boolean; debug_image: string },
+) =>
+  send<StreamStart & { container: string }>(
+    "POST",
+    `${p(project)}/apps/${encodeURIComponent(stack)}/${encodeURIComponent(app)}/pods/${encodeURIComponent(pod)}/shell`,
+    opts,
+  );
 export const growClaim = (project: string, stack: string, claim: string, size_gib: number) =>
   send<{ status: string }>("POST", `${sp(project, stack)}/claims/${encodeURIComponent(claim)}/grow`, { size_gib });
 export const snapshotClaim = (project: string, stack: string, claim: string, name: string) =>

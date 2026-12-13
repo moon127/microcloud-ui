@@ -509,7 +509,24 @@ export const K3S_DEMO: Record<string, unknown> = {
 /** Answers to POSTs the shots make (a Compose file read). */
 export const K3S_DEMO_POST: Record<string, unknown> = {
   "/api/kubernetes/projects/lab/compose": COMPOSE,
+  // a shell in one of web's pods (D112): the terminal then gets DEMO_SHELL
+  "/api/kubernetes/projects/lab/apps/shop/web/pods/web-5c9f8d7b6d-q4xzt/shell": { id: "demo-shell", kind: "pod-shell", container: "web" },
 };
+
+/** What the demo's pod shell shows: a look round the shop's container. */
+export const DEMO_SHELL = [
+  "/app $ df -h /data",
+  "Filesystem                Size      Used Available Use% Mounted on",
+  "/dev/rbd0                 9.8G      8.8G      1.0G  90% /data",
+  "/app $ ps",
+  "PID   USER     TIME  COMMAND",
+  "    1 app       0:42 /app/shop --listen :8080",
+  "   41 app       0:00 sh",
+  "   47 app       0:00 ps",
+  "/app $ wget -qO- localhost:8080/healthz",
+  "ok",
+  "/app $ ",
+].join("\r\n");
 
 // the node VMs' metrics (K5j): 4 CPU, 8 GiB, a 50 GiB root disk each, as the cluster says;
 // only for queries in its project, so the core pages' numbers don't change

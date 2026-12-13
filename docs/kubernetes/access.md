@@ -10,8 +10,8 @@ People's roles in microcloud-ui ([users](../USERS.md#roles)) carry over to its c
 
 | Who | Can |
 |---|---|
-| **Anyone who can see the project:** a project viewer, operator or admin of it, or a cluster viewer | See the cluster, its apps, pods, logs and events (never the cluster's own system pods), Helm releases, and what everything uses. Get a read-only kubeconfig of their own. |
-| **Cluster admins** | Everything else: make, upgrade and delete the cluster; add and remove nodes; deploy, edit, restart, scale and delete apps; jobs; stack secrets; volumes, snapshots and network shares; addresses and address pools; Helm charts; an app's YAML; the cluster's admin kubeconfig. |
+| **Anyone who can see the project:** a project viewer, operator or admin of it, or a cluster viewer | See the cluster, its apps, pods and events (never the cluster's own system pods), the logs of pods in microcloud-ui's stacks (the same stacks as their kubeconfig), Helm releases, and what everything uses. Get a read-only kubeconfig of their own. |
+| **Cluster admins** | Everything else: make, upgrade and delete the cluster; add and remove nodes; deploy, edit, restart, scale and delete apps; open a shell in an app's pods (or a debug container beside them; [how](apps.md#open-a-shell-in-a-pod)); jobs; stack secrets; volumes, snapshots and network shares; addresses and address pools; Helm charts; an app's YAML; the cluster's admin kubeconfig. |
 
 Project users can't change clusters yet, even as a project's admin: clusters need
 unrestricted projects, and microcloud-ui only lets project users change things in

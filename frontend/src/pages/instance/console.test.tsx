@@ -124,6 +124,18 @@ describe("TerminalView", () => {
     expect(terms[0].disposed).toBe(true);
   });
 
+  it("says why the server ended it", async () => {
+    render(<TerminalView label="T" start={vi.fn().mockResolvedValue(started())} endLine={false} />);
+    await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
+    act(() => FakeSocket.all[0].drop(4502, "the cluster refused the shell: HTTP 403"));
+    expect(screen.getByRole("status")).toHaveTextContent("Session ended: the cluster refused the shell: HTTP 403.");
+    expect(terms[0].written).toEqual([]); // endLine off: the server writes its own
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    await waitFor(() => expect(FakeSocket.all).toHaveLength(2));
+    act(() => FakeSocket.all[1].drop(1000, "bye"));
+    expect(screen.getByRole("status")).toHaveTextContent(/^Session ended\. ?Reconnect$/); // not ours to show
+  });
+
   it("shows start failures; ignores results after unmount", async () => {
     const { unmount } = render(<TerminalView label="T" start={() => Promise.reject(new Error("Instance is not running"))} />);
     expect(await screen.findByText(/Could not start: Instance is not running/)).toBeInTheDocument();

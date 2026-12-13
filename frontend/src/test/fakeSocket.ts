@@ -8,7 +8,7 @@ export class FakeSocket {
   sent: unknown[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((m: { data: unknown }) => void) | null = null;
-  onclose: ((e: { code: number }) => void) | null = null;
+  onclose: ((e: { code: number; reason?: string }) => void) | null = null;
   closed = false;
   constructor(url: string) {
     this.url = url;
@@ -27,8 +27,8 @@ export class FakeSocket {
   emit(data: unknown) {
     this.onmessage?.({ data });
   }
-  drop(code = 1006) {
+  drop(code = 1006, reason = "") {
     this.readyState = 3;
-    this.onclose?.({ code });
+    this.onclose?.({ code, reason });
   }
 }

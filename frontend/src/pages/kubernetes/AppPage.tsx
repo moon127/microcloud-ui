@@ -5,6 +5,7 @@ import { useAccess } from "../../access";
 import { ApiError } from "../../api";
 import Confirm from "../../Confirm";
 import AppVolumes from "./AppVolumes";
+import PodShell from "./PodShell";
 import { CpuCell, MemoryCell, PodGraphs } from "./HotPods";
 import { useApi } from "../../useApi";
 import {
@@ -66,6 +67,10 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
   const [graphs, setGraphs] = useState(false);
   const [keep, setKeep] = useState(true);
   const [pod, setPod] = useState("");
+  const [shell, setShell] = useState(""); // the pod a shell is open in (D112)
+  // clusters are in unrestricted projects, where only global roles may operate (D112 review)
+  // and only in its own stacks: the server refuses others' namespaces (docs review)
+  const operate = access.cluster && access.can(project, "operate") && d.managed;
   const [newImage, setNewImage] = useState<string | null>(null);
   const [rerun, setRerun] = useState(false);
   // an edit's notes, once: not again on reload or back (D102 review)
@@ -334,6 +339,7 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
                 <th>Node</th>
                 <th>CPU</th>
                 <th>Memory</th>
+                {operate && <th />}
               </tr>
             </thead>
             <tbody>
@@ -348,6 +354,15 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
                     <td>{p.node}</td>
                     {u ? <CpuCell r={u} /> : <td className="muted">—</td>}
                     {u ? <MemoryCell r={u} /> : <td className="muted">—</td>}
+                    {operate && (
+                      <td className="actions">
+                        {p.phase === "Running" && (
+                          <button type="button" aria-label={`Shell in ${p.name}`} onClick={() => setShell(p.name)}>
+                            Shell
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -366,6 +381,16 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
             </details>
           )}
         </div>
+      )}
+      {operate && d.pods.some((p) => p.name === shell) && (
+        <PodShell
+          key={shell}
+          project={project}
+          stack={d.stack}
+          app={d.name}
+          pod={d.pods.find((p) => p.name === shell)!}
+          onClose={() => setShell("")}
+        />
       )}
       {shown && (
         <>

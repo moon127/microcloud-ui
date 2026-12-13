@@ -88,6 +88,8 @@ Uptime Kuma**, PostgreSQL, MariaDB and Valkey.
   Back up to somewhere else as well:
   [storage](docs/kubernetes/storage.md#backing-up-your-apps-data).
 - **Upgrades, backups of the cluster, and more machines** are a click each.
+- **A shell in your apps' pods** from their pages, in the browser, for cluster admins: to
+  look around inside a running app, even when its image has no shell.
 - **Graphs** show what each machine and each app uses, so you can find the busy ones, and
   an alert says when a node runs hot and the cluster needs scaling. Known k3s bugs are
   worked round for you.
@@ -146,6 +148,7 @@ More:
 Kubernetes:
 [deploy an app](docs/screenshots/k3s-deploy.png) ·
 [an app](docs/screenshots/k3s-app.png) ·
+[a shell in a pod](docs/screenshots/k3s-shell.png) ·
 [what pods use](docs/screenshots/k3s-hotpods.png) ·
 [volumes](docs/screenshots/k3s-storage.png) ·
 [NAS shares](docs/screenshots/k3s-shares.png) ·

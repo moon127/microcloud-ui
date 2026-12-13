@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { chromium, type Page, type Route } from "playwright-core";
 import { preview } from "vite";
 import { NOW, answer, signIn } from "./demo.ts";
+import { DEMO_SHELL } from "../src/pages/kubernetes/demo.ts";
 
 const args = process.argv.slice(2);
 const LIGHT = args.includes("--light");
@@ -250,6 +251,18 @@ export const PAGES: {
   { file: "k3s-helm.png", path: "/kubernetes/lab/helm", wait: "podinfo", prepare: async (t) => { await t.getByRole("button", { name: "hello" }).click(); await t.getByText("Happy Helming!", { exact: false }).waitFor(); }, kubernetes: true },
   { file: "k3s-deploy.png", path: "/kubernetes/lab/deploy", wait: "Add a variable", prepare: async (t) => { await t.getByRole("button", { name: "Add a port" }).click(); await t.getByLabel("Port 1", { exact: true }).fill("8080"); await t.getByLabel("Port 1 on a MicroCloud address").check(); await t.getByText(/The address/).waitFor(); }, kubernetes: true },
   { file: "k3s-statefulset.png", path: "/kubernetes/lab/deploy", wait: "Add a variable", prepare: async (t) => { await t.getByLabel("Name", { exact: true }).fill("pg"); await t.getByLabel("Image", { exact: true }).fill("postgres:17"); await t.getByLabel(/Keep data on a volume/).check(); await t.getByRole("combobox", { name: "On" }).selectOption("local"); await t.getByLabel(/A volume for each replica/).check(); await t.getByLabel("Replicas", { exact: true }).fill("3"); await t.getByLabel("Name", { exact: true }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
+  {
+    file: "k3s-shell.png",
+    path: "/kubernetes/lab/apps/shop/web",
+    wait: "listening on :8080",
+    prepare: async (t) => {
+      await t.getByRole("button", { name: "Shell in web-5c9f8d7b6d-q4xzt" }).click();
+      await t.getByRole("button", { name: "Open shell" }).click();
+      await t.locator(".xterm-rows").getByText("healthz").waitFor();
+      await t.getByRole("table", { name: "Pods" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+    },
+    kubernetes: true,
+  },
   { file: "k3s-app-storage.png", path: "/kubernetes/lab/apps/shop/web", wait: "listening on :8080", prepare: async (t) => { await t.getByRole("region", { name: "Storage" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
   { file: "k3s-storage.png", path: "/kubernetes/lab/storage", wait: "wiki-data-before-upgrade", kubernetes: true },
   { file: "k3s-shares.png", path: "/kubernetes/lab/storage", wait: "wiki-data-before-upgrade", prepare: async (t) => { await t.getByRole("button", { name: "Add a network share" }).click(); const f = t.getByRole("form", { name: "Add a network share" }); await f.getByLabel("Name", { exact: true }).fill("tv"); await f.getByLabel("Kind").selectOption("smb"); await f.getByLabel(/^Server/).fill("nas.home.example.com"); await f.getByLabel(/^Share/).fill("media/tv"); await f.getByLabel("Username").fill("k3s-media"); await t.getByRole("region", { name: "Network shares" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
@@ -288,6 +301,10 @@ async function main() {
       // a log and the like: plain text, not a JSON string
       if (typeof body === "string") return route.fulfill({ body, contentType: "text/plain; charset=utf-8" });
       return route.fulfill({ json: body });
+    });
+    // a pod shell's terminal (D112): a canned session, as the cluster would send it
+    await ctx.routeWebSocket("**/api/streams/**", (ws) => {
+      ws.send(Buffer.from(DEMO_SHELL));
     });
     await mkdir(OUT, { recursive: true });
     for (const page of PAGES.filter((p) => !ONLY || ONLY.includes(p.file.replace(/\.png$/, "")))) {

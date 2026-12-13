@@ -8,12 +8,14 @@ interface Props {
   /** Start the LXD session for the given terminal size. */
   start: (size: { cols: number; rows: number }) => Promise<StreamStart>;
   label: string;
+  /** write "[session ended]" when it closes (off where the server says how it ended) */
+  endLine?: boolean;
 }
 
 type Status = "connecting" | "connected" | "ended" | "failed";
 
 /** An xterm.js terminal attached to an exec or text-console stream. */
-export default function TerminalView({ start, label }: Props) {
+export default function TerminalView({ start, label, endLine = true }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>("connecting");
   const [error, setError] = useState<string | null>(null);
@@ -45,10 +47,12 @@ export default function TerminalView({ start, label }: Props) {
         ws.onopen = () => setStatus("connected");
         // binaryType is arraybuffer, so anything that isn't text is binary output
         ws.onmessage = (m) => term.write(typeof m.data === "string" ? m.data : new Uint8Array(m.data as ArrayBuffer));
-        ws.onclose = () => {
+        ws.onclose = (e) => {
           if (closed) return;
           setStatus("ended");
-          term.write("\r\n\x1b[2m[session ended]\x1b[0m\r\n");
+          // the server's own reason (4xxx): refused, no longer allowed, the cluster down
+          setError(e.code >= 4000 && e.code < 5000 && e.reason ? e.reason : null);
+          if (endLine) term.write("\r\n\x1b[2m[session ended]\x1b[0m\r\n");
         };
         term.onData((d) => ws?.readyState === WebSocket.OPEN && ws.send(encoder.encode(d)));
         term.onResize(({ cols, rows }) => {
@@ -72,14 +76,14 @@ export default function TerminalView({ start, label }: Props) {
       ws?.close();
       term.dispose();
     };
-  }, [attempt]);
+  }, [attempt, endLine]);
 
   return (
     <section aria-label={label} className="terminal">
       <p className="muted" role="status">
         {status === "connecting" && "Connecting…"}
         {status === "connected" && "Connected."}
-        {status === "ended" && "Session ended."}
+        {status === "ended" && (error ? `Session ended: ${error}.` : "Session ended.")}
         {status === "failed" && `Could not start: ${error}`}{" "}
         {(status === "ended" || status === "failed") && (
           <button type="button" onClick={reconnect}>

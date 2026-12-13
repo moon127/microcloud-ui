@@ -235,7 +235,7 @@ async def test_a_scheduled_job(k8s, stacks):  # noqa: F811
     ]
     assert [(p["name"], p["job"]) for p in d["pods"]] == [("backup-now-bcdfg-x2k9z", run)]
     assert d["form"]["schedule"] == "0  3 * * *"
-    logs = await stacks.logs("web", "ops", "backup", "backup-now-bcdfg-x2k9z")
+    logs = await stacks.logs("web", "ops", "backup", "backup-now-bcdfg-x2k9z", everywhere=True)
     assert "listening" in logs
     # its runs don't overlap (forbid): not while one runs
     cj["status"] = {"active": [{"name": run}]}

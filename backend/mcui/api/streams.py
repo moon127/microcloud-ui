@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import uuid
+from collections.abc import Callable, Coroutine
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Response, WebSocket
@@ -34,6 +35,10 @@ from mcui.api.deps import (
 from mcui.api.instances import InstName, ProjectName
 from mcui.api.wsproxy import POLICY, UPSTREAM, authenticate, relay_stream
 from mcui.auth.policy import allowed
+from mcui.kubernetes import podshell
+from mcui.kubernetes.kube import KubeError
+from mcui.kubernetes.service import Problem as ClusterProblem
+from mcui.kubernetes.stacks import Problem as KubeProblem
 from mcui.lxd import operations
 from mcui.lxd.client import LXDClient, LXDError
 from mcui.lxd.server import members
@@ -241,6 +246,39 @@ async def attach(ws: WebSocket, stream_id: str) -> None:
     ):
         await ws.close(code=POLICY, reason=f"no longer allowed in {stream.project}")
         return
+    token = ws.cookies.get(COOKIE) or ""
+    pod_shell = stream.kind == "pod-shell"
+
+    async def still_allowed() -> bool:
+        current = services.store.get_session(token)
+        if current is None:  # logged out, expired, user deleted
+            return False
+        if pod_shell and not services.kubernetes.enabled():  # Kubernetes switched off
+            return False
+        u = current.user
+        return allowed(u, stream.project, "operate") and (
+            u.role != "project" or await project_restricted(ws, lxd, stream.project)
+        )
+
+    async def watch() -> None:
+        # an open terminal follows a logout or a removed grant within RECHECK_SECONDS (D90)
+        while True:
+            await asyncio.sleep(RECHECK_SECONDS)
+            if not await still_allowed():
+                with contextlib.suppress(RuntimeError, OSError):
+                    await ws.close(code=POLICY, reason="no longer allowed")
+                return
+
+    if pod_shell:
+        if not services.kubernetes.enabled():  # switched off since it started (review)
+            await ws.close(code=POLICY, reason="Kubernetes is switched off")
+            return
+        # its owner's, checked: used up now, so one attach is one audited shell (review)
+        if services.streams.take(stream_id) is None:  # another attach got there first
+            await ws.close(code=POLICY, reason="no such session")
+            return
+        await _pod_shell(ws, stream, services, watch)
+        return
     path = f"/1.0/operations/{stream.operation}/websocket"
 
     async def connect(secret: str) -> ClientConnection:
@@ -258,26 +296,6 @@ async def attach(ws: WebSocket, stream_id: str) -> None:
         await stream.release_control()
         await ws.close(code=UPSTREAM, reason=str(e)[:120])
         return
-    token = ws.cookies.get(COOKIE) or ""
-
-    async def still_allowed() -> bool:
-        current = services.store.get_session(token)
-        if current is None:  # logged out, expired, user deleted
-            return False
-        u = current.user
-        return allowed(u, stream.project, "operate") and (
-            u.role != "project" or await project_restricted(ws, lxd, stream.project)
-        )
-
-    async def watch() -> None:
-        # an open terminal follows a logout or a removed grant within RECHECK_SECONDS (D90)
-        while True:
-            await asyncio.sleep(RECHECK_SECONDS)
-            if not await still_allowed():
-                with contextlib.suppress(RuntimeError, OSError):
-                    await ws.close(code=POLICY, reason="no longer allowed")
-                return
-
     watcher = asyncio.create_task(watch())
     try:
         await relay_stream(ws, data, control)
@@ -286,6 +304,39 @@ async def attach(ws: WebSocket, stream_id: str) -> None:
         with contextlib.suppress(asyncio.CancelledError):
             await watcher
         await stream.release_control()
+
+
+async def _pod_shell(
+    ws: WebSocket,
+    stream: Stream,
+    services: Services,
+    watch: Callable[[], Coroutine[Any, Any, None]],
+) -> None:
+    """A shell in a Kubernetes pod (D112): the cluster's exec (or a debug container's
+    attach) websocket, relayed in the instance terminal's protocol."""
+    t = stream.target or {}
+    k3s = services.kubernetes
+    try:
+        upstream = await k3s.stacks.shell_connect(
+            stream.project, t["stack"], t["pod"], t["container"], t["mode"]
+        )
+    except (KubeProblem, ClusterProblem, KubeError) as e:
+        await ws.close(code=UPSTREAM, reason=str(e)[:120])
+        return
+    watcher = asyncio.create_task(watch())
+    try:
+        with contextlib.suppress(Exception):  # the size can wait for the first resize
+            await upstream.send(podshell.resize(t["cols"], t["rows"]))
+        if t["mode"] == "attach":
+            await ws.send_bytes(podshell.ATTACHED)
+        leave = podshell.LEAVE if t["mode"] == "attach" else b""
+        await podshell.relay(ws, upstream, leave=leave)
+    finally:
+        watcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watcher
+        with contextlib.suppress(Exception):
+            await upstream.close()
 
 
 # a stream is attached only by the session that started it, which needed the

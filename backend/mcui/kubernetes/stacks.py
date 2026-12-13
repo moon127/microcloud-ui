@@ -21,6 +21,11 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from websockets.asyncio.client import ClientConnection
+from websockets.asyncio.client import connect as ws_connect
+from websockets.exceptions import InvalidHandshake, InvalidStatus
+from websockets.typing import Subprotocol
+
 from mcui.kubernetes import (
     apps,
     capacity,
@@ -29,6 +34,7 @@ from mcui.kubernetes import (
     helm,
     images,
     kube,
+    podshell,
     podusage,
     shares,
     storage,
@@ -38,6 +44,15 @@ from mcui.kubernetes.kube import Kube, KubeError
 
 log = logging.getLogger(__name__)
 MANAGED_SELECTOR = "app.kubernetes.io/managed-by=microcloud-ui"
+# a debug container that waits for one of these won't start by waiting longer
+DEBUG_FAILED = {
+    "ErrImagePull",
+    "ImagePullBackOff",
+    "InvalidImageName",
+    "ErrImageNeverPull",
+    "CreateContainerConfigError",
+    "CreateContainerError",
+}
 # Kubernetes' generated name suffixes: no vowels, so "db-backup" isn't one of db's
 SUFFIX = "[bcdfghjklmnpqrstvwxz2-9]"
 MAX_FOLLOWS = 5  # followed logs per cluster at once
@@ -447,28 +462,144 @@ class Stacks:
                 out.append({**c, "mounts": at or []})
         return out
 
-    async def _app_pod(self, k: Kube, stack: str, app: str, pod: str) -> None:
+    async def _app_pod(self, k: Kube, stack: str, app: str, pod: str) -> dict[str, Any]:
         """``pod`` is one of ``app``'s: a viewer reads an app's logs, not any pod's."""
         _not_system(stack)
         d = await _find(k, stack, app)
-        p = await k.get(f"{_ns(stack)}/pods/{kube.name(pod, 'pod', label=False)}")
+        p: dict[str, Any] = await k.get(f"{_ns(stack)}/pods/{kube.name(pod, 'pod', label=False)}")
         want = _pod_labels(d)
         have = (p.get("metadata") or {}).get("labels") or {}
         if not want or any(have.get(a) != b for a, b in want.items()):
             raise KubeError(f"{pod} isn't one of {app}'s pods", 404)
+        return p
+
+    # --- a shell in a pod (D112) ------------------------------------------------------
+
+    async def shell(
+        self,
+        project: str,
+        stack: str,
+        app: str,
+        pod: str,
+        container: str,
+        debug_image: str,
+        user: str,
+    ) -> dict[str, str]:
+        """Where a shell in one of ``app``'s pods goes: one of its containers (the first
+        if none is named), or with ``debug_image`` a new debug container beside it, once
+        that runs. Returns ``{"container", "mode"}``, mode ``exec`` or ``attach``."""
+        if debug_image and not podshell.IMAGE.match(debug_image):
+            raise Problem(f"{debug_image!r} isn't an image name, as registry/path:tag", 400)
+
+        async def go(k: Kube) -> dict[str, str]:
+            # only in stacks microcloud-ui made: never cert-manager's or another's
+            # namespace, whose pods may hold tokens wider than the app's (review)
+            if stack not in await _stack_names(k):
+                raise Problem(f"{stack} isn't one of microcloud-ui's stacks: no shell there", 404)
+            p = await self._app_pod(k, stack, app, pod)
+            names = [str(c.get("name")) for c in (p.get("spec") or {}).get("containers") or []]
+            target = container or (names[0] if names else "")
+            if target not in names:
+                raise Problem(f"{pod} has no container {container!r}", 404)
+            if (p.get("status") or {}).get("phase") != "Running":
+                raise Problem(f"{pod} isn't running: open a shell in a running pod", 409)
+            if not debug_image:
+                return {"container": target, "mode": "exec"}
+            # running or still starting: a pull in progress counts too (review)
+            running = [
+                c
+                for c in (p.get("status") or {}).get("ephemeralContainerStatuses") or []
+                if "terminated" not in (c.get("state") or {})
+            ]
+            if len(running) >= podshell.MAX_DEBUG:
+                raise Problem(
+                    f"{pod} has {len(running)} debug containers running already: leave one "
+                    "of their shells first",
+                    409,
+                )
+            dc = podshell.debug_container(debug_image, target)
+            await k.request(
+                "PATCH",
+                f"{_ns(stack)}/pods/{pod}/ephemeralcontainers",
+                body={"spec": {"ephemeralContainers": [dc]}},
+                params={"fieldManager": kube.FIELD_MANAGER},
+                content_type="application/strategic-merge-patch+json",
+            )
+            # in the pod from now on, whatever comes next: recorded either way (review)
+            detail = {"stack": stack, "app": app, "pod": pod, "container": target}
+            detail |= {"debug_container": dc["name"], "image": debug_image}
+            try:
+                await _debug_running(k, stack, pod, dc["name"])
+            except (Problem, KubeError) as e:  # the pod gone, the API down: still recorded
+                failed = detail | {"error": str(e)}
+                self.audit(user, "k3s.app.shell", project, ok=False, detail=failed)
+                raise
+            return {"container": dc["name"], "mode": "attach", "target": target}
+
+        out: dict[str, str] = await self._call(project, go)
+        shown = out.get("target", out["container"])
+        detail = {"stack": stack, "app": app, "pod": pod, "container": shown}
+        if debug_image:
+            detail |= {"debug_container": out["container"], "image": debug_image}
+        self.audit(user, "k3s.app.shell", project, detail=detail)
+        return {"container": out["container"], "mode": out["mode"]}
+
+    async def shell_connect(
+        self, project: str, stack: str, pod: str, container: str, mode: str
+    ) -> ClientConnection:
+        """The cluster's exec (or attach) websocket for a shell :meth:`shell` checked."""
+        creds = kube.credentials(self.kubeconfig(project))
+        if mode == "attach":
+            url = podshell.attach_url(creds.server, stack, pod, container)
+        else:
+            url = podshell.exec_url(creds.server, stack, pod, container, podshell.SHELL)
+        try:
+            return await ws_connect(
+                url,
+                ssl=kube.tls(creds),
+                subprotocols=[Subprotocol(podshell.PROTOCOL)],
+                open_timeout=15,
+                max_size=None,
+                ping_interval=None,
+            )
+        except InvalidStatus as e:
+            code = e.response.status_code
+            raise Problem(f"the cluster refused the shell: HTTP {code}", 502) from e
+        except (OSError, InvalidHandshake, TimeoutError) as e:
+            raise Problem(f"the cluster's API can't be reached for a shell ({e})", 502) from e
+
+    async def _readable(self, k: Kube, stack: str, everywhere: bool) -> None:
+        """Logs as kubeconfigs (K5f): cluster admins any namespace but Kubernetes' own,
+        everyone else only microcloud-ui's stacks (owner, 2026-12-13, D112 review)."""
+        if not everywhere and stack not in await _stack_names(k):
+            raise Problem(
+                f"{stack} isn't one of microcloud-ui's stacks: its logs are for cluster admins", 404
+            )
 
     async def logs(
-        self, project: str, stack: str, app: str, pod: str, container: str = "", tail: int = 500
+        self,
+        project: str,
+        stack: str,
+        app: str,
+        pod: str,
+        container: str = "",
+        tail: int = 500,
+        *,
+        everywhere: bool = False,
     ) -> str:
         async def go(k: Kube) -> str:
+            await self._readable(k, stack, everywhere)
             await self._app_pod(k, stack, app, pod)
             return await k.logs(stack, pod, container, tail=tail)
 
         result: str = await self._call(project, go)
         return result
 
-    async def check_follow(self, project: str, stack: str, app: str, pod: str) -> None:
+    async def check_follow(
+        self, project: str, stack: str, app: str, pod: str, *, everywhere: bool = False
+    ) -> None:
         async def go(k: Kube) -> None:
+            await self._readable(k, stack, everywhere)
             await self._app_pod(k, stack, app, pod)
 
         await self._call(project, go)
@@ -1938,6 +2069,36 @@ def _clean(obj: dict[str, Any]) -> dict[str, Any]:
         meta.pop("annotations", None)
     out["metadata"] = meta
     return out
+
+
+async def _debug_running(k: Kube, stack: str, pod: str, name: str) -> None:
+    """Wait for debug container ``name`` to run: its image pulled, its shell started."""
+    end = time.monotonic() + podshell.DEBUG_WAIT
+    while True:
+        p = await k.get(f"{_ns(stack)}/pods/{pod}")
+        statuses = (p.get("status") or {}).get("ephemeralContainerStatuses") or []
+        state = next((c.get("state") or {} for c in statuses if c.get("name") == name), {})
+        if "running" in state:
+            return
+        if "terminated" in state:
+            t = state["terminated"] or {}
+            why = t.get("message") or t.get("reason") or "it stopped"
+            raise Problem(f"the debug container stopped at once: {why}", 409)
+        waiting = state.get("waiting") or {}
+        if waiting.get("reason") in DEBUG_FAILED:
+            raise Problem(
+                f"the debug container can't start: {waiting.get('reason')}: "
+                f"{str(waiting.get('message') or '')[:300]}",
+                409,
+            )
+        if time.monotonic() >= end:
+            raise Problem(
+                f"the debug container didn't start within {podshell.DEBUG_WAIT} s (its image "
+                "may still be pulling: if it starts later, it waits idle in the pod until the "
+                "pod is replaced): try again in a minute",
+                504,
+            )
+        await asyncio.sleep(podshell.DEBUG_POLL)
 
 
 def _not_system(stack: str) -> None:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import uuid
 from collections.abc import AsyncIterator, Awaitable
 from typing import Annotated, Any, Literal
 
@@ -15,14 +16,21 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from mcui.api.deps import AdminDep, ProjectManageDep, ProjectReadDep, ServicesDep
+from mcui.api.deps import (
+    AdminDep,
+    ProjectManageDep,
+    ProjectOperateDep,
+    ProjectReadDep,
+    ServicesDep,
+)
 from mcui.api.instances import ProjectName
-from mcui.kubernetes import apps, certs, compose, helm, shares, templates, web
+from mcui.kubernetes import apps, certs, compose, helm, podshell, shares, templates, web
 from mcui.kubernetes.kube import KubeError
 from mcui.kubernetes.service import K3s
 from mcui.kubernetes.service import Problem as ClusterProblem
 from mcui.kubernetes.stacks import Problem
 from mcui.lxd.client import LXDError
+from mcui.streams import Stream, session_key
 
 router = APIRouter(prefix="/projects/{project}")  # under the feature's /api/kubernetes
 
@@ -706,12 +714,15 @@ async def logs(
     stack: Stack,
     app: App,
     pod: Pod,
-    _: ProjectReadDep,
+    session: ProjectReadDep,
     k3s: K3sDep,
     container: Annotated[str, Query(pattern=r"^$|" + K8S_NAME, max_length=63)] = "",
     tail: Annotated[int, Query(ge=1, le=5000)] = 500,
 ) -> PlainTextResponse:
-    text = await _do(k3s.stacks.logs(project, stack, app, pod, container, tail))
+    everywhere = session.user.role == "admin"  # as kubeconfigs (owner, 2026-12-13)
+    text = await _do(
+        k3s.stacks.logs(project, stack, app, pod, container, tail, everywhere=everywhere)
+    )
     return PlainTextResponse(text, headers={"cache-control": "no-store"})
 
 
@@ -721,12 +732,14 @@ async def follow(
     stack: Stack,
     app: App,
     pod: Pod,
-    _: ProjectReadDep,
+    session: ProjectReadDep,
     k3s: K3sDep,
     container: Annotated[str, Query(pattern=r"^$|" + K8S_NAME, max_length=63)] = "",
 ) -> StreamingResponse:
     """The log as it's written, for up to ten minutes; a few at a time per cluster."""
-    await _do(k3s.stacks.check_follow(project, stack, app, pod))  # the app's pod; reachable
+    everywhere = session.user.role == "admin"  # as kubeconfigs (owner, 2026-12-13)
+    # the app's pod, in a stack the user may read; the cluster reachable
+    await _do(k3s.stacks.check_follow(project, stack, app, pod, everywhere=everywhere))
     slot = k3s.stacks.follow_slot(project)
     await _do(slot.__aenter__())
 
@@ -751,6 +764,64 @@ async def follow(
         media_type="text/plain; charset=utf-8",
         headers={"cache-control": "no-store", "x-accel-buffering": "no"},
     )
+
+
+class ShellIn(BaseModel):
+    # an RFC 1123 label: may start with a digit (review)
+    container: str = Field(default="", pattern=r"^$|^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+    cols: int = Field(default=80, ge=10, le=1000)
+    rows: int = Field(default=24, ge=5, le=500)
+    # a debug container beside ``container`` instead of a shell in it, from this image
+    # (blank: busybox)
+    debug: bool = False
+    debug_image: str = Field(default="", max_length=255)
+
+
+@router.post("/apps/{stack}/{app}/pods/{pod}/shell")
+async def start_shell(
+    project: ProjectName,
+    stack: Stack,
+    app: App,
+    pod: Pod,
+    body: ShellIn,
+    session: ProjectOperateDep,
+    services: ServicesDep,
+    k3s: K3sDep,
+) -> dict[str, Any]:
+    """A shell in one of the app's pods (D112), or in a debug container beside it: a
+    stream the terminal attaches to at /api/streams/{id}, as an instance's."""
+    got = await _do(
+        k3s.stacks.shell(
+            project,
+            stack,
+            app,
+            pod,
+            body.container,
+            (body.debug_image.strip() or podshell.DEFAULT_DEBUG_IMAGE) if body.debug else "",
+            session.user.username,
+        )
+    )
+    stream = Stream(
+        id=uuid.uuid4().hex,
+        kind="pod-shell",
+        owner=session.user.username,
+        session=session_key(session.token),
+        project=project,
+        instance=f"{stack}/{pod}",
+        operation="",
+        base=None,
+        secrets={},
+        target={
+            "stack": stack,
+            "pod": pod,
+            "container": got["container"],
+            "mode": got["mode"],
+            "cols": body.cols,
+            "rows": body.rows,
+        },
+    )
+    services.streams.add(stream)
+    return {"id": stream.id, "kind": stream.kind, "container": got["container"]}
 
 
 @router.post("/apps/{stack}/{app}/restart")

@@ -7,6 +7,7 @@ or a Helm chart, then change, update and remove them. Back to the
 - [Stacks](#stacks)
 - [Deploy an app](#deploy-an-app)
 - [An app's page](#an-apps-page)
+- [Open a shell in a pod](#open-a-shell-in-a-pod)
 - [Change an app](#change-an-app)
 - [Databases and other replicated apps (StatefulSets)](#databases-and-other-replicated-apps-statefulsets)
 - [Jobs and scheduled jobs](#jobs-and-scheduled-jobs)
@@ -107,6 +108,7 @@ An app's page shows:
   ([monitoring](monitoring.md#what-pods-use));
 - a pod's **logs**: the last 500 lines, and **Follow** for new ones (up to ten minutes at a
   time);
+- **Shell** on each running pod, for cluster admins ([below](#open-a-shell-in-a-pod));
 - its recent **events**: those of its workload and everything Kubernetes says belongs to
   it (its pods, Services, claims), never another app's.
 
@@ -114,6 +116,135 @@ Cluster admins also get **Restart** (a rolling restart), **Scale**,
 **Edit**, **Update image** and **Delete** (which asks whether to keep its volume).
 
 **Apps made some other way** (with `kubectl` or Helm) are listed too, and shown read-only.
+
+## Open a shell in a pod
+
+To look inside a running app (its files, its processes, whether it can reach its
+database), open a shell in one of its pods from the app's page. It's a terminal in your
+browser and works like `docker exec -it` (Kubernetes' `kubectl exec -it`).
+
+**Before you start:** you need to be a cluster admin. **Shell** appears only on the apps
+microcloud-ui deployed, and only on their running pods: if it's missing, the pod is
+starting, has finished or has failed (check its **Status** and the events). A pod that
+keeps restarting (*CrashLoopBackOff*) closes your shell each time it restarts: read its
+logs instead. For apps made with `kubectl` or Helm, use `kubectl exec` with
+[the admin kubeconfig](access.md#your-own-kubeconfig).
+
+**Is it safe?** Looking is: listing files (`ls`, `df -h`) and processes (`ps`), or testing
+a connection, changes nothing. Changing things isn't, because the shell runs as the app
+itself, on its live files:
+
+- stopping its main process (`kill 1`) restarts the container;
+- a file you edit is lost when the pod is *replaced* (a restart, an update or a move to
+  another node), so make real changes with **Edit** instead;
+- anything you delete from a volume (`/data` and the like) is gone for good, unless you
+  have a [snapshot](storage.md#snapshots);
+- anything you start in the background keeps running in the app's container until the pod
+  is replaced.
+
+Only this pod is affected, not the app's other pods.
+
+1. On the app's page, under **Pods**, choose **Shell** on the pod.
+2. If the pod has more than one container, pick one under **Container**.
+3. Choose **Open shell**. The page says *Connected.*, and you get `bash` if the container
+   has it, otherwise `sh` (the image needs `sh` either way), with the terminal sized to your
+   window. After that the button reads **Open another**, which starts a fresh session.
+4. When you're done, type `exit`: the terminal says *[session ended]* (with the exit code if
+   the last command failed). Choose **Reconnect** for a new shell, or **Close**.
+
+![A shell in one of an app's pods](../screenshots/k3s-shell.png)
+
+The [**Audit** page](../USERS.md#managing-users) records who opened a shell, in which pod
+and container (`k3s.app.shell`). It doesn't record what you type, or when you leave. To
+Kubernetes, every shell is microcloud-ui's admin connection, so its own audit log can't
+tell people apart: the **Audit** page is the record.
+
+### When the image has no shell: a debug container
+
+Many images are built with no shell at all (*distroless* or `scratch` images: just the
+app's program). Opening a shell in one ends at once with *[no shell in this container:
+open a debug container instead, which brings its own tools]*. A **debug container** runs
+a small image of your choice beside the app's container, in the same pod, where it can see
+the app's processes:
+
+1. Tick **In a debug container**.
+2. Leave **Image** empty for `busybox:1.37` (the basic Unix tools, from Docker Hub), or
+   name another, such as `nicolaka/netshoot` for network tools (`dig`, `curl`, `tcpdump`).
+   A large image like that one may time out on the first open while it's pulled: open again
+   once it's there.
+3. Choose **Open shell**. The image is pulled first, which can take up to a minute (**Close**
+   waits until it's done: leaving the page meanwhile leaves the debug container running,
+   with nobody in it); then press Enter if you don't see a prompt.
+
+Inside it, `ps` lists the app's processes; the first column is each one's PID, and the
+app's is usually `1`. Its files are then under `/proc/1/root` (for example
+`ls /proc/1/root/app`). If that says *Permission denied*, the debug image runs as a
+different user from the app; looking at processes and the network still works.
+
+The debug container runs under the stack's usual security rules (Kubernetes' *baseline*
+Pod Security): not privileged, with no added capabilities, so it can't touch the node or
+other pods. It runs as its image's own user (root for `busybox`) unless the pod sets one
+user for all its containers; you can't choose the user here. Running as the app's user, it
+can stop the app's processes too: the same care as above applies.
+
+It stops when you type `exit`. If you close the page instead, microcloud-ui sends Ctrl-C
+and Ctrl-D, which end the shell at its prompt but not a program still running in it
+(`top`, `tcpdump`, an editor): that container keeps running, with no way back in from
+here, until the pod is replaced. Kubernetes can't remove a debug container from a pod: it
+stays listed, stopped, until the pod is replaced. A pod can have at most three debug
+containers running at once. The audit entry names the image, including when it failed to
+start.
+
+A cluster with no internet access, or one hitting Docker Hub's download limit, needs an
+image from a registry it can reach.
+
+### If it doesn't open
+
+Errors starting a shell show as *Could not start: …* above the terminal; a shell the
+server ends shows *Session ended: …*.
+
+- **No Shell button:** you aren't a cluster admin (project admins don't get one: see
+  [access](access.md#who-can-do-what)), the app wasn't deployed by microcloud-ui, or the
+  pod isn't running.
+- ***Could not start: … isn't running***: the pod is starting, finished, or failing. Check
+  its status and events, or open a shell in another of the app's pods.
+- ***Could not start: the debug container can't start: ErrImagePull …***: the image name is
+  wrong, or the registry needs a login the app doesn't have. Check the name, with its tag.
+- ***Could not start: … isn't an image name***: write it as `name:tag` or
+  `registry/name:tag`, without `docker pull` or spaces.
+- ***Could not start: the debug container stopped at once***: the image has no `sh`
+  either, or exits straight away. Use one with a shell, such as `busybox:1.37`.
+- ***CreateContainerConfigError … runAsNonRoot***: the pod requires a non-root user and the
+  debug image runs as root. Use an image that runs as a numbered non-root user.
+- ***Could not start: … has 3 debug containers running already***: type `exit` in one of
+  their shells first, or replace the pod (**Restart** the app).
+- ***Could not start: the debug container didn't start within 60 s***: a large image is
+  still being pulled. Try again in a minute: that starts a new debug container, quickly
+  now the image is on the node. The slow one may still start later and take one of the
+  three places.
+- ***Session ended: the cluster refused the shell*** or ***can't be reached***: the
+  cluster's API isn't answering microcloud-ui
+  ([troubleshooting](troubleshooting.md#the-clusters-api-cant-be-reached)).
+- ***Session ended: no longer allowed***: you signed out, your role changed, or Kubernetes
+  was switched off on **Settings**, while the shell was open.
+- ***Session ended: Kubernetes is switched off***: it was switched off after you chose
+  **Open shell**.
+- **The shell closed on its own:** the pod was replaced (a restart, an update, scaling
+  down, or a crash). Open a shell in the new pod.
+
+### Advanced: what it does in Kubernetes terms
+
+With the admin kubeconfig, the same as a shell and a debug container:
+
+```bash
+kubectl exec -it -n <stack> <pod> -c <container> -- \
+  sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'
+
+kubectl debug -it -n <stack> <pod> --image=docker.io/library/busybox:1.37 \
+  --target=<container> -- sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'
+```
+
+Both use the cluster's admin credentials ([access](access.md)).
 
 ## Change an app
 
@@ -304,6 +435,9 @@ What to know when you bring your own manifests or charts (with a
 
 - An app's name is at most 40 characters, and can't end in `-public`.
 - Up to five logs can be followed at once per cluster.
+- Reloading the page, **Reconnect** or **Open another** start a new shell; nothing carries
+  over (with a debug container, each is a new debug container). Up to three *debug
+  containers* can run in one pod at once (plain shells aren't limited).
 - **The cluster's API must be reachable from microcloud-ui:** through the cluster's API
   address, or a node's address on a network routed to it. If it isn't, the Apps section
   says so ([troubleshooting](troubleshooting.md#the-clusters-api-cant-be-reached)).

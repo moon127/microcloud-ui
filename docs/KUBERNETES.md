@@ -174,9 +174,9 @@ Your apps' volumes are kept unless you untick **Keep its volumes**.
 
 **Today, only cluster admins can make and change clusters and their apps.** Anyone else
 who can see the project (a project viewer, operator or admin, or a cluster viewer) can look
-at the cluster, its apps and their logs, and get a read-only `kubectl` login. That's
-because clusters need unrestricted projects, and microcloud-ui lets project users change
-things only in restricted ones. Details: [access and security](kubernetes/access.md).
+at the cluster and its apps, read the logs in microcloud-ui's stacks, and get a read-only
+`kubectl` login. That's because clusters need unrestricted projects, and microcloud-ui
+lets project users change things only in restricted ones. Details: [access and security](kubernetes/access.md).
 
 ## The guide
 
