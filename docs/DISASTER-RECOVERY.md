@@ -38,6 +38,12 @@ demote-replica` makes it the standby. A failover is promoting the standby. Copie
 go from the leader to the standby, and a link works both ways: one MicroCloud can be the
 leader for some projects and the standby for others.
 
+On the page (for cluster admins, on the Disaster recovery page and the project's page),
+**Take over here** makes this side's copy the live one and **Stand down here** makes it
+the standby. Failing back, **Stop for hand-back** stops the live side's instances so the
+original side can **Copy back** their data. Don't confuse these with **Stop protecting**
+and **Stop being a standby**, which end protection altogether.
+
 ## What's copied, and what isn't
 
 A replicator copies a project's **instances** (their settings, disks and snapshots) and
@@ -309,7 +315,8 @@ The alert rule **Disaster recovery** (`replication`) raises:
   **Settings → Alerts**;
 - a **warning** when a standby is missing something its copies need, or a live project
   uses the default project's profiles, so LXD couldn't fail it back;
-- **critical** when a project is live on both MicroClouds (split brain);
+- **critical** when a project is live on both MicroClouds (split brain): see
+  [when A comes back](#fail-over);
 - **info** when a project is live here with nothing copying it.
 
 Each links to the project's page, and project users get their own projects' alerts. See
@@ -317,21 +324,27 @@ Each links to the project's page, and project users get their own projects' aler
 
 ## Practise a planned move
 
-Try it before you need it. With both MicroClouds up, move `web` to B with nothing lost:
+Try it before you need it. With both MicroClouds up, move `web` to B with nothing lost.
+Your services are down from step 1 until B starts them in step 2.
 
-1. On **A**, the project's **Disaster recovery** section: **Stand down here**, with
-   **Make a last copy first** ticked. A stops the instances (so nothing is written after
-   the copy), makes the last copy, and becomes the standby. If the copy fails, it stops
-   there: the instances stay stopped and A stays live, and the message says what to do.
-2. On **B**: **Take over here**, with **Start its instances** ticked. B's page can take a
-   minute or two to show A as a standby; the take-over asks A itself.
+1. On **A**: **Stand down here**, with **Make a last copy first** ticked. A stops the
+   instances (so nothing is written after the copy), makes the last copy, and becomes the
+   standby. If B's microcloud-ui doesn't answer as a standby, A refuses before stopping
+   anything. If the copy itself fails, A stops there: the instances stay stopped, A stays
+   live, and the message says what to do.
+2. On **B**: **Take over here**. The dialog should say *site-a holds it as a standby
+   too*: that's expected, as A just stood down. If it still says A is live, cancel and
+   wait a minute or two for B's page to catch up, rather than ticking the box that skips
+   the check. Leave **Start its instances** ticked.
 3. Move your traffic to B.
 
-While B is live, nothing copies back to A: [fail back](#fail-back) when you want to return.
+Success: B's page shows `web` as **Not protected** (live, with nothing copying it, and an
+info alert saying so) and A's shows it as **Standby**. That's expected until you
+[fail back](#fail-back).
 
 ## Fail over
 
-When A is lost:
+You need to be a cluster admin on B's microcloud-ui. When A is lost:
 
 1. **Make sure A is really down, or cut off from your users.** LXD only refuses to
    promote B while B can still reach A and A's project is still the leader. **If the
@@ -339,40 +352,66 @@ When A is lost:
    complaint, and both sides are live ("split brain"):** users write to both, and
    whatever is written on A from then on is lost when you fail back. If A is running but
    must not be used, power it off or stop its instances from its own console first.
-2. **Check B.** On B's Disaster recovery page, the project should say **Standby**, with
-   all its instances copied. The last good copy you saw on A is how much you'll lose.
-3. **On B: Take over here.** The dialog says whether A answers. If A still answers that
-   it's live, it refuses unless you tick **Take over anyway** (only if A must not be used).
-   **Start its instances** is ticked unless you untick it.
+2. **Know what you'll lose.** B's page shows how many instances were copied, not when:
+   the last good copy is on A's page, or in the last alert A sent about late copies. Note
+   it while A is up.
+3. **On B, Take over here** (on the Disaster recovery page or the project's page). The
+   dialog says whether A answers:
+   - *doesn't answer*: B takes over without asking you to confirm, so step 1 is your only
+     check;
+   - A answers that it's still live, or answers but can't say (its microcloud-ui is up,
+     its LXD isn't): it refuses unless you tick **Take over even if site-a is still live,
+     or can't say**. Tick it only if A must not be used;
+   - if LXD itself refuses because it can still reach A's live project, the page asks you
+     to confirm the same way: A isn't down, so think again before you do.
 
-   ![Taking over on the standby: A doesn't answer](screenshots/dr-takeover.png)
+   **Start its instances** starts all of them, including any that were stopped on
+   purpose (untick it to start only some from the Instances page); it starts unticked
+   when the page thinks A is still live.
+
+   ![Taking over on the standby: the other side doesn't answer](screenshots/dr-takeover.png)
 4. **Move your traffic:** point DNS, port forwards or load balancers at B's addresses.
    LXD doesn't do that part.
 
 **When A comes back, deal with it before anything else.** LXD on A starts the instances
 that were running when it went down, with their old data, and A's project still thinks
-it's the leader. A's page then shows **Live on both**, with a critical alert. Keep A away
-from your users: on A, **Stand down here**, without a last copy, ticking **Stop instances
-at once**. A's replicator can't overwrite B meanwhile: LXD refuses to copy to a project
-that's the leader.
+it's the leader. Both pages then show **Live on both**, with a critical alert, once the
+two microcloud-ui reach each other again (while the sites are cut off, nothing warns you).
+
+Decide which side's writes to keep. Usually B's (your traffic moved there): on **A**,
+**Stand down here**. The dialog already has no last copy and **Stop instances at once**
+ticked: leave them so. It warns that anything written only on A since B took over is lost:
+export it first if you need it. (A last copy would be refused anyway, and nothing
+stopped.) To keep A's instead: save what you need from B, then stand down B; A's next copy
+overwrites B.
 
 ## Fail back
 
-Failing back copies B's project over A's. **Anything A wrote after its last good copy,
-before it was lost, is overwritten.** If you need any of it, take it off A first (an
-[export or backup](WORKFLOWS.md) of the instance). Your services are down from stopping
-B until A takes over.
+Failing back from the page needs both microcloud-ui up and reaching each other; if one
+can't, use [LXD's commands](#the-same-with-lxds-commands). After a planned move, A is
+already a standby and nothing is lost on it: go straight to the steps. After a real
+failover, first stand A down ([when A comes back](#fail-over)).
 
-With A a standby again (above), each page shows the steps, and what the other side has
-done:
+Your services are down from step 1 until step 4.
 
-1. On **B**: **Stop for hand-back**. Its instances stop, cleanly, and B stays live, so A
-   can copy from it.
-2. On **A**: **Copy back from site-b** (it waits until A sees B's instances stopped:
-   within a minute).
-3. On **B**: **Stand down here**, ticking **site-a has copied back** (it's refused
-   without: nothing is copied from B, so standing it down first would lose what was
-   written there since it took over).
+1. On **B**, under **Hand back to site-a**: **Stop for hand-back**. Its instances stop,
+   cleanly, and B stays live, so A can copy from it. (For an instance that won't shut down,
+   tick **Stop them at once**.)
+2. On **A**, under **Fail back here**: the first line says *(done: its instances are
+   stopped)* and **Copy back from site-b** becomes clickable, within a minute or two. If it
+   stays greyed out, check that B's instances are all stopped and that B's microcloud-ui
+   answers (**Linked MicroClouds**); *not known* means B's microcloud-ui is older and
+   doesn't say.
+
+   **This step overwrites A's copy:** if you need anything A wrote after its last good
+   copy, before it was lost, export it now ([backups](WORKFLOWS.md)). Then **Copy back
+   from site-b**. It runs as an operation and takes about as long as a full copy: **wait
+   until it has finished without errors** (the message on the page, or the **Operations**
+   page). If it fails, run it again; don't go on.
+3. On **B**: **Stand down here**, ticking **site-a has copied back** (your name for A)
+   **only once step 2 has finished**: nothing checks it for you, and standing B down
+   before would lose what was written on B since it took over. **Stand down** stays greyed
+   out until you tick it.
 4. On **A**: **Take over here**, then move your traffic back.
 
 A's replicator copies to B again on its schedule; the page shows the project
@@ -517,9 +556,14 @@ there.
   the default project's profiles. Give the project its own profiles before you need them.
 - **Switching the page off doesn't stop the copies:** LXD runs them on its own schedule.
 - **A step that fails part-way says how far it got:** a stand-down whose last copy fails
-  leaves the instances stopped and the project still live there (stand down again, or
-  without a last copy); a take-over whose instances don't start is still a take-over
-  (start them from the Instances page); a copy back that fails can be run again.
+  leaves the instances stopped and the project still live there (stand down again; or,
+  only if you accept losing what was written since the last good copy, without a last
+  copy); a stand-down or Stop for hand-back whose clean stop fails (an instance that won't
+  shut down within 5 minutes) leaves some instances stopped and the project still live:
+  try again with **Stop instances at once**; a stand-down that copied but failed to
+  demote: stand down again; a take-over whose instances don't start is still a take-over
+  (start them from the Instances page); a take-over LXD refuses changes nothing; a copy
+  back that fails can be run again.
 - **Long steps behind a proxy:** a stand-down with a last copy takes as long as the copy.
   Behind a proxy with a short timeout the page may say it failed while it carries on: see
   the Operations page and wait. A second step on the same project is refused while one

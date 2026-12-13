@@ -49,13 +49,17 @@ function TakeOverDialog({ p, onClose }: { p: ProjectReplication; onClose: () => 
       ) : (
         <p className="muted">{says}</p>
       )}
-      <label>
+      <p>
+<label>
         <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Take over even if {link} is still
         live, or can&apos;t say: it must not be used any more
       </label>
-      <label>
+</p>
+      <p>
+<label>
         <input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} /> Start its instances
       </label>
+</p>
     </Confirm>
   );
 }
@@ -92,10 +96,12 @@ function StandDownDialog({ p, onClose }: { p: ProjectReplication; onClose: () =>
             Nothing is copied from here: stand down only after {link} has copied back (Stop for hand-back here, then Copy back
             there), or what was written here since it took over is lost.
           </p>
-          <label>
+          <p>
+<label>
             <input type="checkbox" checked={copiedBack} onChange={(e) => setCopiedBack(e.target.checked)} /> {link} has copied
             back
           </label>
+</p>
         </>
       ) : (
         <p>
@@ -104,15 +110,19 @@ function StandDownDialog({ p, onClose }: { p: ProjectReplication; onClose: () =>
         </p>
       )}
       {copies && (
-        <label>
+        <p>
+<label>
           <input type="checkbox" checked={last} onChange={(e) => setLast(e.target.checked)} /> Make a last copy first (if it fails,
           the instances stay stopped and it stays live here)
         </label>
+</p>
       )}
-      <label>
+      <p>
+<label>
         <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Stop instances at once, without a
         clean shutdown
       </label>
+</p>
     </Confirm>
   );
 }
@@ -199,10 +209,12 @@ function FailBack({ p }: { p: ProjectReplication }) {
             }}
           >
             <p>Its instances here stop, cleanly, so {link} can copy their data back. Your services are down until {link} takes over.</p>
-            <label>
+            <p>
+<label>
               <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Stop them at once, without a clean
               shutdown (for one that won&apos;t stop)
             </label>
+</p>
           </Confirm>
         )}
       </section>

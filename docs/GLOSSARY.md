@@ -85,6 +85,9 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Cluster link, replicator** | LXD's trusted connection between two MicroClouds, and its schedule that copies a project's instances across one. A link made from microcloud-ui gives each side's LXD rights only on the projects protected over it; LXD's own guide gives full admin ([disaster recovery](DISASTER-RECOVERY.md#link-the-two-microclouds)) |
 | **Link code** | What one microcloud-ui gives you to paste into the other's to link two MicroClouds: it carries LXD's token and a one-time key, so treat it as a password until it's used |
 | **Failover, failback** | Making the standby the live copy when the first MicroCloud is lost, and later moving back |
+| **Take over, stand down** | On the Disaster recovery page: make this MicroCloud's copy of a project the live one (the leader), or the standby |
+| **Stop for hand-back, copy back** | Failing back: stop the live side's instances so the original side can copy their data back to itself |
+| **Split brain** | Both MicroClouds live for the same project at once, each taking writes the other doesn't have: one side's changes will be lost |
 | **Last good copy (RPO, recovery point objective)** | When the newest complete copy was made: what a failover now would lose |
 | **Edge** | Builds of the latest development version, for trying what's next; releases are the stable ones |
 
