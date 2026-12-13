@@ -1,7 +1,7 @@
 # Disaster recovery between two MicroClouds: design proposal
 
-**Status: a proposal, awaiting the owner's approval (2026-12-13).** Nothing here is built.
-Once approved it becomes a `D` row in `agents.md` and its phases are tracked in Status.
+**Status: approved by the owner (2026-12-13, D114), with the readiness check added;** all
+seven decisions as recommended. Built in phases R1–R3, tracked in `agents.md` Status.
 
 ## Why, and what it rests on
 
@@ -72,6 +72,41 @@ On a project's page, a **Disaster recovery** section:
   its age), the next run, a graph of the copy's age from the metrics; **Copy now** and the
   schedule for cluster admins.
 
+### 2a. What the standby needs, and the readiness check
+
+A replicator copies **instances** (config, root disk, snapshots) and the custom volumes
+attached to one instance only. Nothing they depend on is copied; an instance's config
+names it, so it must exist on the standby under the same name:
+
+| What | Copied? | On the standby |
+|---|---|---|
+| Instances, their snapshots, volumes attached to one instance | yes | arrive stopped |
+| Volumes shared by several instances | no | must exist there, kept in step another way |
+| Storage pools | no | same names |
+| Networks (OVN, bridge) | no | same names; fixed addresses must fit their subnets (simplest: the same subnet, as the clouds are separate) |
+| Profiles | no | the same ones in the project (#19726: a failback fails without them) |
+| ACLs, forwards, load balancers, peers, zones | no | their own, on the standby's uplink addresses |
+| Images | no | not needed by the copies; only to launch new instances |
+| The project's settings and limits | no | its own project ("Accept as a standby") |
+
+**The readiness check** is a standing check, not only the wizard's: each protected
+project shows what's missing or different on the standby, and the alert turns to warning
+when a project stops being ready (someone adds a NIC on a new network). It's worked out
+**on the standby, from the copies themselves**: they carry their config, so the standby's
+app checks their networks, pools and profiles exist there, their fixed addresses fit,
+and shared volumes are present, with no credentials crossing between the apps. Before the
+first copy (nothing to read yet), the wizard's checks on the primary stand in. Forwards
+and load balancers can't be matched across sites by the app; the guide and the failover
+dialog say so.
+
+Profiles can be copied to the standby with a button (R2): safe to copy. Networks,
+forwards and load balancers aren't: they depend on each site's uplink and addresses, so
+the app shows the difference and leaves creating them to the admin.
+
+**Not yet known, tested first:** what LXD does when a network or pool an instance names
+is missing on the standby (the copy refused, or made and then unable to start). The live
+check covers both before the readiness check's wording is fixed.
+
 ### 3. Failover and failback (cluster admins)
 
 - **Fail over** on the standby side: says whether the primary answers (if it does and is
@@ -104,8 +139,8 @@ Reported once per cluster (the metrics come from LXD's database leader).
 
 | Phase | What | Rough size |
 |---|---|---|
-| R1 | The switch, LXD extension detection, the page read-only: links, protected projects, roles, last good copy, the metrics graph; the alert rule | one session |
-| R2 | Link (token both ways, least-privilege group), protect, accept as standby, copy now, schedule | one to two sessions |
+| R1 | The switch, LXD extension detection, the page read-only: links, protected projects, roles, last good copy, its history graph; the readiness check (on the standby); the alert rule | one session |
+| R2 | Link (token both ways, least-privilege group), protect, accept as standby (copying profiles), copy now, schedule | one to two sessions |
 | R3 | Failover, planned switchover, guided failback | one session |
 | Later | Ceph RBD mirroring (LXD's `ceph.replicator`), Kubernetes clusters (parked: the nested test clouds' networking first) | — |
 
@@ -115,13 +150,14 @@ docs reviewers and the owner's +1, as usual.
 ## Limits to say in the guide
 
 - LXD 6.10 and later (MicroCloud 3.4 LTS); not on MicroCloud 2.x.
-- Volumes shared by several instances aren't copied; images, networks, ACLs, load
-  balancers and DNS aren't either: the other site needs its own.
+- Only instances and their own volumes are copied: the standby needs the same storage
+  pools, networks and profiles by name, volumes shared by several instances, and its own
+  forwards, load balancers and DNS (the table in 2a, said for a reader).
 - Changing replica modes doesn't move traffic.
 - The copy is as fresh as the last good run: data since then is lost in a failover.
 - LXD's own bugs: a restore needs the project's own profiles (#19726).
 
-## Decisions for the owner
+## Decisions (approved by the owner, 2026-12-13: "yes please … +1 to implement")
 
 1. **One app per MicroCloud, linked by a token** (recommended), rather than one app
    managing both clouds.
