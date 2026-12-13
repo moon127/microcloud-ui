@@ -113,11 +113,11 @@ durable operation says only "One or more child operations failed"). So a standby
 holds a copy it couldn't start, and **the standby-side check mostly can't fire**: it
 catches only what goes after a copy (a profile, a shared volume). What's missing shows as
 failing copies on the leader, with LXD's count. R1 as built: the leader shows LXD's
-warning and a plain list of what to check; the standby shows its copies and any gap. **An
-open question for the owner:** naming the instance and the reason needs either the
-standby's list of copies on the leader's page (the apps exchanging that over the link,
-or a read-only credential for the other cloud), or LXD reporting each child operation's
-error (an upstream request).
+warning and a plain list of what to check; the standby shows its copies and any gap. **Decided
+by the owner (2026-12-13: "3 now, 1 in R2"):** now, an LXD issue asking it to say which
+instances failed and why (drafted, filed on the owner's "file it"); in R2, the two apps
+exchange their lists of instances over the link, so the leader's page names what isn't
+on the standby (no credentials for the other cloud: decision 1 stands).
 
 ### 3. Failover and failback (cluster admins)
 
