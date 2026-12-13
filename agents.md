@@ -207,7 +207,7 @@ history.
   backup still being written (409). **LXD's replicators, spiked
   (2026-12-13, owner chose it over Kubernetes DR):** link, replicate, fail over and fail
   back all work between the two clouds (LIVE-TESTS); a restore needs the project's own
-  profiles (an LXD bug, not filed yet). A DR feature built on them is the owner's decision.
+  profiles (LXD #19726). A DR feature built on them is the owner's decision.
   Kubernetes recovery across clouds parked: the nested clouds' OVN uplink passes no traffic
   beyond the VMs' own addresses (a bridge uplink would fix it); then the owner's other LIVE-TESTS items the test projects can take (the proposal of
   2026-12-13: project users, browser, Kubernetes, sign-in, alerts, backups, VMs).
@@ -225,7 +225,9 @@ history.
   [#19724](https://github.com/canonical/lxd/issues/19724) a backup's empty export while
   it's written (refused by the app, D113);
   [#19725](https://github.com/canonical/lxd/issues/19725) an empty image index cached after
-  a fetch while offline. Watch them; replies go to the owner as drafts.
+  a fetch while offline; [#19726](https://github.com/canonical/lxd/issues/19726) a
+  replicator restore fails when the project uses the default project's profiles. Watch
+  them; replies go to the owner as drafts.
 - **Waiting on the owner (don't start unprompted):**
   - **Tests without the owner's Mac or an existing cluster (owner, 2026-12-13, "for another
     day"):** how the live suite (D113) could run somewhere else, e.g. on CI runners or
