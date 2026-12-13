@@ -1024,6 +1024,9 @@ export function answer(method: string, url: URL): unknown {
   if (method === "POST" && p === "/api/auth/login")
     return { second_factor: true, ticket: "demo-ticket-0000000000", methods: ["totp", "key", "recovery"] };
   if (method === "POST" && p in K3S_DEMO_POST) return K3S_DEMO_POST[p];
+  // disaster recovery: a link code, shown once (an invented one)
+  if (method === "POST" && p === "/api/replication/links")
+    return { link: "site-c", code: "mcui-link:eyJ2IjoxLCJ0b2tlbiI6eyJhZGRyZXNzZXMiOlsiMTk4LjUxLjEwMC4xMDo4NDQzIl19LCJ1cmwiOiJodHRwczovL21jdWkuZXhhbXBsZS5vcmciLCJpZCI6ImRlbW8ifQ", expires_at: "2026-11-26T14:00:00Z" };
   if (method !== "GET") return {};
   const fixed: Record<string, unknown> = {
     ...K3S_DEMO,
@@ -1148,6 +1151,9 @@ export function answer(method: string, url: URL): unknown {
     const v = volumeDetail(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
     return v && (m[3] === "/snapshots" ? [] : m[3] === "/backups" ? BACKUPS.slice(0, 1) : v);
   }
+  // a project only the disaster recovery shots open: its own profiles and volumes, not protected
+  if (p === "/api/projects/media")
+    return { name: "media", description: "Photos and video", config: { "features.profiles": "true", "features.storage.volumes": "true" }, used_by: [] };
   m = /^\/api\/projects\/([^/]+)$/.exec(p);
   if (m) return PROJECTS.find((x) => x.name === decodeURIComponent(m![1]) && mine(x.name));
   m = /^\/api\/instances\/([^/]+)\/([^/]+)$/.exec(p);

@@ -11,7 +11,7 @@ export function replicationDemo(now: number): ReplicationView {
     link: "site-b",
     replicators: [
       {
-        name: "web-hourly",
+        name: "to-site-b",
         link: "site-b",
         schedule: "@hourly",
         interval: 3600,
@@ -62,7 +62,7 @@ export function replicationDemo(now: number): ReplicationView {
     supported: true,
     read_at: now,
     peers: { "site-b": { state: "ok", error: "" } },
-    offers: [{ link: "site-b", project: "media", role: "" }],
+    offers: [{ link: "site-b", project: "photos", role: "" }],
     links: [
       {
         name: "site-b",

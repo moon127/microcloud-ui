@@ -394,6 +394,12 @@ sudo snap refresh lxd --cohort=+      # later, when you choose
 
 Upgrading usually needs nothing beyond the usual steps. Note:
 
+- **Disaster recovery set up with LXD's commands from an earlier guide:** that guide gave
+  the link's group `server admin`. It needs much less: give `dr-link` `can_view` and
+  `operator` on each protected project (`lxc auth group permission add dr-link project
+  <project> can_view`, and the same with `operator`), then `lxc auth group permission
+  remove dr-link server admin`, on both sides.
+
 - **To 0.7.0 or later:** the database moves on (Ceph care's history of actions joins the
   app's own tables), and older versions can't open it afterwards (going back, versions
   before 0.7.0 restart over and over with a traceback, rather than stopping). Back up first: the

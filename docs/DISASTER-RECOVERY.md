@@ -73,11 +73,13 @@ that's up to an hour.
 
   The version must be 6.10 or later. On older versions the switch on Settings says it
   isn't available.
-- **microcloud-ui on each MicroCloud**, each managing its own, with its https address set
-  as `public_url`, and each able to reach the other's.
+- **microcloud-ui on each MicroCloud**, each managing its own, with a cluster admin
+  account on each ([users](USERS.md)). [Linking](#link-the-two-microclouds) says what
+  each needs set up.
 - **Every member of each MicroCloud can reach every member of the other** on TCP 8443,
-  both ways: the link holds all their addresses. Test from a member, for each member on
-  the other side:
+  both ways: the link holds all their addresses as each member has them set
+  (`lxc config get core.https_address`), so there's no NAT between the sites: use a
+  routed link or a VPN. Test from a member, for each member on the other side:
 
   ```
   curl -k https://<other-member>:8443/1.0
@@ -104,75 +106,124 @@ that's up to an hour.
 
 ## Turn it on
 
-A cluster admin opens **Settings**, finds **Disaster recovery**, and ticks the box. The
+On **each** MicroCloud's microcloud-ui, a cluster admin opens **Settings**, finds
+**Disaster recovery**, and ticks the box. The
 menu gets a **Disaster recovery** entry, and each project's page a **Disaster recovery**
 section. Untick it to switch it off: LXD keeps copying, and the app stops watching and
 alerting.
 
 ## Link the two MicroClouds
 
-Each MicroCloud's microcloud-ui needs its **https address** set as `public_url` (in
-`/etc/mcui/config.toml`, under `[server]`), and the two must reach each other on it: they
-exchange what each holds, signed with a key only they share, so each page can say what's
-missing on the other side. Neither gets the other cloud's credentials.
+Here **A** is the MicroCloud your projects run on now, and **B** the second one that will
+hold the copies. It doesn't matter which makes the link code: a link works both ways, so
+B can later protect projects towards A over the same link.
+
+**Before you link, on each side:**
+
+- Set `public_url` under `[server]` in `/etc/mcui/config.toml` to the address you open
+  microcloud-ui at in your browser, for example
+  `public_url = "https://mcui.site-a.example.org"`, then restart:
+  `sudoedit /etc/mcui/config.toml && sudo systemctl restart mcui` (the same file and
+  command with the container). It's the bare address (a port is fine, a path such as
+  `/mcui/` isn't), and it must resolve and be reachable both from your browsers and from
+  the other site's microcloud-ui. Set it before linking: each side remembers the other's
+  address then, and changing it later means stopping protection, unlinking and linking
+  again. If it wasn't set before, use the exact address browsers already use: security
+  keys and consoles are tied to it.
+- Check the clock is right (`timedatectl` says "System clock synchronized: yes"): the two
+  refuse each other's requests more than 5 minutes apart.
+- From the machine where this microcloud-ui runs, call the other one:
+
+  ```
+  curl -si https://<other public_url>/api/replication/peer/whoami
+  ```
+
+  Success is an `HTTP 401` saying "not a signed request from a linked microcloud-ui":
+  that proves its name, firewall, certificate and proxy path. A certificate error, a
+  redirect or a sign-in page: see [Advanced: proxies and certificates](#advanced-proxies-and-certificates).
+
+**Then:**
 
 1. On **A**, a cluster admin opens **Disaster recovery** and chooses **Link another
    MicroCloud**. Give B a name, as A will call it (`site-b`), and choose **Get a link
    code**.
-2. Copy the code. It's shown once and works like a password: paste it straight into B
-   and don't keep it. It works once: linking spends it, and it expires if it isn't used
-   (after 15 days).
+2. A shows the code once, with **Copy** (copying needs the page on https; otherwise
+   select it). Paste it straight into B and don't keep it: it works like a password, works
+   once, and expires after 15 days if it isn't used. Until it's used, A's **Its
+   microcloud-ui** column says *waiting for its link code to be used*. Lost it? **Unlink**
+   that row on A and start again.
 3. On **B**, choose **I have a link code**, give A a name as B will call it (`site-a`),
    paste the code and choose **Link**.
 
-![Pasting a link code into the other MicroCloud's microcloud-ui](screenshots/dr-link.png)
+![A's link code, shown once to paste into B](screenshots/dr-link.png)
 
-When it's done, each side's **Linked MicroClouds** shows the other, with its
-microcloud-ui's address in **Its microcloud-ui** (or **Not answering**, with why, when
-it can't be reached). The link gives each side's LXD an identity on the other, in a group
-of its own with **no rights** until you protect a project, and then only on that project:
-to see it and to make and change instances in it, which is what copying needs. Inside an
-unrestricted project that's a lot of power (privileged instances, host folders), so
-**link only MicroClouds run by the same people with the same care**.
+Nothing more is needed on A: both pages show the other's address under **Its
+microcloud-ui** (or **Not answering**, with why: see [When the link doesn't
+work](#when-the-link-doesnt-work)).
 
-**What the two microcloud-ui need from each other:**
+If **Link** fails on B, read its message. One that starts "The other microcloud-ui:" means
+B couldn't reach A's microcloud-ui and nothing was spent: fix that and paste the same code
+again. Any other means the code is spent: on A, **Unlink** `site-b` and make a new code.
+If a code may have leaked, Unlink it on A the same way: that cancels it.
 
-- each can reach the other's `public_url` (outgoing https from where each runs);
-- clocks within 5 minutes of each other (a signed request older than that is refused,
-  and looks like "it refused the request (HTTP 401)");
-- a certificate the other trusts: one from a CA the host trusts, or microcloud-ui's own
-  self-signed one, which is remembered at linking. A renewed self-signed certificate is
-  accepted when the other side confirms it, signed with the link's key;
-- behind a reverse proxy: pass `/api/replication/peer/` through unchanged, with its
-  `Authorization` request header and `X-MCUI-Signature` response header, and leave it out
-  of any single sign-on in front of the app (the two apps sign their requests instead).
+**What a link allows.** Linking alone gives the other side nothing: its LXD gets an
+identity here, in a group of its own with **no rights**. Protecting a project gives each
+side, on that project only, the right to see it and to create, change and run commands
+in its instances (LXD's `operator`): that's what copying needs, and it applies both ways,
+so the standby's MicroCloud can act on the live project too. If the project isn't
+restricted, an instance in it can be given access to the host it runs on, so whoever runs
+the other MicroCloud can, in effect, reach this one's hosts through that project. **Link
+only MicroClouds run by the same people with the same care.**
 
-The key the two share is kept in each app's database (`/var/lib/mcui`): its backups carry
-it, so keep them as you'd keep the app's other secrets.
+Neither app gets credentials for the other cloud; the two LXDs trust each other through
+the link, and the two apps share a key, kept in each app's database (`/var/lib/mcui`, or
+the container's data volume). Anyone holding the key can read what the other side shares
+about the protected projects, including their profiles in full (cloud-init user data and
+environment variables too), but can change nothing through it. Backups of the database
+carry it, so keep them as you'd keep the app's other secrets. If it leaks, stop
+protecting, unlink on both sides and link again.
+
+### When the link doesn't work
+
+| The page says | Usually |
+|---|---|
+| not reachable at …: ConnectTimeout or ConnectError | a firewall, DNS, or the wrong `public_url` |
+| its certificate at … isn't trusted here and none was pinned at linking | a certificate from a CA this side doesn't trust: see [Advanced: proxies and certificates](#advanced-proxies-and-certificates) |
+| it refused the request (HTTP 401): is it still linked? | the other side unlinked; a clock more than 5 minutes off; or a proxy drops the `Authorization` header |
+| its answer isn't signed with the link's key (HTTP …) | a proxy redirects, shows a sign-in page, or drops the `X-MCUI-Signature` header; or this side's clock is off |
+| its certificate isn't the one it was linked with, and it can't vouch for it | the other side's certificate changed to one not from a trusted CA: unlink and link again |
+| this link code was used already, or has expired | make a new code on the other side |
+| hasn't said where it is yet | the code hasn't been used on the other side yet |
 
 ### Unlink
 
 On the Disaster recovery page, **Unlink** removes this side's half of a link made from
-microcloud-ui, with its group. It's refused while a project is still protected over it:
-stop protecting those first. The other MicroCloud keeps its half until it unlinks too, and
-its requests are refused from then on. A link made with LXD's commands has no Unlink
+microcloud-ui, with its group. It's refused while a project is still protected over it.
+To take everything down: **Stop protecting** each project on the live side, **Stop being
+a standby** on the other, then **Unlink** on both sides. The other MicroCloud's requests
+are refused as soon as this side unlinks. A link made with LXD's commands has no Unlink
 here: remove it with `lxc cluster link delete`.
 
 ## Protect a project
 
 1. On **A**, open the project's page and choose **Protect this project** in its
    **Disaster recovery** section. Choose the linked MicroCloud and how often to copy (not
-   sure? every hour), then **Protect**.
+   sure? every hour), then **Protect**. If it says the project uses the default project's
+   profiles or volumes, see [Before you start](#before-you-start): protect a new project
+   with its own instead.
 
    ![Protecting a project: the linked MicroCloud and how often to copy](screenshots/dr-protect.png)
 2. On **B**, the Disaster recovery page lists the project under **Waiting to be accepted
-   here**. Choose **Accept as a standby**: B makes the project with the same settings and
-   A's profiles (devices and settings), and sets it to receive copies. Accepting trusts
-   A's admins with what will run on B after a failover. If LXD refuses a profile (it uses
-   a network or pool B doesn't have), the finished message says which: create what it
-   needs, then copy the profile by hand.
-3. Back on **A**, the project says B holds it as a standby. Choose **Finish: make this
-   the live copy and copy now**.
+   here**. Choose **Accept as a standby**: B makes the project with the same features
+   (its own profiles, volumes, networks…) and A's profiles, and sets it to receive copies.
+   Limits and restrictions aren't copied: set them on B (the same, or looser). Accepting
+   lets A's instances, with A's settings, run on B after a failover. If LXD refuses a
+   profile (it uses a network or pool B doesn't have), the finished message says which:
+   create what it needs, then copy the profile by hand (`lxc profile show` on A, `lxc
+   profile edit` on B: see [the commands](#advanced-set-it-up-with-lxds-commands), step 2).
+3. Back on **A**, reopen the project's page. Its Disaster recovery section now says
+   *site-b holds it as a standby now* (until then, *Waiting for site-b to accept it…*).
+   Choose **Finish: make this the live copy and copy now**.
 
 When it's working, A's page shows the project **Protected** with a recent **Last good
 copy**, and B's shows it as a **Standby** with its instances copied. If an instance
@@ -266,21 +317,24 @@ Each links to the project's page, and project users get their own projects' aler
 ## Practise a planned move
 
 The commands below use `to-site-b`, the name microcloud-ui gives the replicator of a
-project protected towards `site-b`; `lxc replicator list --project web` shows yours.
+project protected towards `site-b` from the page; `lxc replicator list --project web`
+shows yours.
 
 Try it before you need it. With both MicroClouds up, move `web` to B with nothing lost:
+stop it first, so nothing is written after the last copy.
 
 ```
-# on A: a last copy, then stop and step down
-lxc replicator run to-site-b --project web
+# on A: stop, a last copy, then step down
 lxc stop --all --project web
+lxc replicator run to-site-b --project web
 lxc project demote-replica web
 # on B: take over
 lxc project promote-replica web
 lxc start --all --project web
 ```
 
-No `--force` is needed: A is no longer the leader. Move back with [Fail back](#fail-back).
+No `--force` is needed: A is no longer the leader. While B is live, nothing copies it
+back: A's page shows its copies as failing until you [fail back](#fail-back).
 
 ## Fail over
 
@@ -346,10 +400,33 @@ page shows the project **Protected** after the next copy.
 
 A guided failover, failback and planned move from the page come in a later release.
 
+## Advanced: proxies and certificates
+
+**Certificates.** Each microcloud-ui must trust the certificate the other presents at its
+`public_url`:
+
+- **Behind a reverse proxy**, that must be a certificate from a CA the other side trusts:
+  a public CA such as Let's Encrypt, or your private CA added to the trust store of the
+  machine (or, for the container, the image) where that microcloud-ui runs.
+- **When microcloud-ui serves https itself** (`tls_cert` set), its own self-signed
+  certificate is remembered at linking. A renewed one is accepted when the other side
+  confirms it, signed with the link's key.
+- Putting a proxy in front later changes the certificate the other side sees: unless
+  it's from a trusted CA, unlink and link again.
+
+**Reverse proxies.** Route `/api/replication/peer/` to microcloud-ui with the path,
+query and body as sent: no rewrite and no redirect (an http→https or trailing-slash
+redirect fails). Pass the `Authorization` request header and the `X-MCUI-Signature`
+response header (nginx and Caddy do by default). Exempt the path from anything that
+expects a browser: single sign-on (oauth2-proxy, Authelia, Cloudflare Access), basic auth
+at the edge, client certificates. If you limit by source address, allow the other site's
+outgoing one. The two apps sign every request with the link's key instead.
+
 ## Advanced: set it up with LXD's commands
 
-For a link not made from microcloud-ui (the page then shows it, but can't say which
-instances are missing on the other side), or to see what the page does. These examples
+For a link not made from microcloud-ui, or to see what the page does. For such a link the
+page shows it and offers **Copy now** and the schedule, but not Protect or Accept, and
+can't say which instances are missing on the other side. These examples
 call the first MicroCloud **A**, the second **B**, and protect a project `web` that
 already exists on A with its instances. Run A's commands in a shell on any member of A,
 and B's on any member of B.
@@ -357,7 +434,7 @@ and B's on any member of B.
 1. **Link the two.** Each side puts the other in a group of its own. LXD's own guide gives
    that group the `server admin` permission, so whoever controls one MicroCloud can do
    anything on the other. It needs much less: `can_view` and `operator` on each protected
-   project (step 2 and 3 give them), as microcloud-ui does.
+   project (steps 2 and 3 give them), as microcloud-ui does.
 
    The name you give a link is this side's name for the other one: on A the link to B is
    `site-b`, on B the link to A is `site-a`. Choose your own; the page shows them.
@@ -408,8 +485,9 @@ and B's on any member of B.
    lxc replicator run web-hourly --project web
    ```
 
-   The last line makes the first copy now, instead of waiting for the hour. (Fail over
-   and Fail back above use `to-site-b`, the name microcloud-ui gives it: use yours.) The schedule
+   The last line makes the first copy now, instead of waiting for the hour. (Practise a
+   planned move and Fail back above use `to-site-b`, the name microcloud-ui gives it: use
+   `web-hourly`, or yours.) The schedule
    takes `@hourly`, `@daily` or a cron line such as `0 */6 * * *`. Not sure? Use
    `@hourly`.
 
@@ -434,6 +512,9 @@ there.
 - **The restore fails with "Profile … not found"** when failing back a project that uses
   the default project's profiles. Give the project its own profiles before you need them.
 - **Switching the page off doesn't stop the copies:** LXD runs them on its own schedule.
+- **A project made with `features.images=false` can't have its settings changed in LXD
+  afterwards** (an LXD bug): Stop protecting and Stop being a standby fail on it. Protect
+  projects that use LXD's default, `true`.
 
 ---
 

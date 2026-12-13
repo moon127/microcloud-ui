@@ -32,7 +32,9 @@ tls_key  = "/var/lib/mcui/tls/ui.key"   # key: chmod 600
 #                                          # the links in notifications (ALERTS.md), the
 #                                          # name security keys are tied to (USERS.md), and
 #                                          # the redirect for single sign-on (USERS.md) and
-#                                          # for sending email through Google (ALERTS.md)
+#                                          # for sending email through Google (ALERTS.md),
+#                                          # and the address a linked microcloud-ui calls
+#                                          # (DISASTER-RECOVERY.md)
 # forwarded_allow_ips = "192.0.2.20"        # proxies trusted for X-Forwarded-For (IPs/CIDRs, "*")
 
 [lxd]
