@@ -45,6 +45,7 @@ For people working on microcloud-ui itself, not for using it.
 | [Experimental features](dev/EXPERIMENTAL.md) | How features are flagged, adopted or removed |
 | [Writing an app template](dev/TEMPLATES.md) | The Kubernetes template format |
 | [Kubernetes design](dev/KUBERNETES-DESIGN.md) | The decisions, findings and phases behind the Kubernetes support |
+| [Disaster recovery design](dev/DR-DESIGN.md) | A proposal: DR between two MicroClouds on LXD's cluster links and replicators (awaiting approval) |
 | [LXD API surface](dev/LXD-API-SURFACE.md) | LXD's REST API endpoints, for reference |
 
 The design-decision log and the project's status are in [`agents.md`](../agents.md);

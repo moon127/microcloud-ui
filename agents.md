@@ -207,7 +207,8 @@ history.
   backup still being written (409). **LXD's replicators, spiked
   (2026-12-13, owner chose it over Kubernetes DR):** link, replicate, fail over and fail
   back all work between the two clouds (LIVE-TESTS); a restore needs the project's own
-  profiles (LXD #19726). A DR feature built on them is the owner's decision.
+  profiles (LXD #19726). **A DR feature on them is proposed** in `docs/dev/DR-DESIGN.md`
+  (2026-12-13; phases R1–R3), awaiting the owner's approval: don't start before.
   Kubernetes recovery across clouds parked: the nested clouds' OVN uplink passes no traffic
   beyond the VMs' own addresses (a bridge uplink would fix it); then the owner's other LIVE-TESTS items the test projects can take (the proposal of
   2026-12-13: project users, browser, Kubernetes, sign-in, alerts, backups, VMs).
