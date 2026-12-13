@@ -270,3 +270,62 @@ async def test_projects(app, services):
         ):
             assert r.status_code == 400 and "default project" in r.json()["detail"]
     assert audit(services, 4)[0][:2] == ("project.delete", "lab")
+
+
+NOTIFY = 'Failed notifying cluster member "m3" at "192.0.2.13:8443": Not Found'
+
+
+@pytest.mark.parametrize("renamed", [True, False])
+@respx.mock
+async def test_a_rename_lxd_reports_failed_but_did(app, services, renamed):
+    """LXD 6.10.3 renames a project in a cluster, then fails the operation (seen live in a
+    nested MicroCloud, D113): if it did rename, the grants, alerts and channels follow and
+    the answer says so; if it didn't, nothing moves and the error stands."""
+    respx.post(f"{EP1}/1.0/projects/lab").mock(return_value=async_resp())
+    respx.get(f"{EP1}/1.0/operations/op1/wait").mock(
+        return_value=lxd_ok({"id": "op1", "status": "Failure", "err": NOTIFY})
+    )
+    new = lxd_ok({"name": "lab2"}) if renamed else lxd_err("Project not found", 404)
+    old = lxd_err("Project not found", 404) if renamed else lxd_ok({"name": "lab"})
+    respx.get(f"{EP1}/1.0/projects/lab2").mock(return_value=new)
+    respx.get(f"{EP1}/1.0/projects/lab").mock(return_value=old)
+    services.store.add_user("pat", "patpw", "project")
+    services.store.set_grant("pat", "lab", "admin")
+    from mcui.alerts.store import Alert
+
+    store = services.alerts.store
+    oom = store.fire(Alert("instance_oom", "lab/c1", "warning", "t", "d", "", "lab"))
+    async with client(app) as c:
+        h = await admin(c)
+        r = await c.post("/api/projects/lab/rename", json={"name": "lab2"}, headers=h)
+    grants = services.store.get_user("pat").grants
+    if renamed:
+        assert r.status_code == 200 and "renamed, though LXD reported" in r.json()["warning"]
+        assert r.json()["operation"] is None  # the browser would read a failed one as failing
+        assert grants == {"lab2": "admin"}
+        assert services.alerts.store.get(oom)["project"] == "lab2"
+        rows = audit(services, 2)
+        assert rows[0][:3] == ("project.rename.lxd-error", "lab", True)
+        assert rows[1][:3] == ("project.rename", "lab", True)
+    else:
+        assert r.status_code == 502 and "Failed notifying" in r.json()["detail"]
+        assert grants == {"lab": "admin"}
+        assert services.alerts.store.get(oom)["project"] == "lab"
+        assert audit(services, 1)[0][:3] == ("project.rename", "lab", False)
+
+
+@respx.mock
+async def test_a_failed_rename_whose_check_fails_keeps_lxds_error(app, services):
+    """If LXD can't be asked whether it renamed, nothing moves and its first error stands."""
+    respx.post(f"{EP1}/1.0/projects/lab").mock(return_value=async_resp())
+    respx.get(f"{EP1}/1.0/operations/op1/wait").mock(
+        return_value=lxd_ok({"id": "op1", "status": "Failure", "err": NOTIFY})
+    )
+    respx.get(f"{EP1}/1.0/projects/lab2").mock(return_value=lxd_err("boom", 500))
+    services.store.add_user("pat", "patpw", "project")
+    services.store.set_grant("pat", "lab", "admin")
+    async with client(app) as c:
+        h = await admin(c)
+        r = await c.post("/api/projects/lab/rename", json={"name": "lab2"}, headers=h)
+    assert r.status_code == 502 and "Failed notifying" in r.json()["detail"]
+    assert services.store.get_user("pat").grants == {"lab": "admin"}

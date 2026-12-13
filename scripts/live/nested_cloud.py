@@ -19,7 +19,8 @@ members (``nested_kvm_probe.py``), so it can run VMs too.
   ``microcloud preseed`` on all three at once, with a fixed initiator address (no
   multicast);
 - a network forward from ``--listen`` (an address of the uplink's agreed for tests, never
-  in the repo) to the first member's LXD API (8443) and Ceph manager metrics (9283);
+  in the repo) to each member's LXD API (8443, 8444, 8445) and Ceph manager metrics (9283,
+  9284, 9285), and Ceph's ``prometheus`` module enabled;
 - a client and a metrics certificate made on the Mac in ``--out`` and trusted by the nested
   LXD, with its cluster certificate and a config fragment for a scratch app.
 
@@ -129,6 +130,8 @@ def set_project(config: dict[str, str]) -> None:
 
 
 def up(listen: str, out: Path) -> None:
+    if out.resolve().is_relative_to(Path(__file__).resolve().parents[2]):
+        raise SystemExit("--out must be outside the repository: it holds keys and a config")
     if STATE in project():
         raise SystemExit("it's up already (or a run stopped halfway): `nested_cloud.py down` first")
     out.mkdir(parents=True, exist_ok=True)
@@ -240,6 +243,13 @@ def build(listen: str, out: Path) -> None:
     cluster = run(VMS[0], "lxc cluster list -f csv </dev/null", "lxc cluster list")
     if cluster.count("ONLINE") != 3:
         raise SystemExit(f"the nested cluster isn't three members online:\n{cluster}")
+    # Ceph's metrics, as the app's docs have users do (CEPH-METRICS.md): off by default
+    for _ in range(12):  # right after the preseed, no manager may have listed its modules
+        if exec_(VMS[0], "microceph.ceph mgr module enable prometheus")[0] == 0:
+            break
+        time.sleep(5)
+    else:
+        raise SystemExit("couldn't enable Ceph's prometheus module")
     say("nested cluster:", cluster.count("ONLINE"), "members online;",
         run(VMS[0], "microceph status | head -3 | tr '\\n' ' '", "microceph status"))  # fmt: skip
     expose(listen, out)
@@ -250,18 +260,17 @@ def build(listen: str, out: Path) -> None:
 PORTS = [
     {"protocol": "tcp", "listen_port": "8443", "target_address": ADDR[VMS[0]]},
     {"protocol": "tcp", "listen_port": "9283", "target_address": ADDR[VMS[0]]},
+] + [
+    # the other members' LXD APIs (the per-member metrics scrape) and Ceph managers (the
+    # app follows a failover: the active one moves)
     {
         "protocol": "tcp",
-        "listen_port": "8444",
-        "target_address": ADDR[VMS[1]],
-        "target_port": "8443",
-    },
-    {
-        "protocol": "tcp",
-        "listen_port": "8445",
-        "target_address": ADDR[VMS[2]],
-        "target_port": "8443",
-    },
+        "listen_port": str(port + n),
+        "target_address": ADDR[vm],
+        "target_port": str(port),
+    }
+    for n, vm in ((1, VMS[1]), (2, VMS[2]))
+    for port in (8443, 9283)
 ]
 
 
@@ -319,7 +328,7 @@ key  = "{out}/metrics.key"
 "{VMS[2]}" = "https://{listen}:8445"
 
 [ceph]
-mgr_endpoints = ["http://{listen}:9283"]
+mgr_endpoints = ["http://{listen}:9283", "http://{listen}:9284", "http://{listen}:9285"]
 """
     )
     say(f"up: the nested LXD API at https://{listen}:8443; an app's config in {out}/config.toml")

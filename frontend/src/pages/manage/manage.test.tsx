@@ -391,6 +391,22 @@ describe("projects", () => {
     expect(await screen.findByRole("heading", { name: "Projects" })).toBeInTheDocument();
   });
 
+  it("a rename LXD did but reported as failed: done, saying so, and on to the new name", async () => {
+    vi.spyOn(api, "fetchProject").mockResolvedValue(project());
+    vi.spyOn(api, "fetchProjects").mockResolvedValue([]);
+    vi.spyOn(api, "renameProject").mockResolvedValue({
+      operation: null,
+      metadata: null,
+      warning: "renamed, though LXD reported: Failed notifying cluster member",
+    });
+    routes("/projects/lab");
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    fireEvent.change(dialog().getByLabelText("New name"), { target: { value: "lab2" } });
+    fireEvent.click(dialog().getByRole("button", { name: "OK" }));
+    expect(await screen.findByText("✓ Rename project lab: renamed, though LXD reported: Failed notifying cluster member")).toBeInTheDocument();
+    await waitFor(() => expect(api.fetchProject).toHaveBeenLastCalledWith("lab2"));
+  });
+
   it("edits the restriction keys as a form, and warns about routes to the host (Phase 7e)", async () => {
     vi.spyOn(api, "fetchProject").mockResolvedValue(project({ config: { "limits.cpu": "2" } }));
     const upd = vi.spyOn(api, "updateProject").mockResolvedValue(ok);

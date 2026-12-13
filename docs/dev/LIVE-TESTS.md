@@ -366,3 +366,21 @@ network of its own); `microcloud preseed` refuses `lookup_subnet` with an
 `initiator_address`; LXD answers `/wait?timeout=` with an error while an operation runs.
 Each failed build took everything down and put the limits back.
 
+Cluster-wide tests in the nested MicroCloud (2026-12-13, 0.7.2.dev on main, OSDs ≤61%,
+`scripts/live/nested_cluster_tests.py`; two full cycles of `nested_cloud.py up`, the tests,
+`down`, and a re-run on the same cloud), through a scratch app's API:
+**C4 (part)** a project created with a limit, edited, renamed (a project user's grant
+followed it) and deleted; **C1, C2 (part)** a container on the second member, the member
+evacuated with `migrate` (Evacuated, the container running on another member) and restored
+(Online, the container back), about a minute; **A3 (part)** the third member's VM stopped
+hard: the critical `member_status` alert ("… is offline"), cleared once it was back;
+**E2** `ceph mgr fail`: the active manager moved to another member and the app followed
+it (from that member's metrics endpoint), Ceph status OK; **C3** only listed (the nested
+cloud had no new warning). **Found: LXD 6.10.3 renames a project in a cluster, then reports
+"Failed notifying cluster member … Not Found"** (plain `lxc project rename` too); the app
+left the grants, alerts and channels on the old name: fixed (it re-reads LXD and finishes
+the job, with a warning). MicroCeph leaves the `prometheus` module off, as CEPH-METRICS
+says: the nested cloud turns it on. **Left for the owner:** C1's `stop` mode and the toast;
+C3's acknowledge, reopen and delete on a real warning; C4 with a non-empty project; A3's
+banner and its timing; C2a, C2b; every part about the page in a browser.
+

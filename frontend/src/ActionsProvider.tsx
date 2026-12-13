@@ -40,7 +40,7 @@ export default function ActionsProvider({ children }: { children: ReactNode }) {
         const st = await start((message) => update(id, { message }));
         const op = st?.operation ? await finish(st.operation, opts.onProgress) : null;
         if (op && op.status !== "Success") throw new Error(op.err || op.status);
-        update(id, { state: "done", message: undefined });
+        update(id, { state: "done", message: st?.warning });
         return true;
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);

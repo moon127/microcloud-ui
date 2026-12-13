@@ -28,7 +28,7 @@ from mcui.api.uploads import capped
 from mcui.auth.policy import Scope, is_host_device
 from mcui.auth.store import Session, Store
 from mcui.lxd import operations
-from mcui.lxd.client import LXDClient
+from mcui.lxd.client import LXDClient, LXDError
 from mcui.lxd.remotes import REMOTES
 
 router = APIRouter(prefix="/api")
@@ -473,12 +473,26 @@ async def rename_project(
     if name == "default":
         raise HTTPException(status_code=400, detail="the default project can't be renamed")
 
+    lxd_error = ""
+
     async def call() -> operations.Started:
+        nonlocal lxd_error
+        st = await operations.start(lxd, "POST", f"/1.0/projects/{name}", json={"name": body.name})
         # finished first: the grants move only with a project that did (D88)
-        st = await operations.finished(
-            lxd,
-            await operations.start(lxd, "POST", f"/1.0/projects/{name}", json={"name": body.name}),
-        )
+        try:
+            st = await operations.finished(lxd, st)
+        except LXDError as e:
+            # LXD 6.10.3 renames a project in a cluster, then fails the operation with
+            # "Failed notifying cluster member … Not Found" (live, nested cloud, D113):
+            # the grants, alerts and channels must follow the project all the same, or
+            # they'd stay on the old name, for whoever makes a project called that next
+            try:
+                renamed = await _renamed(lxd, name, body.name)
+            except LXDError:
+                raise e from None  # LXD's own error is the one worth reporting (review)
+            if not renamed:
+                raise
+            lxd_error = str(e)
         store.rename_project_grants(name, body.name)
         if alerts := _alerts(request):  # its alerts follow it too (D91)
             alerts.rename_project(name, body.name)
@@ -488,7 +502,35 @@ async def rename_project(
         return st
 
     st = await audited(session, store, "project.rename", name, call(), detail={"to": body.name})
+    if lxd_error:  # done, though LXD said otherwise: the browser says both
+        store.audit(
+            session.user.username,
+            "project.rename.lxd-error",
+            name,
+            detail={"to": body.name, "lxd": lxd_error[:300]},
+        )
+        # no operation: LXD's failed one would read as the rename failing (review)
+        return {
+            "operation": None,
+            "metadata": None,
+            "warning": f"renamed, though LXD reported: {lxd_error[:200]}",
+        }
     return st.as_dict()
+
+
+async def _renamed(lxd: LXDClient, old: str, new: str) -> bool:
+    """Whether LXD has the project under its new name and not its old one."""
+
+    async def exists(project: str) -> bool:
+        try:
+            await lxd.get(f"/1.0/projects/{project}")
+        except LXDError as e:
+            if e.status == 404:
+                return False
+            raise
+        return True
+
+    return await exists(new) and not await exists(old)
 
 
 @router.delete("/projects/{name}")

@@ -191,9 +191,17 @@ history.
   the stacks, for viewers.
 - **The live suite (D113, 2026-12-13):** `scripts/live/`: `arm64_check.py` (passes on
   edge 0.7.2.dev2; run after each release), `nested_kvm_probe.py` (nested KVM on all three
-  members), `nested_cloud.py` (the three-node nested MicroCloud, approved, first build
-  under way). **Next, approved:** the cluster-wide tests inside it, then the two-cloud DR
-  rig; then the owner's other LIVE-TESTS items the test projects can take (the proposal of
+  members), `nested_cloud.py` (the three-node nested MicroCloud: up in about 7 minutes,
+  the app manages it through a network forward), `nested_cluster_tests.py` (C1, C2, A3,
+  E2 and C4 pass through the app in it; C3 had no new warning to act on). **Found by
+  them:** LXD 6.10.3 renames a project in a cluster, then fails the operation ("Failed
+  notifying cluster member … Not Found"); the app then left the project's grants, alerts
+  and channels on the old name (D88's risk: a later project of that name inherits them).
+  **Fixed:** the rename re-reads LXD, and when the project is under its new name and not
+  its old, moves them anyway and answers with a warning, shown in the toast
+  (audited `project.rename.lxd-error`); if the re-read fails, nothing moves and LXD's
+  error stands. Known gap (review): another admin creating a project of the old name in the
+  milliseconds before the re-read leaves the grants on it, as before the fix. **Next, approved:** the two-cloud DR rig; then the owner's other LIVE-TESTS items the test projects can take (the proposal of
   2026-12-13: project users, browser, Kubernetes, sign-in, alerts, backups, VMs).
 - **arm64 checked (2026-12-13):** the 0.7.1 aarch64 bundle and image in a throwaway Lima
   VM with its own LXD (LIVE-TESTS "Already verified"); it found the instance terminal never

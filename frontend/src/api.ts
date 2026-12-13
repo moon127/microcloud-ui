@@ -946,6 +946,8 @@ export interface Operation {
 export interface Started {
   operation: Operation | null;
   metadata: unknown;
+  /** done, with something to say (e.g. LXD reported an error but did it) */
+  warning?: string;
 }
 
 export function send<T>(method: string, path: string, body?: unknown): Promise<T> {
