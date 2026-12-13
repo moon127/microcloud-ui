@@ -14,9 +14,14 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+import httpx
+
 from mcui.lxd.client import LXDClient, LXDError
 from mcui.metrics.store import MetricStore, Sample
 from mcui.replication import readiness
+from mcui.replication.inventory import needs
+from mcui.replication.peers import PeerError, PeerStore
+from mcui.replication.peers import call as peer_call
 from mcui.replication.readiness import name_of
 from mcui.replication.schedule import interval
 
@@ -25,6 +30,8 @@ log = logging.getLogger(__name__)
 NEEDS = ("cluster_links", "replicators", "project_replica_mode")  # LXD 6.10+
 FRESH = 15.0  # seconds a read is reused (pages and the alert round share it)
 HISTORY_EVERY = 60.0
+PEER_FRESH = 60.0  # seconds the paired apps' inventories are reused
+PEER_DEADLINE = 12.0  # a whole call to a paired app, at most
 AGE = "mcui_replication_age_seconds"  # the last good copy's age, per project
 # LXD 6.10.3's last_run_status, seen live: "Completed", "Failed" (DR rig, 2026-12-13);
 # only a failure word counts as failing, so a new success word never raises alarms
@@ -94,6 +101,72 @@ def judge(p: dict[str, Any], now: float) -> None:
         p["state"] = "ok"
 
 
+async def missing(
+    lxd: LXDClient, project: str, there: dict[str, Any], inv: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """This leader's instances that aren't on the standby, each with what the standby
+    lacks for it (as LXD refuses to copy those, live 2026-12-13); none found means LXD
+    didn't say and nothing obvious is missing (not copied yet, or another reason)."""
+    copied = {i["name"] for i in there.get("instances") or []}
+    profiles = {p["name"] for p in there.get("profiles") or []}
+    nets: dict[str, dict[str, str]] = there.get("networks") or {}
+    pools = set(inv.get("pools") or [])
+    out = []
+    for inst in await lxd.get("/1.0/instances", project=project, recursion="1") or []:
+        if inst["name"] in copied:
+            continue
+        reasons = [
+            f"profile {p} isn't in the project there"
+            for p in inst.get("profiles") or []
+            if p not in profiles
+        ]
+        need = needs(inst.get("expanded_devices") or {})
+        for n in need["networks"]:
+            if n["name"] not in nets:
+                reasons.append(f"network {n['name']} doesn't exist there")
+                continue
+            for fam in ("ipv4", "ipv6"):
+                fits = readiness.fits(n[fam], nets[n["name"]].get(fam, ""))
+                if n[fam] and fits is False:
+                    reasons.append(
+                        f"fixed address {n[fam]} is outside network {n['name']}'s subnet there"
+                    )
+        reasons += [
+            f"storage pool {p} doesn't exist there" for p in need["pools"] if p not in pools
+        ]
+        out.append({"instance": inst["name"], "reasons": sorted(set(reasons))})
+    return out
+
+
+def check_inventory(inv: dict[str, Any]) -> dict[str, Any]:
+    """A paired app's inventory, its shape checked (review: an odd answer from the other
+    side must never break this side's pages)."""
+    projects = inv.get("projects")
+    if not isinstance(projects, dict) or not isinstance(inv.get("pools", []), list):
+        raise PeerError("its inventory isn't shaped as expected")
+    for name, p in projects.items():
+        ok = (
+            isinstance(name, str)
+            and isinstance(p, dict)
+            and isinstance(p.get("role", ""), str)
+            and isinstance(p.get("instances", []), list)
+            and all(
+                isinstance(i, dict) and isinstance(i.get("name"), str)
+                for i in p.get("instances", [])
+            )
+            and isinstance(p.get("profiles", []), list)
+            and all(
+                isinstance(x, dict) and isinstance(x.get("name"), str)
+                for x in p.get("profiles", [])
+            )
+            and isinstance(p.get("networks", {}), dict)
+            and isinstance(p.get("features", {}), dict)
+        )
+        if not ok:
+            raise PeerError(f"its inventory of {str(name)[:40]!r} isn't shaped as expected")
+    return inv
+
+
 class Replication:
     def __init__(
         self,
@@ -109,6 +182,11 @@ class Replication:
         self.clock = clock
         self.ticks = ticks  # freshness, which a wall-clock step mustn't upset (review)
         self._failed: tuple[float, Exception] | None = None
+        self._peer_task: asyncio.Task[None] | None = None
+        self._peer_at = -PEER_FRESH  # never refreshed
+        self._peer_state: dict[str, Any] = {"seen": {}, "offers": [], "projects": {}}
+        self.peers: PeerStore | None = None  # the pairings with other apps (R2), from setup
+        self.transport: httpx.AsyncBaseTransport | None = None  # for tests: the peer's app
         self._lock = asyncio.Lock()
         self._view: dict[str, Any] | None = None
         self._at = 0.0
@@ -116,9 +194,10 @@ class Replication:
         self._supported: bool | None = None
 
     def forget(self) -> None:
-        """Switched on or off: read afresh next time."""
+        """Switched on or off, or changed from the app: read afresh next time."""
         self._view = None
         self._supported = None
+        self._peer_at = -PEER_FRESH
 
     async def supported(self) -> bool:
         """LXD has cluster links, replicators and replica modes (6.10, MicroCloud 3.4).
@@ -133,7 +212,13 @@ class Replication:
         return self._supported
 
     async def read(self) -> dict[str, Any]:
-        """Links and protected projects, at most FRESH seconds old."""
+        """Links and protected projects, at most FRESH seconds old, with what the paired
+        apps last said (refreshed in the background)."""
+        view = await self._base()
+        self._kick()
+        return self._enrich(view)
+
+    async def _base(self) -> dict[str, Any]:
         async with self._lock:
             tick, now = self.ticks(), self.clock()
             if self._view is not None and tick - self._at < FRESH:
@@ -234,6 +319,106 @@ class Replication:
             "projects": sorted(found, key=lambda x: x["project"]),
             "read_at": now,
         }
+
+    # --- the paired apps (R2): fetched in the background, never inside a read ---------
+
+    def _kick(self) -> None:
+        """Start a refresh of the paired apps' inventories if they're stale and none runs:
+        a page or the alert round never waits on another site (review: a site that's
+        down is exactly when the page is wanted)."""
+        if self.peers is None or (self._peer_task is not None and not self._peer_task.done()):
+            return
+        if self.ticks() - self._peer_at < PEER_FRESH:
+            return
+        self._peer_task = asyncio.create_task(self.refresh_peers())
+
+    async def refresh_peers(self) -> None:
+        """Each paired app's inventory, what each leader here is missing there, and the
+        projects offered to accept here; kept for the next reads."""
+        self._peer_at = self.ticks()
+        try:
+            self._peer_state = await self._peers()
+        except Exception as e:  # noqa: BLE001 - a background refresh never ends badly
+            log.info("replication peers: %s", e)
+
+    def _enrich(self, view: dict[str, Any]) -> dict[str, Any]:
+        """The view with the last peer refresh in it (copies: the cached view stays)."""
+        st = self._peer_state
+        if not view.get("supported") or (not st["seen"] and not self._pairs()):
+            return view
+        projects = []
+        for p in view["projects"]:
+            extra = st["projects"].get(p["project"])
+            projects.append({**p, **extra} if extra and p.get("link") == extra["link"] else p)
+        return {**view, "projects": projects, "peers": st["seen"], "offers": st["offers"]}
+
+    def _pairs(self) -> list[Any]:
+        if self.peers is None:
+            return []
+        return [p for p in self.peers.all() if p.state == "active" and p.peer_url]
+
+    async def _peers(self) -> dict[str, Any]:
+        lxd = self.lxd
+        pairs = self._pairs()
+        empty: dict[str, Any] = {"seen": {}, "offers": [], "projects": {}}
+        if lxd is None or not pairs:
+            return empty
+        store = self.peers
+        assert store is not None  # noqa: S101 - _pairs says so
+
+        async def one(p: Any) -> tuple[str, dict[str, Any] | None, str]:
+            def repin(fp: str) -> None:
+                store.repin(p.id, fp)
+
+            try:
+                got = await asyncio.wait_for(
+                    peer_call(
+                        p,
+                        "GET",
+                        "/api/replication/peer/inventory",
+                        clock=store.clock,
+                        transport=self.transport,
+                        repin=repin,
+                    ),
+                    timeout=PEER_DEADLINE,
+                )
+                return p.link, check_inventory(got), ""
+            except TimeoutError:
+                return p.link, None, f"no answer within {PEER_DEADLINE:.0f} s"
+            except PeerError as e:
+                return p.link, None, str(e)
+            except Exception as e:  # noqa: BLE001 - a peer's odd answer is its error, said
+                return p.link, None, f"its answer wasn't understood ({type(e).__name__})"
+
+        results = await asyncio.gather(*(one(p) for p in pairs))
+        projects_raw = await lxd.get("/1.0/projects", recursion="1") or []
+        local = {pr["name"]: pr for pr in projects_raw}
+        seen: dict[str, Any] = {}
+        offers: list[dict[str, Any]] = []
+        extras: dict[str, dict[str, Any]] = {}
+        out: dict[str, Any] = {"seen": seen, "offers": offers, "projects": extras}
+        for link, inv, err in results:
+            seen[link] = {"state": "error" if inv is None else "ok", "error": err}
+            if inv is None:
+                continue
+            for name, there in inv["projects"].items():
+                if there.get("role") != "standby" and name not in local:
+                    offers.append({"link": link, "project": name, "role": there.get("role", "")})
+            for name, pr in local.items():
+                if (pr.get("config") or {}).get("replica.cluster") != link:
+                    continue
+                there = inv["projects"].get(name)
+                extra: dict[str, Any] = {
+                    "link": link,
+                    "peer": {"link": link, "role": there.get("role", "") if there else "absent"},
+                }
+                if pr.get("replica_mode") == "leader" and there is not None:
+                    try:
+                        extra["missing"] = await missing(lxd, name, there, inv)
+                    except Exception as e:  # noqa: BLE001 - said, never stops the rest
+                        log.info("missing copies of %s: %s", name, e)
+                extras[name] = extra
+        return out
 
     async def project(self, name: str) -> dict[str, Any]:
         """One project's protection (role "" and state "none" when it isn't protected)."""

@@ -13,9 +13,9 @@ microcloud-ui's **Disaster recovery** page shows whether that protection is work
 which projects are copied, how fresh each copy is (so how much you'd lose), and whether
 the copies are complete. It alerts you when copies fail or fall behind.
 
-**What it does today:** it watches and checks. You set up the link and the copies with
-LXD's own commands, and fail over with them too; this guide gives each one. Doing those
-from the page comes in later releases.
+**What it does today:** you link the two MicroClouds and protect projects from the page,
+and it watches the copies. Failing over and back is done with LXD's commands, which this
+guide gives; doing those from the page comes in a later release.
 
 **It's a beta:** reviewed and tested to the same standard as the rest of microcloud-ui,
 but used on fewer real clusters. It's off until an admin [turns it on](#turn-it-on).
@@ -73,8 +73,8 @@ that's up to an hour.
 
   The version must be 6.10 or later. On older versions the switch on Settings says it
   isn't available.
-- **microcloud-ui on each MicroCloud**, each managing its own. They don't talk to each
-  other: each shows its own side.
+- **microcloud-ui on each MicroCloud**, each managing its own, with its https address set
+  as `public_url`, and each able to reach the other's.
 - **Every member of each MicroCloud can reach every member of the other** on TCP 8443,
   both ways: the link holds all their addresses. Test from a member, for each member on
   the other side:
@@ -102,83 +102,86 @@ that's up to an hour.
   features.storage.volumes=true`), give it the same profiles, [move the
   instances](WORKFLOWS.md#move-an-instance) into it, and protect that one.
 
-## Set up the copies (with LXD's commands, for now)
-
-These examples call the first MicroCloud **A**, the second **B**, and protect a project
-`web` that already exists on A with its instances. Run A's commands in a shell on any
-member of A, and B's on any member of B.
-
-1. **Link the two.** Each side puts the other in a group of its own. LXD's own guide gives
-   that group the `server admin` permission. **Whoever controls one MicroCloud can then do
-   anything on the other**, in every project, not only the ones you protect, both ways.
-   Link only MicroClouds run by the same people with the same care.
-
-   The name you give a link is this side's name for the other one: on A the link to B is
-   `site-b`, on B the link to A is `site-a`. Choose your own; the page shows them.
-
-   ```
-   # on A and on B
-   lxc auth group create dr-link
-   lxc auth group permission add dr-link server admin
-   # on A: prints a token
-   lxc cluster link create site-b --auth-group dr-link
-   # on B, with that token
-   lxc cluster link create site-a --token <token> --auth-group dr-link
-   ```
-
-   The token works like a password: copy it straight to B and don't keep it. It's waiting
-   for B until used (there's no time limit unless LXD's `core.remote_token_expiry` is
-   set).
-
-   Check: `lxc cluster link list` on each side shows the other.
-
-2. **Make the project on B, as a standby,** with the same name, the same settings
-   (compare `lxc project show web` on A) and the same profiles, **copied, not retyped**:
-
-   ```
-   # on B
-   lxc project create web -c features.profiles=true -c features.storage.volumes=true -c replica.cluster=site-a
-   # on A: save each profile the project's instances use
-   lxc profile show default --project web > default.yaml
-   # on B: copy default.yaml across, then
-   lxc profile edit default --project web < default.yaml
-   # on B, once the profiles are there
-   lxc project demote-replica web
-   ```
-
-   Repeat the profile lines for each profile the instances use. Also create the networks
-   (with the same subnets, if instances have fixed addresses) and storage pools they use,
-   under the same names. The page checks that each profile exists, not what's in it.
-
-3. **On A, name B for the project, add a replicator and make A the leader:**
-
-   ```
-   # on A
-   lxc project set web replica.cluster=site-b
-   lxc replicator create web-hourly cluster=site-b schedule=@hourly --project web
-   lxc project promote-replica web
-   lxc replicator run web-hourly --project web
-   ```
-
-   The last line makes the first copy now, instead of waiting for the hour. The schedule
-   takes `@hourly`, `@daily` or a cron line such as `0 */6 * * *`. Not sure? Use
-   `@hourly`.
-
-   Check: the `lxc replicator run` line finishes without an error ("One or more child
-   operations failed" means some instances weren't copied: see
-   [When copies fail](#when-copies-fail)), and `lxc list --project web` on B lists every
-   instance A has, stopped.
-
-Then [turn the page on](#turn-it-on) on both MicroClouds' microcloud-ui. When it's
-working, A's Disaster recovery page shows `web` as **Protected** with a recent **Last good
-copy**, and B's shows it as **Standby**, with the number of instances copied there.
-
 ## Turn it on
 
 A cluster admin opens **Settings**, finds **Disaster recovery**, and ticks the box. The
 menu gets a **Disaster recovery** entry, and each project's page a **Disaster recovery**
 section. Untick it to switch it off: LXD keeps copying, and the app stops watching and
 alerting.
+
+## Link the two MicroClouds
+
+Each MicroCloud's microcloud-ui needs its **https address** set as `public_url` (in
+`/etc/mcui/config.toml`, under `[server]`), and the two must reach each other on it: they
+exchange what each holds, signed with a key only they share, so each page can say what's
+missing on the other side. Neither gets the other cloud's credentials.
+
+1. On **A**, a cluster admin opens **Disaster recovery** and chooses **Link another
+   MicroCloud**. Give B a name, as A will call it (`site-b`), and choose **Get a link
+   code**.
+2. Copy the code. It's shown once and works like a password: paste it straight into B
+   and don't keep it. It works once: linking spends it, and it expires if it isn't used
+   (after 15 days).
+3. On **B**, choose **I have a link code**, give A a name as B will call it (`site-a`),
+   paste the code and choose **Link**.
+
+![Pasting a link code into the other MicroCloud's microcloud-ui](screenshots/dr-link.png)
+
+When it's done, each side's **Linked MicroClouds** shows the other, with its
+microcloud-ui's address in **Its microcloud-ui** (or **Not answering**, with why, when
+it can't be reached). The link gives each side's LXD an identity on the other, in a group
+of its own with **no rights** until you protect a project, and then only on that project:
+to see it and to make and change instances in it, which is what copying needs. Inside an
+unrestricted project that's a lot of power (privileged instances, host folders), so
+**link only MicroClouds run by the same people with the same care**.
+
+**What the two microcloud-ui need from each other:**
+
+- each can reach the other's `public_url` (outgoing https from where each runs);
+- clocks within 5 minutes of each other (a signed request older than that is refused,
+  and looks like "it refused the request (HTTP 401)");
+- a certificate the other trusts: one from a CA the host trusts, or microcloud-ui's own
+  self-signed one, which is remembered at linking. A renewed self-signed certificate is
+  accepted when the other side confirms it, signed with the link's key;
+- behind a reverse proxy: pass `/api/replication/peer/` through unchanged, with its
+  `Authorization` request header and `X-MCUI-Signature` response header, and leave it out
+  of any single sign-on in front of the app (the two apps sign their requests instead).
+
+The key the two share is kept in each app's database (`/var/lib/mcui`): its backups carry
+it, so keep them as you'd keep the app's other secrets.
+
+### Unlink
+
+On the Disaster recovery page, **Unlink** removes this side's half of a link made from
+microcloud-ui, with its group. It's refused while a project is still protected over it:
+stop protecting those first. The other MicroCloud keeps its half until it unlinks too, and
+its requests are refused from then on. A link made with LXD's commands has no Unlink
+here: remove it with `lxc cluster link delete`.
+
+## Protect a project
+
+1. On **A**, open the project's page and choose **Protect this project** in its
+   **Disaster recovery** section. Choose the linked MicroCloud and how often to copy (not
+   sure? every hour), then **Protect**.
+
+   ![Protecting a project: the linked MicroCloud and how often to copy](screenshots/dr-protect.png)
+2. On **B**, the Disaster recovery page lists the project under **Waiting to be accepted
+   here**. Choose **Accept as a standby**: B makes the project with the same settings and
+   A's profiles (devices and settings), and sets it to receive copies. Accepting trusts
+   A's admins with what will run on B after a failover. If LXD refuses a profile (it uses
+   a network or pool B doesn't have), the finished message says which: create what it
+   needs, then copy the profile by hand.
+3. Back on **A**, the project says B holds it as a standby. Choose **Finish: make this
+   the live copy and copy now**.
+
+When it's working, A's page shows the project **Protected** with a recent **Last good
+copy**, and B's shows it as a **Standby** with its instances copied. If an instance
+couldn't be copied, A's page names it and says why: see
+[When copies fail](#when-copies-fail).
+
+From then on, A's page offers **Copy now**, **Change schedule** and **Stop protecting**
+for the project. Stopping takes away B's rights on it and stops the copies; the copies on
+B stay until removed there (**Stop being a standby** on B makes it an ordinary project).
 
 ## Read the page
 
@@ -214,9 +217,15 @@ Everyone who can see a project sees its section on the project's page; the
 ## When copies fail
 
 **Copies failing** on the live side usually means the standby lacks something an
-instance needs. LXD then skips that instance and copies the rest. The replicators' table
-shows LXD's own message, such as "Replication of 1 out of 4 instances failed" (also in
-`lxc warning list` on the live side). It doesn't say which instance, or why. Check the
+instance needs. LXD then skips that instance and copies the rest, and says only how many
+failed ("Replication of 1 out of 4 instances failed", also in `lxc warning list`).
+
+When the two were linked from microcloud-ui, the live side's page lists each instance
+that isn't on the standby, with what the standby lacks for it, such as "network web-net
+doesn't exist there". Fix that on the standby and choose **Copy now**. An instance listed
+with nothing missing hasn't been copied yet, or LXD refused it for another reason.
+
+For a link made with LXD's commands, the page can't see the other side. Check the
 standby has, under the same names:
 
 - **the networks** the instances' network cards use, with room for their fixed addresses
@@ -256,11 +265,14 @@ Each links to the project's page, and project users get their own projects' aler
 
 ## Practise a planned move
 
+The commands below use `to-site-b`, the name microcloud-ui gives the replicator of a
+project protected towards `site-b`; `lxc replicator list --project web` shows yours.
+
 Try it before you need it. With both MicroClouds up, move `web` to B with nothing lost:
 
 ```
 # on A: a last copy, then stop and step down
-lxc replicator run web-hourly --project web
+lxc replicator run to-site-b --project web
 lxc stop --all --project web
 lxc project demote-replica web
 # on B: take over
@@ -316,7 +328,7 @@ lxc project demote-replica web
 # on B (it stays the leader until the copy back is done)
 lxc stop --all --project web
 # on A: copy B's changes back
-lxc replicator run web-hourly --restore --project web
+lxc replicator run to-site-b --restore --project web
 # on B
 lxc project demote-replica web
 # on A
@@ -333,6 +345,82 @@ Then point your traffic back at A. A's replicator copies to B again on its sched
 page shows the project **Protected** after the next copy.
 
 A guided failover, failback and planned move from the page come in a later release.
+
+## Advanced: set it up with LXD's commands
+
+For a link not made from microcloud-ui (the page then shows it, but can't say which
+instances are missing on the other side), or to see what the page does. These examples
+call the first MicroCloud **A**, the second **B**, and protect a project `web` that
+already exists on A with its instances. Run A's commands in a shell on any member of A,
+and B's on any member of B.
+
+1. **Link the two.** Each side puts the other in a group of its own. LXD's own guide gives
+   that group the `server admin` permission, so whoever controls one MicroCloud can do
+   anything on the other. It needs much less: `can_view` and `operator` on each protected
+   project (step 2 and 3 give them), as microcloud-ui does.
+
+   The name you give a link is this side's name for the other one: on A the link to B is
+   `site-b`, on B the link to A is `site-a`. Choose your own; the page shows them.
+
+   ```
+   # on A and on B
+   lxc auth group create dr-link
+   # on A: prints a token
+   lxc cluster link create site-b --auth-group dr-link
+   # on B, with that token
+   lxc cluster link create site-a --token <token> --auth-group dr-link
+   ```
+
+   The token works like a password: copy it straight to B and don't keep it. It expires
+   if it isn't used (after 15 days, as LXD sets it).
+
+   Check: `lxc cluster link list` on each side shows the other.
+
+2. **Make the project on B, as a standby,** with the same name, the same settings
+   (compare `lxc project show web` on A) and the same profiles, **copied, not retyped**:
+
+   ```
+   # on B
+   lxc project create web -c features.profiles=true -c features.storage.volumes=true -c replica.cluster=site-a
+   lxc auth group permission add dr-link project web can_view
+   lxc auth group permission add dr-link project web operator
+   # on A: save each profile the project's instances use
+   lxc profile show default --project web > default.yaml
+   # on B: copy default.yaml across, then
+   lxc profile edit default --project web < default.yaml
+   # on B, once the profiles are there
+   lxc project demote-replica web
+   ```
+
+   Repeat the profile lines for each profile the instances use. Also create the networks
+   (with the same subnets, if instances have fixed addresses) and storage pools they use,
+   under the same names. The page checks that each profile exists, not what's in it.
+
+3. **On A, name B for the project, add a replicator and make A the leader:**
+
+   ```
+   # on A
+   lxc project set web replica.cluster=site-b
+   lxc auth group permission add dr-link project web can_view
+   lxc auth group permission add dr-link project web operator
+   lxc replicator create web-hourly cluster=site-b schedule=@hourly --project web
+   lxc project promote-replica web
+   lxc replicator run web-hourly --project web
+   ```
+
+   The last line makes the first copy now, instead of waiting for the hour. (Fail over
+   and Fail back above use `to-site-b`, the name microcloud-ui gives it: use yours.) The schedule
+   takes `@hourly`, `@daily` or a cron line such as `0 */6 * * *`. Not sure? Use
+   `@hourly`.
+
+   Check: the `lxc replicator run` line finishes without an error ("One or more child
+   operations failed" means some instances weren't copied: see
+   [When copies fail](#when-copies-fail)), and `lxc list --project web` on B lists every
+   instance A has, stopped.
+
+When it's working, A's Disaster recovery page shows `web` as **Protected** with a recent
+**Last good copy**, and B's shows it as **Standby**, with the number of instances copied
+there.
 
 ## Limits and troubleshooting
 

@@ -446,5 +446,43 @@ so the guide's order (restore while B is the leader, then demote B) stands. **A 
 promoted, A back:** A's container comes back **running, with its old data**, and A's
 project still a leader; A's replicator run is refused ("Project on the remote cluster
 must be in standby mode to run replicator"), so B's data is safe, but users reaching A
-would see stale data: the guide says to stop and demote A first.
+would see stale data: the guide says to stop and demote A first. (Correction, the R2
+spike: the link's token from the REST call carries `expires_at` 15 days ahead, so the
+guide says it expires.)
+
+R2 spike, the least rights for a link (2026-12-13, the DR rig, LXD 6.10.3; all removed,
+the rig taken down after): a bidirectional link made with **empty** groups works. To
+promote its project to leader, a side's identity needs **`can_view`** on the other
+side's project of that name (else "Failed getting project … from source cluster: Not
+Found"); to push a copy, **`operator`** there too (with `can_view` alone, "One or more
+child operations failed"). A restore needs nothing more: the side that pulls already
+has them. So each side grants the other's group `can_view` and `operator` on the
+protected project only, never `server admin`. The REST: `POST /1.0/cluster/links`
+`{"name", "type": "bidirectional", "auth_groups"}` answers with the token as an object
+(`client_name`, `addresses`, `fingerprint`, `secret`, `expires_at`: 15 days); the other
+side joins with `{"name", "type": "bidirectional", "trust_token": base64(that JSON),
+"auth_groups"}` (a `token` field is ignored: it makes a new pending link). Deleting a
+link on one side leaves the other side's.
+
+R2 through the apps (2026-12-13, `scripts/live/dr_link_tests.py`, the DR rig, two scratch
+apps serving https with certificates made for the run; all removed, the rig taken down
+after): passes. Linked from the apps (A's link code joined on B): LXD's link active both
+ways, both groups with no rights, the pairing active with A's certificate pinned. `drp`
+protected on A (replicator `to-site-b`, hourly; B's group on A: `can_view` and
+`operator` on `drp` only); B offered it and accepted it (a standby with A's profiles);
+A finished (the leader; the first copy fails as expected, `c2` having a fixed address on a
+bridge B lacks); A's page: `failing`, "c2: network drnet doesn't exist there". `drnet`
+made on B with A's subnet, Copy now: `ok`, nothing missing, both containers on B. The
+schedule changed to `@daily`. Both sides stopped protecting and unlinked: no link, group or
+replica mode left. **Found:** (1) LXD refuses any config change to a project created with
+`features.images=false` ("cannot be disabled on projects with
+storage.project.<p>.images_volume configured", though no such key exists): an LXD bug,
+drafted for the owner; the test uses LXD's default (`true`). (2) The app's own bug: when
+LXD refused a new link because one of that name was left over, the app's rollback deleted
+the existing link; it now refuses first when a link or group of that name exists, and
+undoes only what it made. **After the code review (same day, the same script, passes):** the
+link code spent at hello (a derived key, used live), the self-signed certificates
+reached through the pinned fingerprint after the CAs refused them, and unprotecting with
+a PATCH that unsets `replica.cluster` (`""`: LXD removes the key); the page's
+"not copied" list is now refreshed in the background, within a minute of a copy.
 

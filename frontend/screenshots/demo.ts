@@ -5,7 +5,7 @@
 // on MicroCloud 2.x (LXD 5.21) the same pages appear without them.
 import { K3S_DEMO, K3S_DEMO_POST, K3S_NODE_METRICS } from "../src/pages/kubernetes/demo.ts";
 import { CEPHCARE_DEMO } from "../src/pages/ceph/demo.ts";
-import { replicationAge, replicationDemo } from "../src/pages/replication/demo.ts";
+import { replicationAge, replicationDemo, replicationLinksDemo } from "../src/pages/replication/demo.ts";
 import type {
   AuditEntry,
   AlertRow,
@@ -1048,6 +1048,7 @@ export function answer(method: string, url: URL): unknown {
     "/api/settings/ceph-maintenance": { enabled: true, locked: "" },
     "/api/settings/replication": { enabled: true, supported: true },
     "/api/replication": replicationDemo(NOW),
+    "/api/replication/links": replicationLinksDemo(NOW),
     "/api/settings/sign-in": {
       require_2fa: "admins",
       break_glass: "admin",

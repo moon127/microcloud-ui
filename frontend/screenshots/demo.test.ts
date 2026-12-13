@@ -99,7 +99,7 @@ describe("demo cluster", () => {
 
   it("answers disaster recovery's page, a project's section and its graph (D114)", () => {
     const v = get("/api/replication") as { projects: { project: string; role: string }[] };
-    expect(v.projects.map((p) => `${p.project}:${p.role}`)).toEqual(["lab:standby", "web:leader"]);
+    expect(v.projects.map((p) => `${p.project}:${p.role}`)).toEqual(["lab:standby", "shop:leader", "web:leader"]);
     expect((get("/api/replication/projects/web") as { state: string }).state).toBe("ok");
     expect((get("/api/replication/projects/default") as { state: string }).state).toBe("none");
     const age = answer("GET", new URL("http://demo/api/metrics/query?name=mcui_replication_age_seconds&match=project%3Dweb&range=86400")) as QueryResult;

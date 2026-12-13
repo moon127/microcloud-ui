@@ -62,15 +62,19 @@ def settings_checks(config: dict[str, str]) -> list[dict[str, Any]]:
     return out
 
 
-def _fits(address: str, network: dict[str, Any], family: str) -> bool | None:
-    """Whether a fixed address is inside the network's subnet; None when it can't say."""
-    cidr = (network.get("config") or {}).get(f"{family}.address") or ""
-    if not cidr or cidr in ("none", "auto"):
+def fits(address: str, cidr: str) -> bool | None:
+    """Whether a fixed address is inside a network's subnet (its ``ipv4.address`` or
+    ``ipv6.address``); None when it can't say."""
+    if not address or not cidr or cidr in ("none", "auto"):
         return None
     try:
         return ipaddress.ip_address(address) in ipaddress.ip_interface(cidr).network
     except ValueError:
         return None
+
+
+def _fits(address: str, network: dict[str, Any], family: str) -> bool | None:
+    return fits(address, (network.get("config") or {}).get(f"{family}.address") or "")
 
 
 class _Found:

@@ -49,7 +49,7 @@ in SQLite.
   log. [Users and project access](docs/USERS.md)
 - **Kubernetes (beta):** Kubernetes clusters on your MicroCloud, with apps deployed from a
   form, a ready-made template or a Docker Compose file. [Below](#kubernetes-beta).
-- **Disaster recovery (beta):** with a second MicroCloud keeping copies of your projects, see how fresh each copy is, whether the other side could take over, and get alerted when copies fail or fall behind. Switched on by an admin on Settings. [Guide](docs/DISASTER-RECOVERY.md)
+- **Disaster recovery (beta):** link a second MicroCloud and protect projects from the page: LXD copies them on a schedule, and the page shows how fresh each copy is, which instances couldn't be copied and why, and alerts you when copies fail or fall behind. Switched on by an admin on Settings. [Guide](docs/DISASTER-RECOVERY.md)
 - **Ceph maintenance (beta):** Ceph's warnings explained in plain words, with what to do about each, and why one disk fills before the others, and the commands to fix it. You run them yourself, unless you give it a second, narrow key that lets cluster admins run them from the page. Switched on by an admin on Settings. [Guide](docs/CEPH-MAINTENANCE.md)
 
 How-tos with screenshots: [workflows](docs/WORKFLOWS.md).

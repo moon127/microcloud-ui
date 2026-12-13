@@ -185,7 +185,8 @@ def create_app(
     app.include_router(ceph_maintenance.switch.router)
     # Disaster recovery (beta, D114): the same
     replication.setup(services)
-    app.include_router(replication.router, dependencies=replication.ON)
+    for r in replication.ROUTERS:
+        app.include_router(r, dependencies=replication.ON)
     app.include_router(replication.switch.router)
 
     if static_dir is not None and (static_dir / "index.html").is_file():

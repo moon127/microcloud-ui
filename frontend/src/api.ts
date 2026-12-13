@@ -538,14 +538,57 @@ export interface ProjectReplication {
   checks: ReplicationCheck[];
   /** how late its copies are against the alert's thresholds as set */
   late?: "warning" | "critical" | null;
+  /** the other side, from its microcloud-ui (when the link was made in the app) */
+  peer?: { link: string; role: "leader" | "standby" | "" | "absent" };
+  /** on a leader: its instances that aren't on the standby, and what the standby lacks */
+  missing?: { instance: string; reasons: string[] }[];
   supported?: boolean;
 }
 export interface ReplicationView {
   supported: boolean;
   links: ReplicationLink[];
   projects: ProjectReplication[];
+  /** each linked microcloud-ui: whether it answered */
+  peers?: Record<string, { state: "ok" | "error"; error: string }>;
+  /** projects a linked microcloud-ui protects towards this one, not here yet */
+  offers?: ReplicationOffer[];
   read_at: number;
 }
+export interface ReplicationOffer {
+  link: string;
+  project: string;
+  role: string;
+}
+export interface ReplicationPairing {
+  link: string;
+  peer_url: string;
+  pinned: boolean;
+  state: "pending" | "active";
+  created_at: number;
+  created_by: string;
+}
+export interface ReplicationLinkRow {
+  name: string;
+  type: string;
+  pairing: ReplicationPairing | null;
+}
+export const fetchReplicationLinks = () => api<ReplicationLinkRow[]>("/api/replication/links");
+export const createReplicationLink = (name: string) =>
+  send<{ link: string; code: string; expires_at: string }>("POST", "/api/replication/links", { name });
+export const joinReplicationLink = (name: string, code: string) =>
+  send<{ link: string; peer_url: string; other_name: string }>("POST", "/api/replication/links/join", { name, code });
+export const deleteReplicationLink = (name: string) =>
+  send<{ link: string }>("DELETE", `/api/replication/links/${encodeURIComponent(name)}`);
+const rp = (project: string, what: string) => `/api/replication/projects/${encodeURIComponent(project)}/${what}`;
+export const protectProject = (project: string, link: string, schedule: string) =>
+  send<{ project: string; replicator: string }>("POST", rp(project, "protect"), { link, schedule });
+export const activateProject = (project: string) => send<Started>("POST", rp(project, "activate"));
+export const copyProjectNow = (project: string) => send<Started>("POST", rp(project, "copy"));
+export const setReplicationSchedule = (project: string, replicator: string, schedule: string) =>
+  send<{ schedule: string }>("PUT", rp(project, "schedule"), { replicator, schedule });
+export const unprotectProject = (project: string) => send<{ project: string }>("POST", rp(project, "unprotect"));
+export const acceptOffer = (link: string, project: string) =>
+  send<{ project: string; problems: string[] }>("POST", "/api/replication/offers/accept", { link, project });
 export const fetchReplication = () => api<ReplicationView>("/api/replication");
 export const fetchProjectReplication = (project: string) =>
   api<ProjectReplication>(`/api/replication/projects/${encodeURIComponent(project)}`);

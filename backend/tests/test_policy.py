@@ -28,6 +28,12 @@ PUBLIC = {
     ("GET", "/api/auth/oidc/callback/{slug}"),
     ("GET", "/api/health"),
 }
+# the paired microcloud-ui's routes (D114, R2): signed with the pairing's key, no session
+PEER = {
+    ("POST", "/api/replication/peer/hello"),
+    ("GET", "/api/replication/peer/whoami"),
+    ("GET", "/api/replication/peer/inventory"),
+}
 # only "signed in": about the user themselves, or what every page and the create wizard
 # need and holds no project data (server features, pool names and free space, image
 # servers and their catalogues)
@@ -113,6 +119,8 @@ def test_every_route_declares_one_policy(tmp_path):
                 problems.append(f"{key}: should be session-only, has {sorted(pols)}")
         elif len(own) != 1:
             problems.append(f"{key}: {sorted(own) or 'no policy'}")
+        elif (own == {"peer"}) != (key in PEER):
+            problems.append(f"{key}: the paired app's policy only on its own routes, {own}")
     assert problems == [], "\n".join(problems)
 
 

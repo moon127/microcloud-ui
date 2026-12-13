@@ -83,6 +83,7 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Disaster recovery, standby** | Keeping copies of projects on a second MicroCloud so it can take over if the first is lost. The **standby** is the copy waiting to take over; the **leader** is the live one ([disaster recovery](DISASTER-RECOVERY.md)) |
 | **Leader, promote, demote** | The live copy of a protected project. `lxc project promote-replica` makes a side's project the leader; `demote-replica` makes it the standby |
 | **Cluster link, replicator** | LXD's trusted connection between two MicroClouds, and its schedule that copies a project's instances across one. A link gives each side full admin rights on the other |
+| **Link code** | What one microcloud-ui gives you to paste into the other's to link two MicroClouds: it carries LXD's token and a one-time key, so treat it as a password until it's used |
 | **Failover, failback** | Making the standby the live copy when the first MicroCloud is lost, and later moving back |
 | **Last good copy (RPO, recovery point objective)** | When the newest complete copy was made: what a failover now would lose |
 | **Edge** | Builds of the latest development version, for trying what's next; releases are the stable ones |

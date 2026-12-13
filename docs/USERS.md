@@ -35,6 +35,10 @@ authorization (identities, groups, OIDC). What follows from that:
 - **Users live in microcloud-ui, not in LXD.** Its users, passwords and grants are in its
   own database. Disabling someone in LXD, or in an identity provider, doesn't affect them
   here, and the other way round.
+- **A linked MicroCloud is trusted with the projects you protect towards it.** With
+  [disaster recovery](DISASTER-RECOVERY.md), the other cloud's LXD may make and change
+  instances in each protected project (that's how copies arrive), and in an unrestricted
+  project that reaches its hosts. Link only MicroClouds run by the same people.
 
 Using LXD's own identities, so LXD enforces each user's rights itself (for example
 through OIDC), would remove most of this. It may come in a later release.

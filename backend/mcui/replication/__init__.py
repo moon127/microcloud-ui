@@ -11,21 +11,26 @@ from typing import TYPE_CHECKING
 from fastapi import Depends, HTTPException
 
 from mcui.api.deps import ServicesDep
-from mcui.replication import switch
+from mcui.replication import actions, links, peer_api, switch, tables
 from mcui.replication.api import router
+from mcui.replication.peers import PeerStore
 from mcui.replication.service import Replication
 
 if TYPE_CHECKING:
     from mcui.services import Services
 
-__all__ = ["ON", "router", "setup", "switch"]
+__all__ = ["ON", "ROUTERS", "router", "setup", "switch"]
+
+# its routers that answer only when it's on: the pages', the links', and the paired app's
+ROUTERS = [router, links.router, peer_api.router, actions.router]
 
 
 def setup(services: Services) -> None:
     """Made at every start; it reads LXD only when switched on."""
-    services.replication = Replication(
-        services.lxd, services.metrics, enabled=lambda: switch.is_on(services)
-    )
+    tables.migrate(services.store.db)
+    r = Replication(services.lxd, services.metrics, enabled=lambda: switch.is_on(services))
+    r.peers = PeerStore(services.store.db)
+    services.replication = r
 
 
 async def _on(services: ServicesDep) -> None:

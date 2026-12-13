@@ -90,7 +90,9 @@ class App:
     """A scratch app on one of the DR clouds: its config checked, its own data directory,
     an admin signed in."""
 
-    def __init__(self, folder: Path, port: int, vm: str) -> None:
+    def __init__(self, folder: Path, port: int, vm: str, env: dict[str, str] | None = None) -> None:
+        """``env``: settings for this run (``MCUI_…``), e.g. TLS and the public address;
+        https is used when it names a certificate."""
         self.folder, self.port, self.vm = folder, port, vm
         lxd = tomllib.loads((folder / "config.toml").read_text()).get("lxd", {})
         forwards = req("GET", f"/1.0/networks/{DR.net}/forwards")["metadata"]
@@ -112,6 +114,8 @@ class App:
         data.mkdir(mode=0o700)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("MCUI_")}
         self.env["MCUI_SERVER__DATA_DIR"] = str(data)
+        self.env.update(env or {})
+        scheme = "https" if "MCUI_SERVER__TLS_CERT" in self.env else "http"
         self.cli = [sys.executable, "-m", "mcui", "--config", str(folder / "config.toml")]
         pw = f"dr-{secrets.token_hex(8)}"
         subprocess.run(  # noqa: S603
@@ -125,7 +129,11 @@ class App:
         )  # fmt: skip
         log.close()
         try:
-            self.c = httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=600)
+            # https: its own certificate (made for the run) is the one trusted
+            trust = self.env.get("MCUI_SERVER__TLS_CERT")
+            self.c = httpx.Client(
+                base_url=f"{scheme}://127.0.0.1:{port}", timeout=600, verify=trust or True
+            )
 
             def answering() -> bool:
                 if self.proc.poll() is not None:

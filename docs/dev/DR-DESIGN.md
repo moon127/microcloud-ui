@@ -147,6 +147,58 @@ Reported once per cluster (the metrics come from LXD's database leader).
   `scripts/live/dr_replicators.py` (the spike, as a repeatable test: link, protect, copy,
   fail over, fail back, through two scratch apps).
 
+### 6. R2: the two apps' channel (owner, 2026-12-13: "1 in R2")
+
+So the leader's page can name an instance that wasn't copied and why, and the standby can
+take the leader's profiles, the two apps exchange a read-only **inventory** directly. LXD
+can't carry it (a link gives each LXD an identity on the other, not the apps), and neither
+app gets credentials for the other cloud (decision 1).
+
+- **Pairing, with the link.** "Link another MicroCloud" on A makes the LXD link (and its
+  group) and a **link code**: one string holding LXD's trust token, A's app address
+  (`[server] public_url`, required), a pairing id and a fresh 32-byte secret, and, when A
+  serves TLS itself, its certificate's SHA-256 fingerprint. The admin pastes it into B's
+  "I have a link code": B joins the LXD link with the token, stores the pairing, and calls
+  A's `POST /api/replication/peer/hello` with its own address (and fingerprint), so A
+  stores B's. The code is shown once and works like a password.
+- **Every peer request is signed**: `Authorization: MCUI-HMAC id=<pairing>, t=<unix>,
+  n=<nonce>, s=<hex>` over method, path, timestamp, nonce and the body's SHA-256, with the
+  secret; refused outside ±5 minutes or with a nonce seen in that window; answers are
+  signed back the same way, so a peer reached without a verifiable certificate is still
+  authenticated both ways. TLS is verified against the system's CAs, or the pinned
+  fingerprint when the code carried one. Peer routes take no session or CSRF and have
+  their own policy (`peer`); the policy test lists them.
+- **As built, after the review (2026-12-13):** the code's secret opens only `hello`, and
+  is spent there: both sides switch to a key derived from it and a nonce from each (`hello`
+  is refused on an active pairing, and a maker's pending pairing expires after 15 days, as
+  LXD's token). Signatures name their direction (a request for its receiver's role, maker
+  or joiner; an answer from its sender's), so nothing can be bounced back to its sender.
+  TLS is verified against the host's CAs first; a self-signed peer is reached only on the
+  fingerprint pinned at pairing, and a renewed one is re-pinned only when the peer vouches
+  for it in a signed `whoami` answer received over that certificate. Peer inventories are
+  fetched in the background (every minute, 12 s at most each, their shape checked) and
+  never inside a page's read. Accept forces the project's own profiles and volumes,
+  copies profiles whole (config too), and undoes itself on failure; protect undoes itself
+  too; permission edits are serialised per link; unprotect changes only `replica.cluster`.
+- **What a peer can ask:** only `GET /api/replication/peer/inventory` (and `whoami`), answering for the
+  projects whose `replica.cluster` names that peer's link: each project's role and
+  `features.*`, its instances (name, profiles, the networks, pools and fixed addresses
+  their devices use, custom volumes), its profiles (full, for "Accept as a standby"),
+  and the networks (name, subnets) and storage pools that exist. Nothing else: no other
+  project, no action. Read-only (no rate limit yet). Profiles go whole (the copies carry
+  their instances' config anyway): accepting trusts the other side's admins with what
+  runs here after a failover.
+- **Unlinking** deletes the LXD link, the group and the pairing; the other side's
+  requests are refused from then on.
+
+**R2 then builds on it:** the leader's page lists each instance not on the standby with
+its reasons (from the two inventories; the standby's own check stays for drift); "Accept
+as a standby" offers the projects a linked leader protects towards this cloud, and makes
+the project with the leader's `features.*` and profiles; Protect (the wizard), Copy now,
+the schedule, Unprotect; the link's group gets only what replication needs: **`can_view`
+and `operator` on each protected project** (the spike, LIVE-TESTS 2026-12-13), never
+`server admin`, and nothing at all before a project is protected.
+
 ## Phases
 
 | Phase | What | Rough size |

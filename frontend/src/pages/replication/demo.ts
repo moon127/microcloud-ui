@@ -1,4 +1,4 @@
-import type { ProjectReplication, QueryResult, ReplicationView } from "../../api";
+import type { ProjectReplication, QueryResult, ReplicationLinkRow, ReplicationView } from "../../api";
 
 /** Disaster recovery's demo data (D114), for the screenshots: this cloud copies project
  *  web to a second site hourly, and keeps a ready standby of that site's project lab. */
@@ -42,20 +42,38 @@ export function replicationDemo(now: number): ReplicationView {
     copies: 4,
     checks: [],
   };
+  const shop: ProjectReplication = {
+    ...web,
+    project: "shop",
+    replicators: [
+      {
+        ...web.replicators[0],
+        name: "to-site-b",
+        last_run_status: "Failed",
+        failed: true,
+        warning: "Replication of 1 out of 3 instances failed",
+      },
+    ],
+    state: "failing",
+    peer: { link: "site-b", role: "standby" },
+    missing: [{ instance: "shop-db", reasons: ["network shop-backend doesn't exist there"] }],
+  };
   return {
     supported: true,
     read_at: now,
+    peers: { "site-b": { state: "ok", error: "" } },
+    offers: [{ link: "site-b", project: "media", role: "" }],
     links: [
       {
         name: "site-b",
         description: "The second site, across town",
         type: "bidirectional",
         addresses: ["198.51.100.10:8443", "198.51.100.11:8443", "198.51.100.12:8443"],
-        projects: ["lab", "web"],
-        replicators: 1,
+        projects: ["lab", "shop", "web"],
+        replicators: 2,
       },
     ],
-    projects: [lab, web],
+    projects: [lab, shop, web],
   };
 }
 
@@ -64,7 +82,7 @@ export function replicationDemo(now: number): ReplicationView {
 export function replicationAge(now: number, range: number, match: Record<string, string>): QueryResult {
   const step = Math.max(60, Math.floor(range / 240));
   const points: [number, number][] = [];
-  if (match.project === "web" || !match.project) {
+  if (["web", "shop"].includes(match.project) || !match.project) {
     for (let at = now - range; at <= now; at += step) {
       const missed = Math.floor(at / 3600) % 24 === 3; // the 03:00 copy failed; 04:00 caught up
       points.push([at, (at % 3600) + 90 + (missed ? 3600 : 0)]);
@@ -79,4 +97,15 @@ export function replicationAge(now: number, range: number, match: Record<string,
     end: now,
     series: points.length ? [{ labels: { project: "web" }, points }] : [],
   } as QueryResult;
+}
+
+/** The links' pairings with the other microcloud-ui. */
+export function replicationLinksDemo(now: number): ReplicationLinkRow[] {
+  return [
+    {
+      name: "site-b",
+      type: "bidirectional",
+      pairing: { link: "site-b", peer_url: "https://mcui.site-b.example.org", pinned: false, state: "active", created_at: now - 40 * 86400, created_by: "admin" },
+    },
+  ];
 }

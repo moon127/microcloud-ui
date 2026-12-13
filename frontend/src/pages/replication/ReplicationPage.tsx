@@ -1,14 +1,19 @@
 import { Link } from "react-router";
 import { fetchReplication } from "../../api";
+import { useActions } from "../../actions";
 import { useHashScroll } from "../../hashScroll";
 import { useApi } from "../../useApi";
+import { useAccess } from "../../access";
+import Links from "./Links";
+import ProjectActions, { AcceptButton } from "./ProjectActions";
 import ProjectStatus from "./ProjectStatus";
 
-/** Disaster recovery (beta, D114), phase R1: what's protected, read-only. Linking two
- *  MicroClouds and protecting a project from here come later; today LXD's own commands do
- *  that (the guide says how). */
+/** Disaster recovery (beta, D114): the linked MicroClouds, projects offered to accept as
+ *  standbys, and every protected project, with cluster admins' actions. */
 export default function ReplicationPage() {
-  const v = useApi("replication", fetchReplication, 60_000);
+  const { version } = useActions();
+  const v = useApi(`replication:${version}`, fetchReplication, 60_000);
+  const admin = useAccess().clusterAdmin;
   useHashScroll(v.data);
   const d = v.data;
   return (
@@ -24,40 +29,20 @@ export default function ReplicationPage() {
       {d && !d.supported && <p>Not available here: it needs LXD 6.10 or later (MicroCloud 3.4).</p>}
       {d?.supported && (
         <>
-          <section aria-label="Linked MicroClouds">
-            <h2>Linked MicroClouds</h2>
-            {d.links.length === 0 ? (
-              <p>No other MicroCloud is linked to this one yet.</p>
-            ) : (
-              <div className="scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">Name</th>
-                      <th scope="col">Addresses</th>
-                      <th scope="col">Type</th>
-                      <th scope="col">Projects</th>
-                      <th scope="col">Replicators</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.links.map((l) => (
-                      <tr key={l.name}>
-                        <td>
-                          {l.name}
-                          {l.description && <div className="muted">{l.description}</div>}
-                        </td>
-                        <td>{l.addresses.join(", ") || "–"}</td>
-                        <td>{l.type}</td>
-                        <td>{l.projects.join(", ") || "–"}</td>
-                        <td>{l.replicators}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          <Links view={d} admin={admin} />
+          {admin && !!d.offers?.length && (
+            <section aria-label="Waiting to be accepted">
+              <h2>Waiting to be accepted here</h2>
+              <p className="muted">Projects a linked MicroCloud protects towards this one.</p>
+              <ul>
+                {d.offers.map((o) => (
+                  <li key={`${o.link}:${o.project}`}>
+                    <strong>{o.project}</strong> from {o.link} <AcceptButton offer={o} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <section aria-label="Protected projects">
             <h2>Projects</h2>
             {d.projects.length === 0 && <p>No project here is copied to or from another MicroCloud.</p>}
@@ -68,6 +53,7 @@ export default function ReplicationPage() {
                   <span className="muted">{p.role === "standby" ? "standby" : p.role === "leader" ? "live here" : ""}</span>
                 </h3>
                 <ProjectStatus p={p} />
+                {admin && <ProjectActions p={p} />}
               </article>
             ))}
           </section>

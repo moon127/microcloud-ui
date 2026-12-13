@@ -135,7 +135,26 @@ export default function ProjectStatus({ p, graph = true }: { p: ProjectReplicati
           Note: it {c.text}.
         </p>
       ))}
-      {p.state === "failing" && (
+      {!!p.missing?.length && (
+        <>
+          <p>
+            <span className="badge warning">Not copied</span> {p.missing.length} of its instances{" "}
+            {p.missing.length === 1 ? "isn't" : "aren't"} on {p.link}:
+          </p>
+          <ul aria-label={`Instances of ${p.project} not copied`}>
+            {p.missing.map((m) => (
+              <li key={m.instance}>
+                <strong>{m.instance}</strong>
+                {": "}
+                {m.reasons.length
+                  ? m.reasons.join("; ")
+                  : "nothing it needs is missing there: not copied yet, or LXD refused it for another reason"}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {p.state === "failing" && !p.missing?.length && (
         <p className="muted">
           An instance isn&apos;t copied when the other side lacks a network, storage pool or profile it uses (by the same
           name), or one of its fixed addresses doesn&apos;t fit the other side&apos;s network. Check those there.
