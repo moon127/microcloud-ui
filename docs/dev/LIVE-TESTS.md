@@ -400,3 +400,21 @@ network was down (after a restart, or the test network's DNS dropping out) and f
 recovery across clouds, LXD's cluster links and replicators (D113's other parts), a real
 two-site loss, Ceph-backed clouds, VMs, and the pages in a browser.
 
+LXD's cluster links and replicators, a spike (2026-12-13, LXD 6.10.3 in the two DR clouds,
+LXD's own CLI in the nested VMs; the spike script stayed in the scratchpad): a
+**bidirectional cluster link** made with a trust token (A's member address reached B's
+directly), an auth group with server `admin`, a project of the same name on each side
+(`replica.cluster` naming the other link), a **replicator** on A, B demoted to `standby`
+and A promoted to `leader`. A container and a custom volume attached to it only: the first
+run 6 s, an incremental one 5 s; the standby holds the instance (stopped), the volume and
+the pre-run snapshots, and refuses to start instances. **Failover:** A stopped hard, B's
+project promoted without force (A unreachable), its instances started, data identical to
+A's last run, 24 s. **Failback** (planned switchover back): A stopped and demoted, the
+replicator run in restore mode on A, B demoted, A promoted: A had the change made on B.
+**Found:** a restore fails "Profile "default" not found in project" when the project uses
+the default project's profiles (`features.profiles=false`), though replication to the
+standby works; with the project's own profiles the whole cycle works. The REST behind it:
+`/1.0/cluster/links`, `/1.0/replicators` (`last_run_status`, `last_success_at`: the RPO),
+`PUT /1.0/replicators/<r>/state` (run), `PUT /1.0/projects/<p>/state` (promote or demote),
+`replica_mode` on projects, all as operations.
+

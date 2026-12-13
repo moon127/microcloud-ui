@@ -204,8 +204,12 @@ history.
   milliseconds before the re-read leaves the grants on it, as before the fix. **DR rig built (2026-12-13):** `nested_cloud.py --cloud dr` (two
   one-VM MicroClouds) and `dr_tests.py`: backup on A, A lost, restore on B through the
   app, data identical, 7 s; found and fixed: the app no longer serves an empty export of a
-  backup still being written (409). **Next, approved:** Kubernetes recovery across the DR
-  clouds and a prototype of LXD's cluster links and replicators; then the owner's other LIVE-TESTS items the test projects can take (the proposal of
+  backup still being written (409). **LXD's replicators, spiked
+  (2026-12-13, owner chose it over Kubernetes DR):** link, replicate, fail over and fail
+  back all work between the two clouds (LIVE-TESTS); a restore needs the project's own
+  profiles (an LXD bug, not filed yet). A DR feature built on them is the owner's decision.
+  Kubernetes recovery across clouds parked: the nested clouds' OVN uplink passes no traffic
+  beyond the VMs' own addresses (a bridge uplink would fix it); then the owner's other LIVE-TESTS items the test projects can take (the proposal of
   2026-12-13: project users, browser, Kubernetes, sign-in, alerts, backups, VMs).
 - **arm64 checked (2026-12-13):** the 0.7.1 aarch64 bundle and image in a throwaway Lima
   VM with its own LXD (LIVE-TESTS "Already verified"); it found the instance terminal never
