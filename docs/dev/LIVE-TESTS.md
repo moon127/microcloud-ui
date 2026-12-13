@@ -327,3 +327,18 @@ refused ("undo the later action first"); both undone newest first (balancer on, 
 started after off (a read already under way finished in the same second). The lab put back
 as it was.
 
+arm64 (2026-12-13, release 0.7.1, a throwaway Lima VM on the owner's M4 Mac: Ubuntu 24.04
+aarch64 with its own standalone LXD 6.10.3, so no cluster keys left the Mac): the
+`mcui-0.7.1-py3.12-aarch64` bundle checked against `SHA256SUMS` and installed with
+`install.sh` (asks for `python3-venv`, as DEPLOY says), the service up as 0.7.1, `mcui
+check` OK (LXD, metrics certificate); then `ghcr.io/moon127/microcloud-ui:0.7.1` under
+Podman 4.9, host network, the config mounted read-only as the Quadlet does: the image's
+`arm64` metadata and revision, `aarch64` at run time with native extensions, `ceph` 20.2.0,
+`mcui-entrypoint health` and `mcui check` OK. Through the API in both: sign-in, instances,
+start, the metrics query, the UI served, and an exec terminal on an arm64 Alpine container
+(`uname -m` said `aarch64`). **It found a bug in the instance terminal on every
+architecture:** after `exit`, LXD sends an empty text frame and waits for the client to
+close; the app passed it on and kept the session open, so the terminal never said
+"[session ended]" (B1). Fixed in 0.7.2.dev (the relay ends on that frame), checked again in
+the same VM.
+

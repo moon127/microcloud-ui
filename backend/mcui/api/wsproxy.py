@@ -166,6 +166,10 @@ async def relay_stream(
 
     async def down() -> None:
         async for msg in data:
+            if msg == "":
+                # LXD's end of the stream: an empty text frame, then it waits for us to
+                # close (seen live on LXD 6.10: after `exit`, the terminal never ended)
+                return
             if isinstance(msg, bytes):
                 await client.send_bytes(msg)
             else:

@@ -230,6 +230,43 @@ def test_attach_relays_data_and_control(app, services, monkeypatch):
     assert ups.by_secret["ctl-secret"][0].closed
 
 
+def test_a_terminal_ends_when_lxd_says_its_stream_ended(app, services, monkeypatch):
+    """After `exit`, LXD sends an empty text frame and waits for the client to close:
+    the session ends there, and the browser sees it close (live, LXD 6.10)."""
+    ups = Upstreams(data_messages=(b"exit\r\n", "", b"never sent"))
+    monkeypatch.setattr(services.lxd, "websocket", ups)
+    stream = add_stream(services)
+    with ws_session(app, services, "admin", stream).websocket_connect(
+        "/api/streams/s1", headers=ORIGIN
+    ) as ws:
+        assert ws.receive_bytes() == b"exit\r\n"
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_bytes()
+    assert ups.by_secret["data-secret"][0].closed
+    assert stream.attached == 0 and stream.control is None
+    assert ups.by_secret["ctl-secret"][0].closed
+
+
+def test_one_vga_channel_ending_keeps_the_others(app, services, monkeypatch):
+    """SPICE: each connection is its own channel; one ending (LXD's empty frame) ends
+    only its relay, the shared control stays until the last goes (review)."""
+    ups = Upstreams(data_messages=())
+    monkeypatch.setattr(services.lxd, "websocket", ups)
+    stream = add_stream(services)
+    tc = ws_session(app, services, "admin", stream)
+    with tc.websocket_connect("/api/streams/s1", headers=ORIGIN, subprotocols=["binary"]):
+        ups.data_messages = (b"\x01", "")
+        with (
+            tc.websocket_connect("/api/streams/s1", headers=ORIGIN, subprotocols=["binary"]) as b,
+        ):
+            assert b.receive_bytes() == b"\x01"
+            with pytest.raises(WebSocketDisconnect):
+                b.receive_bytes()
+        assert stream.attached == 1 and stream.control is not None
+        assert not ups.by_secret["ctl-secret"][0].closed
+    assert stream.attached == 0 and ups.by_secret["ctl-secret"][0].closed
+
+
 def test_vga_connections_share_one_control(app, services, monkeypatch):
     ups = Upstreams()
     monkeypatch.setattr(services.lxd, "websocket", ups)

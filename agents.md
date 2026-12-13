@@ -188,6 +188,11 @@ history.
   `docs/kubernetes/apps.md#open-a-shell-in-a-pod`. Viewers' logs now follow their kubeconfig's
   stacks (owner, 2026-12-13). Still wider than that: an app's page (pods, events) outside
   the stacks, for viewers.
+- **arm64 checked (2026-12-13):** the 0.7.1 aarch64 bundle and image in a throwaway Lima
+  VM with its own LXD (LIVE-TESTS "Already verified"); it found the instance terminal never
+  ending after `exit` (LXD's empty end-of-stream frame), fixed in 0.7.2.dev, reviewed by two
+  agents. Open from that review: the VGA console says "Could not connect" when a channel
+  ends after it was up (could say "Console closed").
 - **Waiting on the owner (don't start unprompted):**
   - **Kubernetes roles review (owner, 2026-12-13):** what each role can see and do in a
     cluster, as a task of its own: balance usability (there will be many more project users
