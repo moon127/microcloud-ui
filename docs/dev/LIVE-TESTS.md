@@ -350,6 +350,9 @@ the same VM.
 arm64 with `scripts/live/arm64_check.py` (2026-12-13): 0.7.1 failed at the terminal step,
 as it should (the bug above); edge 0.7.2.dev2 passed every step for the bundle and the
 image.
+Release 0.8.0 (2026-12-14) passed every step on Ubuntu 24.04 (py3.12): the bundle's
+install, `mcui check` (LXD 6.10.3), sign-in, an instance, an aarch64 terminal, metrics and
+the UI, then the same under the arm64 image's Quadlet unit (Podman 4.9.3, read-only).
 
 Nested KVM (2026-12-13, `scripts/live/nested_kvm_probe.py`): a small Ubuntu VM in
 `mcui-test` on each member in turn has `/dev/kvm` and the KVM module's `nested=Y` on all
