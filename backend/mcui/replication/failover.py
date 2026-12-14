@@ -24,10 +24,7 @@ how far a failed one got."""
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import logging
-from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -39,7 +36,7 @@ from mcui.api.deps import AdminDep, LXDDep, ServicesDep
 from mcui.lxd import operations
 from mcui.lxd.client import LXDClient, LXDError
 from mcui.replication import peers
-from mcui.replication.actions import _project, _replicators
+from mcui.replication.actions import _project, _replicators, one_step
 from mcui.replication.service import check_inventory, running
 
 log = logging.getLogger(__name__)
@@ -48,18 +45,6 @@ router = APIRouter(prefix="/api/replication/projects")
 
 COPY_LIMIT = 6 * 3600.0  # a last copy, at most
 STOP_SECONDS = 300  # a clean shutdown, at most, before the stop fails
-_BUSY: dict[str, asyncio.Lock] = {}
-
-
-@contextlib.asynccontextmanager
-async def one_step(project: str) -> AsyncIterator[None]:
-    """One failover step at a time per project (review: a retry after a proxy's timeout
-    ran a second copy, or demoted mid-copy)."""
-    lock = _BUSY.setdefault(project, asyncio.Lock())
-    if lock.locked():
-        raise HTTPException(409, f"a step is already running for {project}: wait for it")
-    async with lock:
-        yield
 
 
 @dataclass

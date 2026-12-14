@@ -660,3 +660,109 @@ async def test_odd_or_slow_peers_never_break_the_page(clouds, monkeypatch):
     await a.replication._peer_task
     v = await a.replication.read()
     assert "no answer within" in v["peers"]["site-b"]["error"]
+
+
+async def test_protect_can_restrict_the_project(clouds):  # noqa: F811
+    """Owner, 2026-12-14 (option 3): restrict on protect (opt-in), with the snapshots
+    replication needs. (A restricted standby can't take a copy after the first unless it
+    allows low-level options, live: so Accept doesn't offer it.)"""
+    two_, A, B = clouds
+    (a_app, a), _ = two_
+    await link(two_)
+    feats = {"features.profiles": "true", "features.storage.volumes": "true"}
+    A.project("web", **feats)
+    async with client(a_app) as c:
+        r = await c.post(
+            "/api/replication/projects/web/protect",
+            json={"link": "site-b", "restrict": True},
+            headers=await admin(c),
+        )
+        assert r.status_code == 200, r.text
+    assert A.projects["web"]["config"]["restricted"] == "true"
+    assert A.projects["web"]["config"]["restricted.snapshots"] == "allow"
+    entry = next(e for e in a.store.audit_entries() if e["action"] == "replication.protect")
+    assert entry["detail"]["restricted_before"] == {"restricted": "", "restricted.snapshots": ""}
+    # restricted, but leaving something that reaches the host in place: refused (review)
+    A.project("lab", **feats, **{"restricted.containers.privilege": "allow"})
+    async with client(a_app) as c:
+        r = await c.post(
+            "/api/replication/projects/lab/protect",
+            json={"link": "site-b", "restrict": True},
+            headers=await admin(c),
+        )
+    assert r.status_code == 409 and "restricted.containers.privilege" in r.json()["detail"]
+    assert "restricted" not in A.projects["lab"]["config"]
+    # host paths confining the disks: not a route (as the page reads it, review)
+    A.project(
+        "paths",
+        **feats,
+        **{"restricted.devices.disk": "allow", "restricted.devices.disk.paths": "/srv"},
+    )
+    async with client(a_app) as c:
+        r = await c.post(
+            "/api/replication/projects/paths/protect",
+            json={"link": "site-b", "restrict": True},
+            headers=await admin(c),
+        )
+    assert r.status_code == 200, r.text
+
+
+async def test_restricting_that_lxd_refuses_is_said_and_undone(clouds):  # noqa: F811
+    two_, A, _ = clouds
+    (a_app, a), _ = two_
+    await link(two_)
+    A.project("web", **{"features.profiles": "true", "features.storage.volumes": "true"})
+    orig = A.handle
+    status = [400]
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        if (
+            request.method == "PATCH"
+            and b"restricted" in request.content
+            and b'"true"' in request.content
+        ):
+            return err("Invalid project configuration: instance c2 uses nesting", status[0])
+        return orig(request)
+
+    A.handle = refuse  # type: ignore[method-assign]
+    async with client(a_app) as c:
+        r = await c.post(
+            "/api/replication/projects/web/protect",
+            json={"link": "site-b", "restrict": True},
+            headers=await admin(c),
+        )
+    assert r.status_code == 409 and "can't be restricted as it is" in r.json()["detail"]
+    assert "c2 uses nesting" in r.json()["detail"] and not A.replicators
+    # audited, and only LXD's refusal gets that advice (review)
+    assert any(
+        e["action"] == "replication.protect" and e["ok"] is False for e in a.store.audit_entries()
+    )
+    status[0] = 500
+    async with client(a_app) as c:
+        r = await c.post(
+            "/api/replication/projects/web/protect",
+            json={"link": "site-b", "restrict": True},
+            headers=await admin(c),
+        )
+    assert r.status_code == 502
+    # restricted, then a later step fails: put back as it was
+    A.handle = orig  # type: ignore[method-assign]
+    A.refuse_replicators = True
+    async with client(a_app) as c:
+        r = await c.post(
+            "/api/replication/projects/web/protect",
+            json={"link": "site-b", "restrict": True},
+            headers=await admin(c),
+        )
+    assert r.status_code == 502
+    assert "restricted" not in A.projects["web"]["config"]
+    # a restricted project with snapshots blocked: restricting allows them
+    A.refuse_replicators = False
+    A.projects["web"]["config"]["restricted"] = "true"
+    async with client(a_app) as c:
+        r = await c.post(
+            "/api/replication/projects/web/protect",
+            json={"link": "site-b", "restrict": True},
+            headers=await admin(c),
+        )
+    assert r.status_code == 200 and A.projects["web"]["config"]["restricted.snapshots"] == "allow"

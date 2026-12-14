@@ -7,8 +7,10 @@ audited. The link's group gets ``can_view`` and ``operator`` on the protected pr
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
+from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -30,6 +32,18 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/replication")
 
 _LOCKS: dict[str, asyncio.Lock] = {}
+_BUSY: dict[str, asyncio.Lock] = {}
+
+
+@contextlib.asynccontextmanager
+async def one_step(project: str) -> AsyncIterator[None]:
+    """One failover step at a time per project (review: a retry after a proxy's timeout
+    ran a second copy, or demoted mid-copy)."""
+    lock = _BUSY.setdefault(project, asyncio.Lock())
+    if lock.locked():
+        raise HTTPException(409, f"a step is already running for {project}: wait for it")
+    async with lock:
+        yield
 
 
 def link_lock(link: str) -> asyncio.Lock:
@@ -49,6 +63,44 @@ async def _exists(lxd: LXDClient, path: str) -> bool:
 
 
 GRANTS = ("can_view", "operator")
+# restriction values that open a route to the host (as the Restrictions form marks them):
+# restricting on protect refuses while any is left in place (review: "restricted" would
+# then not confine it)
+DEVICES = (
+    "disk",
+    "nic",
+    "gpu",
+    "usb",
+    "pci",
+    "infiniband",
+    "unix-char",
+    "unix-block",
+    "unix-hotplug",
+    "proxy",
+)
+HOST_VALUES = {
+    "restricted.containers.privilege": {"allow"},
+    "restricted.containers.nesting": {"allow"},
+    "restricted.containers.lowlevel": {"allow"},
+    "restricted.virtual-machines.lowlevel": {"allow"},
+    "restricted.containers.interception": {"full"},
+    **{f"restricted.devices.{d}": {"allow"} for d in DEVICES},
+}
+
+
+def host_routes(config: dict[str, str]) -> list[str]:
+    """The project's restriction keys that would open a route to the host, as the page's
+    Restrictions form reads them: disks allowed only count with no host paths to confine
+    them (review: the page and this disagreed)."""
+    out = []
+    for k, v in config.items():
+        if k == "restricted.devices.disk" and config.get("restricted.devices.disk.paths"):
+            continue
+        if str(v) in HOST_VALUES.get(k, set()) or (k.startswith("restricted.idmap.") and v):
+            out.append(k)
+    return sorted(out)
+
+
 PROJECT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
 
 
@@ -136,6 +188,12 @@ async def _peer_inventory(services: Any, link: str) -> dict[str, Any]:
 class Protect(BaseModel):
     link: str
     schedule: str = "@hourly"
+    # restrict the project first (restricted, with its snapshots allowed: replication needs
+    # them), so the other side's rights stay inside it (owner, 2026-12-14: option 3)
+    restrict: bool = False
+
+
+RESTRICT = {"restricted": "true", "restricted.snapshots": "allow"}
 
 
 @router.post("/projects/{project}/protect")
@@ -146,6 +204,13 @@ async def protect(
     the other side's rights on it. The other side then accepts it as a standby; then
     ``activate`` makes this the leader and makes the first copy."""
     name = _project(project)
+    async with one_step(name):  # two protects at once undid each other (review)
+        return await _protect(name, body, session, lxd, services)
+
+
+async def _protect(
+    name: str, body: Protect, session: Any, lxd: LXDClient, services: Any
+) -> dict[str, Any]:
     schedule = _schedule(body.schedule)
     _pairing(services, body.link)
     pr = await lxd.get(f"/1.0/projects/{name}")
@@ -158,12 +223,12 @@ async def protect(
             f"{name} uses the default project's profiles: LXD couldn't bring it back after "
             "a failover. Move its instances to a project with its own profiles first.",
         )
-    if snapshots_blocked(config):
+    if snapshots_blocked(config) and not body.restrict:
         raise HTTPException(
             409,
             f"{name} is restricted with snapshots blocked: every copy would fail (a copy "
             "snapshots each instance first). Allow its snapshots (restricted.snapshots=allow) "
-            "first, on both sides",
+            "first (or tick restrict, which allows them)",
         )
     if config.get("features.storage.volumes") != "true":
         raise HTTPException(
@@ -173,8 +238,39 @@ async def protect(
         )
     rep = replicator_name(body.link)
     target = name
-    detail = {"link": body.link, "schedule": schedule}
+    detail: dict[str, Any] = {"link": body.link, "schedule": schedule, "restrict": body.restrict}
     done: list[str] = []
+    before = {k: config.get(k, "") for k in RESTRICT}
+    if body.restrict:
+        open_ = host_routes(config)
+        if open_:
+            raise HTTPException(
+                409,
+                f"{name} would still reach the hosts once restricted: {', '.join(open_)} "
+                "allow it. Block them under Restrictions first, or protect it without "
+                "restricting it",
+            )
+    if body.restrict and before != RESTRICT:
+        try:
+            # LXD refuses while instances use what the restriction forbids: said as it is
+            await lxd.query("PATCH", f"/1.0/projects/{name}", json={"config": RESTRICT})
+        except LXDError as e:
+            services.store.audit(
+                session.user.username,
+                "replication.protect",
+                target,
+                ok=False,
+                detail={**detail, "error": str(e)},
+            )
+            if e.status != 400:
+                raise
+            raise HTTPException(
+                409,
+                f"{name} can't be restricted as it is: {e}. Change those instances, or "
+                "protect it without restricting it",
+            ) from e
+        detail["restricted_before"] = before
+        done.append("restricted")
     try:
         async with link_lock(body.link):
             await _permissions(lxd, body.link, name, give=True)
@@ -192,7 +288,9 @@ async def protect(
         # undone in reverse, so a retry starts clean (review)
         for what in reversed(done):
             try:
-                if what == "cluster":
+                if what == "restricted":  # as it was
+                    await lxd.query("PATCH", f"/1.0/projects/{name}", json={"config": before})
+                elif what == "cluster":
                     await _set_cluster(lxd, name, "")
                 else:
                     async with link_lock(body.link):

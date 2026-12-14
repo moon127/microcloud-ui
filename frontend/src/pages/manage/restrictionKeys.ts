@@ -48,6 +48,7 @@ export const KEYS: Key[] = [
   { key: "restricted.devices.gpu", label: "GPU devices", default: "block", options: ["block", "allow"], host: ["allow"] },
   { key: "restricted.devices.usb", label: "USB devices", default: "block", options: ["block", "allow"], host: ["allow"] },
   { key: "restricted.devices.pci", label: "PCI devices", default: "block", options: ["block", "allow"], host: ["allow"] },
+  { key: "restricted.devices.infiniband", label: "InfiniBand devices", default: "block", options: ["block", "allow"], host: ["allow"] },
   { key: "restricted.devices.unix-char", label: "Unix character devices", default: "block", options: ["block", "allow"], host: ["allow"] },
   { key: "restricted.devices.unix-block", label: "Unix block devices", default: "block", options: ["block", "allow"], host: ["allow"] },
   // connects on the host's side (its LXD socket, say)

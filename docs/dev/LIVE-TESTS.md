@@ -511,5 +511,11 @@ following. A restricted project still refuses a privileged instance and a host-p
 so the other side's `operator` stays inside it. Unrestricted leader to a restricted
 standby (its snapshots allowed): the plain instance is copied, the nesting and privileged ones aren't (the copy
 fails for them). Restricting an existing project is refused while its instances use what
-the restriction forbids, and works once they don't.
+the restriction forbids, and works once they don't. **Then, building option 3 (2026-12-14, the same
+rig): a restricted standby takes the first copy of an instance but refuses every later
+(incremental) one** (c1/snap1 never arrives; "One or more child operations failed"),
+whatever else is allowed, unless `restricted.containers.lowlevel=allow`, which reaches the
+host anyway (LXD bug, drafted for the owner). A **restricted leader** with an unrestricted
+standby works: repeated copies out, repeated restores (copy back) into it. So the app
+restricts on Protect (the leader) only; Accept leaves the standby unrestricted.
 

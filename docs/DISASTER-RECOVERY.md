@@ -183,11 +183,15 @@ only MicroClouds run by the same people with the same care**, or protect restric
 projects: by default their instances can't be privileged or use host devices or host
 paths, so the other side's rights stay inside the project (keep it so: allowing any of
 those under **Restrictions**, which marks them "reaches the host", opens the way again). A restricted project needs its snapshots allowed
-(**Restrictions**, or `restricted.snapshots=allow`) on both sides: a copy snapshots each
-instance first, and with snapshots blocked every copy fails (Protect refuses it, and the
-page says so). A restricted standby must be no stricter than the live side, or the
-instances it forbids aren't copied. Protect warns when a project isn't confined; Accept
-always does, as the standby starts unrestricted: restrict it afterwards on its page.
+(**Restrictions**, or `restricted.snapshots=allow`): a copy snapshots each
+instance first, and with snapshots blocked every copy fails (Protect offers to allow
+them, and the page says so). Protect warns when a project isn't confined and offers to
+restrict it.
+
+**The standby stays unrestricted** (Accept warns): LXD can't keep a restricted standby up
+to date. Its first copy of an instance works, but every later one fails unless the
+standby allows low-level options, which reach the host anyway (an LXD bug). So the live
+side can be confined, and the standby's MicroCloud must be trusted.
 
 Neither app gets credentials for the other cloud; the two LXDs trust each other through
 the link, and the two apps share a key, kept in each app's database (`/var/lib/mcui`, or
@@ -222,7 +226,13 @@ here: remove it with `lxc cluster link delete`.
 
 1. On **A**, open the project's page and choose **Protect this project** in its
    **Disaster recovery** section. Choose the linked MicroCloud and how often to copy (not
-   sure? every hour), then **Protect**. If it says the project uses the default project's
+   sure? every hour), then **Protect**. If the project isn't restricted, tick **Restrict
+   it first, with its snapshots allowed** to keep the other side's rights inside it (LXD
+   refuses, and says why, while its instances use privilege, nesting or host devices or
+   paths: protect it without restricting, or change them). If its Restrictions allow
+   anything marked "reaches the host", Protect refuses to restrict it: block those first.
+   A project that's already restricted with its snapshots blocked gets **Allow its
+   snapshots** instead. If it says the project uses the default project's
    profiles or volumes, see [Before you start](#before-you-start): protect a new project
    with its own instead.
 

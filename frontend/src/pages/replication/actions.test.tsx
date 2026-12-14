@@ -162,8 +162,10 @@ describe("Disaster recovery actions (D114, R2)", () => {
     const offers = await screen.findByRole("region", { name: "Waiting to be accepted" });
     expect(offers).toHaveTextContent("lab from site-b");
     fireEvent.click(within(offers).getByRole("button", { name: "Accept as a standby" }));
-    expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("reaches this MicroCloud's hosts");
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Accept" }));
+    const d = screen.getByRole("dialog");
+    expect(within(d).getByRole("alert")).toHaveTextContent("reaches this MicroCloud's hosts");
+    expect(within(d).getByRole("alert")).toHaveTextContent("can't keep a restricted standby up to date");
+    fireEvent.click(within(d).getByRole("button", { name: "Accept" }));
     await waitFor(() => expect(accept).toHaveBeenCalledWith("site-b", "lab"));
     expect(await screen.findByText(/LXD refused some of its profiles here: profile gpu: Device validation failed/)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("region", { name: "Waiting to be accepted" })).toBeNull());
@@ -221,7 +223,7 @@ describe("Disaster recovery actions (D114, R2)", () => {
     expect(within(to).getAllByRole("option").map((o) => o.textContent)).toEqual(["site-b (https://b.example.org)"]);
     fireEvent.change(within(d).getByRole("combobox", { name: "Copy" }), { target: { value: "@daily" } });
     fireEvent.click(within(d).getByRole("button", { name: "Protect" }));
-    await waitFor(() => expect(protect).toHaveBeenCalledWith("lab", "site-b", "@daily"));
+    await waitFor(() => expect(protect).toHaveBeenCalledWith("lab", "site-b", "@daily", false));
   });
 
   it("warns when it can't tell whether the project is restricted", async () => {
@@ -232,7 +234,23 @@ describe("Disaster recovery actions (D114, R2)", () => {
     expect(await within(screen.getByRole("dialog")).findByText(/Couldn't check whether lab is restricted/)).toBeInTheDocument();
   });
 
-  it("refuses up front a restricted project with snapshots blocked", async () => {
+  it("offers to restrict an unrestricted project when protecting it", async () => {
+    const protect = vi.spyOn(api, "protectProject").mockResolvedValue({ project: "lab", replicator: "to-site-b" });
+    vi.spyOn(api, "fetchProjectReplication").mockResolvedValue({ ...proj({ state: "none", role: "", replicators: [] }), supported: true });
+    renderAt(<ProjectProtection project="lab" config={{}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Protect this project" }));
+    const d = screen.getByRole("dialog");
+    const box = within(d).getByRole("checkbox", { name: /Restrict it first, with its snapshots allowed/ });
+    expect(box).not.toBeChecked();
+    expect(within(d).getByText(/lab isn't restricted/)).toBeInTheDocument();
+    fireEvent.click(box);
+    expect(within(d).queryByText(/lab isn't restricted/)).toBeNull();
+    await within(d).findByRole("combobox", { name: "To" });
+    fireEvent.click(within(d).getByRole("button", { name: "Protect" }));
+    await waitFor(() => expect(protect).toHaveBeenCalledWith("lab", "site-b", "@hourly", true));
+  });
+
+  it("refuses up front a restricted project with snapshots blocked, unless they're allowed", async () => {
     vi.spyOn(api, "fetchProjectReplication").mockResolvedValue({ ...proj({ state: "none", role: "", replicators: [] }), supported: true });
     renderAt(<ProjectProtection project="lab" config={{ restricted: "true" }} />);
     fireEvent.click(await screen.findByRole("button", { name: "Protect this project" }));
@@ -240,6 +258,28 @@ describe("Disaster recovery actions (D114, R2)", () => {
     expect(within(d).getByRole("alert")).toHaveTextContent("snapshots blocked: every copy would fail");
     await within(d).findByRole("combobox", { name: "To" });
     expect(within(d).getByRole("button", { name: "Protect" })).toBeDisabled();
+    fireEvent.click(within(d).getByRole("checkbox", { name: /Allow its snapshots/ }));
+    expect(within(d).getByRole("button", { name: "Protect" })).toBeEnabled();
+  });
+
+  it("still warns after ticking restrict when leftovers would reach the host, and offers nothing that changes nothing", async () => {
+    vi.spyOn(api, "fetchProjectReplication").mockResolvedValue({ ...proj({ state: "none", role: "", replicators: [] }), supported: true });
+    const { unmount } = renderAt(<ProjectProtection project="lab" config={{ "restricted.devices.disk": "allow" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Protect this project" }));
+    let d = screen.getByRole("dialog");
+    fireEvent.click(within(d).getByRole("checkbox", { name: /Restrict it first/ }));
+    expect(within(d).getByText(/lab would be restricted but allows disk devices/)).toHaveTextContent(
+      "Protect refuses to restrict it while they're allowed",
+    );
+    await within(d).findByRole("combobox", { name: "To" });
+    expect(within(d).getByRole("button", { name: "Protect" })).toBeDisabled();
+    unmount();
+    // restricted with snapshots allowed, allowing a host route: no checkbox (it wouldn't help)
+    renderAt(<ProjectProtection project="lab" config={{ restricted: "true", "restricted.snapshots": "allow", "restricted.containers.privilege": "allow" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Protect this project" }));
+    d = screen.getByRole("dialog");
+    expect(within(d).queryByRole("checkbox")).toBeNull();
+    expect(within(d).getByText(/is restricted but allows container privilege/)).toBeInTheDocument();
   });
 
   it("doesn't warn about a confined project, with no flash while loading", async () => {

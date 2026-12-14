@@ -14,7 +14,7 @@ export function hostReach(config: Record<string, string> | undefined): string {
     .map((k) => k.label.toLowerCase());
   if (config["restricted.devices.unix-hotplug"] === "allow") open.push("unix hotplug devices");
   if (config["restricted.containers.interception"] === "full") open.push("mount interception");
-  if (config["restricted.idmap.uid"] || config["restricted.idmap.gid"]) open.push("raw id maps");
+  if (config["restricted.idmap.uid"] || config["restricted.idmap.gid"]) open.push("raw id maps"); // as the server reads it
   return open.length ? `is restricted but allows ${open.join(", ")}` : "";
 }
 

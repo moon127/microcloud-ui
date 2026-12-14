@@ -97,7 +97,7 @@ def project_alerts(ctx: Context, p: dict[str, Any]) -> list[Alert]:
             f"Project {name} can't be copied: its snapshots are blocked",
             "It's restricted with restricted.snapshots blocked, and every copy snapshots each "
             "instance first, so copies fail (and failing back would too). Allow its snapshots "
-            "under Restrictions, on both sides.",
+            "under Restrictions.",
         )
     blocking = [c for c in p["checks"] if c.get("blocking") and c["kind"] != "snapshots"]
     if blocking:

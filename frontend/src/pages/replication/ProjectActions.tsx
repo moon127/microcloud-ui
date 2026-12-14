@@ -14,7 +14,7 @@ import {
 import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import Failover from "./Failover";
-import { hostReach, snapshotsBlocked } from "./restricted";
+import { hostReach, isTrue, snapshotsBlocked } from "./restricted";
 import { useApi } from "../../useApi";
 
 /** Disaster recovery (beta, D114): what a cluster admin can do with a project's protection. */
@@ -67,8 +67,12 @@ export function ProtectDialog({
   );
   const known = config ?? info.data?.config;
   // warned unless known to be confined: a failed load counts as not known (review)
-  const reach = hostReach(known);
-  const blocked = snapshotsBlocked(known);
+  const [restrict, setRestrict] = useState(false);
+  // as it will be: restricting sets restricted and allows snapshots, nothing else (review)
+  const after = restrict && known ? { ...known, restricted: "true", "restricted.snapshots": "allow" } : known;
+  const blocked = snapshotsBlocked(after);
+  const reachAfter = hostReach(after);
+  const offerRestrict = !!known && (!isTrue(known.restricted) || snapshotsBlocked(known));
   const usable = (links.data ?? []).filter((l) => l.pairing?.state === "active");
   const [link, setLink] = useState("");
   const [schedule, setSchedule] = useState("@hourly");
@@ -77,11 +81,11 @@ export function ProtectDialog({
     <Confirm
       title={`Protect ${project}`}
       confirmLabel="Protect"
-      confirmDisabled={!chosen || blocked}
+      confirmDisabled={!chosen || blocked || (restrict && !!reachAfter)}
       onCancel={onClose}
       onConfirm={() => {
         onClose();
-        void run(`Protect ${project}`, () => protectProject(project, chosen, schedule).then(() => undefined));
+        void run(`Protect ${project}`, () => protectProject(project, chosen, schedule, restrict).then(() => undefined));
       }}
     >
       <p>
@@ -90,17 +94,34 @@ export function ProtectDialog({
         The project needs its own profiles and volumes.
       </p>
       {!known && !info.error && <p className="muted">Checking whether {project} is restricted…</p>}
+      {offerRestrict && (
+        <p>
+          <label>
+            <input type="checkbox" checked={restrict} onChange={(e) => setRestrict(e.target.checked)} />{" "}
+            {isTrue(known?.restricted) ? "Allow its snapshots (replication needs them)" : "Restrict it first, with its snapshots allowed"}
+          </label>
+          <br />
+          <span className="muted">
+            LXD refuses while its instances use what a restriction forbids (privileged, nesting, host devices or paths), and
+            says which.
+          </span>
+        </p>
+      )}
       {blocked && (
         <p role="alert">
           {project} is restricted with snapshots blocked: every copy would fail (a copy snapshots each instance first). Allow
-          its snapshots under <strong>Restrictions</strong> on this page, on both sides, then protect it.
+          its snapshots (tick the box above), then protect it.
         </p>
       )}
-      {reach && (known || info.error) && (
+      {reachAfter && (known || info.error) && (
         <p role="alert">
-          {info.error ? `Couldn't check whether ${project} is restricted (${info.error}). ` : `${project} ${reach}. `}
+          {info.error
+            ? `Couldn't check whether ${project} is restricted (${info.error}). `
+            : `${project} ${restrict ? reachAfter.replace("is restricted", "would be restricted") : reachAfter}. `}
           The linked MicroCloud gets the right to manage its instances (to copy them back after a failover)
-          {reach.startsWith("is restricted")
+          {restrict && reachAfter.startsWith("is restricted")
+            ? ", and what this project allows reaches this MicroCloud's hosts. Protect refuses to restrict it while they're allowed: block them under Restrictions, on this page, or untick restricting."
+            : reachAfter.startsWith("is restricted")
             ? ", and what this project allows reaches this MicroCloud's hosts. Block those under Restrictions, on this page, or protect it only towards a MicroCloud run by the same people."
             : ", and unless the project is confined (restricted, without privileged containers, host devices or host paths) that reaches this MicroCloud's hosts. Protect it only towards a MicroCloud run by the same people, or restrict it first (Restrictions, on this page, with its snapshots allowed: replication needs them)."}
         </p>
@@ -163,10 +184,9 @@ export function AcceptButton({ offer }: { offer: ReplicationOffer }) {
           </p>
           <p role="alert">
             You trust {offer.link}&apos;s admins with what runs here after a failover: its profiles and copies come as they
-            are, and it gets the right to manage instances in this project. The project is made unrestricted, so that right
-            reaches this MicroCloud&apos;s hosts: accept only from a MicroCloud run by the same people. You can restrict it
-            afterwards on its page (with its snapshots allowed: replication needs them), no stricter than {offer.link}&apos;s,
-            or some of its instances won&apos;t copy.
+            are, and it gets the right to manage instances in this project. The project is made unrestricted (LXD can&apos;t
+            keep a restricted standby up to date), so that right reaches this MicroCloud&apos;s hosts: accept only from a
+            MicroCloud run by the same people.
           </p>
         </Confirm>
       )}

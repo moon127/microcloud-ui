@@ -24,6 +24,7 @@ describe("whether a project's instances could reach the hosts", () => {
     ["restricted.devices.gpu", "allow"],
     ["restricted.devices.usb", "allow"],
     ["restricted.devices.pci", "allow"],
+    ["restricted.devices.infiniband", "allow"],
     ["restricted.devices.unix-char", "allow"],
     ["restricted.devices.unix-block", "allow"],
     ["restricted.devices.unix-hotplug", "allow"],

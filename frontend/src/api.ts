@@ -587,8 +587,8 @@ export const joinReplicationLink = (name: string, code: string) =>
 export const deleteReplicationLink = (name: string) =>
   send<{ link: string }>("DELETE", `/api/replication/links/${encodeURIComponent(name)}`);
 const rp = (project: string, what: string) => `/api/replication/projects/${encodeURIComponent(project)}/${what}`;
-export const protectProject = (project: string, link: string, schedule: string) =>
-  send<{ project: string; replicator: string }>("POST", rp(project, "protect"), { link, schedule });
+export const protectProject = (project: string, link: string, schedule: string, restrict = false) =>
+  send<{ project: string; replicator: string }>("POST", rp(project, "protect"), { link, schedule, restrict });
 export const activateProject = (project: string) => send<Started>("POST", rp(project, "activate"));
 export const copyProjectNow = (project: string) => send<Started>("POST", rp(project, "copy"));
 export const setReplicationSchedule = (project: string, replicator: string, schedule: string) =>

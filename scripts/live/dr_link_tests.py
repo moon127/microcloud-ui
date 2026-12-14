@@ -174,31 +174,38 @@ def run(out: Path) -> list[str]:  # noqa: PLR0915
             f"--project {P}",
         )
         r = a.c.post(
-            f"/api/replication/projects/{P}/protect", json={"link": "site-b", "schedule": "@hourly"}
+            f"/api/replication/projects/{P}/protect",
+            json={"link": "site-b", "schedule": "@hourly", "restrict": True},
         )
         ok(r, "A: protect")
+        conf_a = sh(a_vm, f"lxc query /1.0/projects/{P}")[1]
+        if '"restricted": "true"' not in conf_a or '"restricted.snapshots": "allow"' not in conf_a:
+            raise Fail(f"A's drp wasn't restricted with snapshots allowed: {conf_a[:300]}")
         perms = sorted(p["entitlement"] for p in groups(a_vm)["mcui-dr-site-b"]["permissions"])
         if perms != ["can_view", "operator"]:
             raise Fail(f"A's group for B after protecting: {perms}")
         step(
-            "OK   A: drp protected (replicator to-site-b, hourly); B's group there: "
-            "can_view, operator on drp only"
+            "OK   A: drp restricted (snapshots allowed) and protected (replicator to-site-b, "
+            "hourly); B's group there: can_view, operator on drp only"
         )
 
         # 3. B accepts it
         b.c.get("/api/replication")  # a fresh read for the offers
         time.sleep(16)
         offers = ok(b.c.get("/api/replication/offers"), "B: offers")
-        if {"link": "site-a", "project": P, "role": ""} not in offers:
+        if not any(o["project"] == P and o["link"] == "site-a" for o in offers):
             raise Fail(f"B isn't offered {P}: {offers}")
         got = ok(
-            b.c.post("/api/replication/offers/accept", json={"link": "site-a", "project": P}),
+            b.c.post(
+                "/api/replication/offers/accept",
+                json={"link": "site-a", "project": P},
+            ),
             "B: accept",
         )
         mode = sh(b_vm, f"lxc query /1.0/projects/{P}")[1]
         if '"standby"' not in mode or got["problems"]:
             raise Fail(f"B's drp after accepting: {mode[:300]} problems {got['problems']}")
-        step("OK   B was offered drp and accepted it: a standby, with A's profiles")
+        step("OK   B was offered drp and accepted it: a standby (unrestricted), with A's profiles")
 
         # 4. A finishes: the leader, the first copy (c2 can't be copied)
         try:  # c2 can't be copied: LXD fails the run, having copied c1
