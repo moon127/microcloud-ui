@@ -90,7 +90,16 @@ def project_alerts(ctx: Context, p: dict[str, Any]) -> list[Alert]:
     if any(c["kind"] == "unread" for c in p["checks"]) or p["state"] == "unread":
         # not read this round: its open alerts stay as they are (review)
         ctx.unknown.add(f"{RULE}:{name}:")
-    blocking = [c for c in p["checks"] if c.get("blocking")]
+    if any(c["kind"] == "snapshots" for c in p["checks"]):
+        alert(
+            "snapshots",
+            "warning",
+            f"Project {name} can't be copied: its snapshots are blocked",
+            "It's restricted with restricted.snapshots blocked, and every copy snapshots each "
+            "instance first, so copies fail (and failing back would too). Allow its snapshots "
+            "under Restrictions, on both sides.",
+        )
+    blocking = [c for c in p["checks"] if c.get("blocking") and c["kind"] != "snapshots"]
     if blocking:
         where = "take over here" if p["role"] == "standby" else "come back here after a failover"
         alert(

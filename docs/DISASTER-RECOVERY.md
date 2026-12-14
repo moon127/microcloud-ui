@@ -179,7 +179,15 @@ in its instances (LXD's `operator`): that's what copying needs, and it applies b
 so the standby's MicroCloud can act on the live project too. If the project isn't
 restricted, an instance in it can be given access to the host it runs on, so whoever runs
 the other MicroCloud can, in effect, reach this one's hosts through that project. **Link
-only MicroClouds run by the same people with the same care.**
+only MicroClouds run by the same people with the same care**, or protect restricted
+projects: by default their instances can't be privileged or use host devices or host
+paths, so the other side's rights stay inside the project (keep it so: allowing any of
+those under **Restrictions**, which marks them "reaches the host", opens the way again). A restricted project needs its snapshots allowed
+(**Restrictions**, or `restricted.snapshots=allow`) on both sides: a copy snapshots each
+instance first, and with snapshots blocked every copy fails (Protect refuses it, and the
+page says so). A restricted standby must be no stricter than the live side, or the
+instances it forbids aren't copied. Protect warns when a project isn't confined; Accept
+always does, as the standby starts unrestricted: restrict it afterwards on its page.
 
 Neither app gets credentials for the other cloud; the two LXDs trust each other through
 the link, and the two apps share a key, kept in each app's database (`/var/lib/mcui`, or

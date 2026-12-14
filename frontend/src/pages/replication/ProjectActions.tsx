@@ -3,6 +3,7 @@ import {
   acceptOffer,
   activateProject,
   copyProjectNow,
+  fetchProject,
   fetchReplicationLinks,
   protectProject,
   setReplicationSchedule,
@@ -13,6 +14,7 @@ import {
 import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import Failover from "./Failover";
+import { hostReach, snapshotsBlocked } from "./restricted";
 import { useApi } from "../../useApi";
 
 /** Disaster recovery (beta, D114): what a cluster admin can do with a project's protection. */
@@ -48,9 +50,25 @@ function ScheduleField({ value, onChange }: { value: string; onChange: (v: strin
   );
 }
 
-export function ProtectDialog({ project, onClose }: { project: string; onClose: () => void }) {
+export function ProtectDialog({
+  project,
+  config,
+  onClose,
+}: {
+  project: string;
+  /** the project's config when the page has it already (no fetch, no flash of a warning) */
+  config?: Record<string, string>;
+  onClose: () => void;
+}) {
   const { run } = useActions();
   const links = useApi("replication:links", fetchReplicationLinks);
+  const info = useApi(`project:${project}`, () =>
+    config ? Promise.resolve({ name: project, description: "", config, used_by: [] }) : fetchProject(project),
+  );
+  const known = config ?? info.data?.config;
+  // warned unless known to be confined: a failed load counts as not known (review)
+  const reach = hostReach(known);
+  const blocked = snapshotsBlocked(known);
   const usable = (links.data ?? []).filter((l) => l.pairing?.state === "active");
   const [link, setLink] = useState("");
   const [schedule, setSchedule] = useState("@hourly");
@@ -59,7 +77,7 @@ export function ProtectDialog({ project, onClose }: { project: string; onClose: 
     <Confirm
       title={`Protect ${project}`}
       confirmLabel="Protect"
-      confirmDisabled={!chosen}
+      confirmDisabled={!chosen || blocked}
       onCancel={onClose}
       onConfirm={() => {
         onClose();
@@ -71,6 +89,22 @@ export function ProtectDialog({ project, onClose }: { project: string; onClose: 
         the same storage pools, networks and profiles by name: the page says which instances couldn&apos;t be copied, and why.
         The project needs its own profiles and volumes.
       </p>
+      {!known && !info.error && <p className="muted">Checking whether {project} is restricted…</p>}
+      {blocked && (
+        <p role="alert">
+          {project} is restricted with snapshots blocked: every copy would fail (a copy snapshots each instance first). Allow
+          its snapshots under <strong>Restrictions</strong> on this page, on both sides, then protect it.
+        </p>
+      )}
+      {reach && (known || info.error) && (
+        <p role="alert">
+          {info.error ? `Couldn't check whether ${project} is restricted (${info.error}). ` : `${project} ${reach}. `}
+          The linked MicroCloud gets the right to manage its instances (to copy them back after a failover)
+          {reach.startsWith("is restricted")
+            ? ", and what this project allows reaches this MicroCloud's hosts. Block those under Restrictions, on this page, or protect it only towards a MicroCloud run by the same people."
+            : ", and unless the project is confined (restricted, without privileged containers, host devices or host paths) that reaches this MicroCloud's hosts. Protect it only towards a MicroCloud run by the same people, or restrict it first (Restrictions, on this page, with its snapshots allowed: replication needs them)."}
+        </p>
+      )}
       {links.data && usable.length === 0 && (
         <p role="alert">No MicroCloud is linked from this microcloud-ui yet: link one on the Disaster recovery page first.</p>
       )}
@@ -124,12 +158,15 @@ export function AcceptButton({ offer }: { offer: ReplicationOffer }) {
           }}
         >
           <p>
-            A project {offer.project} is made here with the same settings and profiles as on {offer.link}, and set to receive
+            A project {offer.project} is made here with the same features and profiles as on {offer.link}, and set to receive
             its copies. Its instances can&apos;t start here until a failover. {offer.link}&apos;s side then finishes.
           </p>
-          <p className="muted">
+          <p role="alert">
             You trust {offer.link}&apos;s admins with what runs here after a failover: its profiles and copies come as they
-            are, and it gets the right to copy instances into this project.
+            are, and it gets the right to manage instances in this project. The project is made unrestricted, so that right
+            reaches this MicroCloud&apos;s hosts: accept only from a MicroCloud run by the same people. You can restrict it
+            afterwards on its page (with its snapshots allowed: replication needs them), no stricter than {offer.link}&apos;s,
+            or some of its instances won&apos;t copy.
           </p>
         </Confirm>
       )}

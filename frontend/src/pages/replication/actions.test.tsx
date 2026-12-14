@@ -162,6 +162,7 @@ describe("Disaster recovery actions (D114, R2)", () => {
     const offers = await screen.findByRole("region", { name: "Waiting to be accepted" });
     expect(offers).toHaveTextContent("lab from site-b");
     fireEvent.click(within(offers).getByRole("button", { name: "Accept as a standby" }));
+    expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("reaches this MicroCloud's hosts");
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Accept" }));
     await waitFor(() => expect(accept).toHaveBeenCalledWith("site-b", "lab"));
     expect(await screen.findByText(/LXD refused some of its profiles here: profile gpu: Device validation failed/)).toBeInTheDocument();
@@ -211,9 +212,11 @@ describe("Disaster recovery actions (D114, R2)", () => {
   it("protects a project from its own page", async () => {
     vi.spyOn(api, "fetchProjectReplication").mockResolvedValue({ ...proj({ state: "none", role: "", replicators: [] }), supported: true });
     const protect = vi.spyOn(api, "protectProject").mockResolvedValue({ project: "lab", replicator: "to-site-b" });
+    vi.spyOn(api, "fetchProject").mockResolvedValue({ name: "lab", description: "", config: {}, used_by: [] });
     renderAt(<ProjectProtection project="lab" />);
     fireEvent.click(await screen.findByRole("button", { name: "Protect this project" }));
     const d = screen.getByRole("dialog");
+    expect(await within(d).findByText(/lab isn't restricted/)).toBeInTheDocument();
     const to = await within(d).findByRole("combobox", { name: "To" });
     expect(within(to).getAllByRole("option").map((o) => o.textContent)).toEqual(["site-b (https://b.example.org)"]);
     fireEvent.change(within(d).getByRole("combobox", { name: "Copy" }), { target: { value: "@daily" } });
@@ -221,12 +224,42 @@ describe("Disaster recovery actions (D114, R2)", () => {
     await waitFor(() => expect(protect).toHaveBeenCalledWith("lab", "site-b", "@daily"));
   });
 
+  it("warns when it can't tell whether the project is restricted", async () => {
+    vi.spyOn(api, "fetchProject").mockRejectedValue(new Error("LXD timed out"));
+    vi.spyOn(api, "fetchProjectReplication").mockResolvedValue({ ...proj({ state: "none", role: "", replicators: [] }), supported: true });
+    renderAt(<ProjectProtection project="lab" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Protect this project" }));
+    expect(await within(screen.getByRole("dialog")).findByText(/Couldn't check whether lab is restricted/)).toBeInTheDocument();
+  });
+
+  it("refuses up front a restricted project with snapshots blocked", async () => {
+    vi.spyOn(api, "fetchProjectReplication").mockResolvedValue({ ...proj({ state: "none", role: "", replicators: [] }), supported: true });
+    renderAt(<ProjectProtection project="lab" config={{ restricted: "true" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Protect this project" }));
+    const d = screen.getByRole("dialog");
+    expect(within(d).getByRole("alert")).toHaveTextContent("snapshots blocked: every copy would fail");
+    await within(d).findByRole("combobox", { name: "To" });
+    expect(within(d).getByRole("button", { name: "Protect" })).toBeDisabled();
+  });
+
+  it("doesn't warn about a confined project, with no flash while loading", async () => {
+    vi.spyOn(api, "fetchProject").mockResolvedValue({ name: "lab", description: "", config: {}, used_by: [] });
+    vi.spyOn(api, "fetchProjectReplication").mockResolvedValue({ ...proj({ state: "none", role: "", replicators: [] }), supported: true });
+    renderAt(<ProjectProtection project="lab" config={{ restricted: "true", "restricted.snapshots": "allow" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Protect this project" }));
+    expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull(); // first render: no flash
+    await within(screen.getByRole("dialog")).findByRole("combobox", { name: "To" });
+    expect(api.fetchProject).not.toHaveBeenCalled(); // the page's own config
+    expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull();
+  });
+
   it("says when nothing is linked from here to protect to, and offers no button to viewers", async () => {
+    vi.spyOn(api, "fetchProject").mockResolvedValue({ name: "lab", description: "", config: { restricted: "true", "restricted.snapshots": "allow" }, used_by: [] });
     vi.mocked(api.fetchReplicationLinks).mockResolvedValue([{ name: "site-c", type: "bidirectional", pairing: null }]);
     vi.spyOn(api, "fetchProjectReplication").mockResolvedValue({ ...proj({ state: "none", role: "", replicators: [] }), supported: true });
     const { unmount } = renderAt(<ProjectProtection project="lab" />);
     fireEvent.click(await screen.findByRole("button", { name: "Protect this project" }));
-    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("No MicroCloud is linked");
+    expect(await within(screen.getByRole("dialog")).findByText(/No MicroCloud is linked/)).toBeInTheDocument();
     expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Protect" })).toBeDisabled();
     unmount();
     renderAt(<ProjectProtection project="lab" />, { s: viewer() });

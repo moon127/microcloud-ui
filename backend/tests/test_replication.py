@@ -643,3 +643,25 @@ async def test_late_follows_the_thresholds_as_set(app, services):
         assert (await c.get("/api/replication/projects/web")).json()["late"] is None
         services.store.set_setting(THRESHOLDS_KEY, {"replication": [1.5, 2]})
         assert (await c.get("/api/replication/projects/web")).json()["late"] == "critical"
+
+
+def test_a_restricted_project_needs_its_snapshots():
+    from mcui.replication.readiness import mark, settings_checks
+
+    base = {"features.profiles": "true", "features.storage.volumes": "true"}
+    assert settings_checks(base) == []
+    found = mark(settings_checks({**base, "restricted": "true"}))
+    assert [(c["kind"], c["blocking"]) for c in found] == [("snapshots", True)]
+    assert settings_checks({**base, "restricted": "true", "restricted.snapshots": "allow"}) == []
+
+
+@respx.mock
+async def test_a_blocked_snapshots_alert_of_its_own(app, services):
+    switch_on(services)
+    blocked = [dict(PROJECTS[1], config={**PROJECTS[1]["config"], "restricted": "1"})]
+    routes = mock_lxd(reps={"web": [rep(schedule="@hourly")]})
+    routes["projects"].mock(return_value=lxd_ok(blocked))
+    services.replication.clock = lambda: NOW
+    found = {a.subject: a for a in await rules.replication(ctx_for(services))}
+    assert found["web:snapshots"].title == "Project web can't be copied: its snapshots are blocked"
+    assert "web:ready" not in found  # not called a takeover problem

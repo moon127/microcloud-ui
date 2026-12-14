@@ -58,7 +58,8 @@ function summary(p: ProjectReplication): string {
 }
 
 export default function ProjectStatus({ p, graph = true }: { p: ProjectReplication; graph?: boolean }) {
-  const blocking = p.checks.filter((c) => c.blocking);
+  const blocking = p.checks.filter((c) => c.blocking && c.kind !== "snapshots");
+  const snapshots = p.checks.find((c) => c.kind === "snapshots");
   const notes = p.checks.filter((c) => !c.blocking && c.kind !== "unread");
   const unread = p.checks.find((c) => c.kind === "unread");
   return (
@@ -130,6 +131,7 @@ export default function ProjectStatus({ p, graph = true }: { p: ProjectReplicati
         p.role === "standby" &&
         !!p.copies && <p>Ready: the networks, storage pools, profiles and volumes its copies need are all here.</p>
       )}
+      {snapshots && <p role="alert">Can&apos;t be copied: it {snapshots.text}.</p>}
       {notes.map((c) => (
         <p key={c.kind} className="muted">
           Note: it {c.text}.

@@ -9,7 +9,7 @@ import ProjectActions, { ProtectDialog } from "./ProjectActions";
 import ProjectStatus from "./ProjectStatus";
 
 /** A project's page: its disaster recovery (beta, D114), for anyone who can see it. */
-export default function ProjectProtection({ project }: { project: string }) {
+export default function ProjectProtection({ project, config }: { project: string; config?: Record<string, string> }) {
   const { version } = useActions();
   const s = useApi(`replication:${project}:${version}`, () => fetchProjectReplication(project), 60_000);
   const access = useAccess();
@@ -31,7 +31,7 @@ export default function ProjectProtection({ project }: { project: string }) {
           Protect this project
         </button>
       )}
-      {protecting && <ProtectDialog project={project} onClose={() => setProtecting(false)} />}
+      {protecting && <ProtectDialog project={project} config={config} onClose={() => setProtecting(false)} />}
       {access.cluster && (
         <p className="muted">
           <Link to={`/disaster-recovery#project-${project}`}>All protected projects</Link>

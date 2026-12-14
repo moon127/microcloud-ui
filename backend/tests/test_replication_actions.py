@@ -373,6 +373,19 @@ async def test_protect_refuses_what_couldnt_work(clouds):
         await link(two_)
         assert "default project's profiles" in (await protect("shared")).json()["detail"]
         assert "volumes in the default project" in (await protect("vols")).json()["detail"]
+        # restricted with snapshots blocked: every copy would fail (live, 2026-12-14)
+        A.project(
+            "tight",
+            **{
+                "features.profiles": "true",
+                "features.storage.volumes": "true",
+                "restricted": "true",
+            },
+        )
+        r = await protect("tight")
+        assert r.status_code == 409 and "restricted.snapshots=allow" in r.json()["detail"]
+        A.projects["tight"]["config"]["restricted.snapshots"] = "allow"
+        assert (await protect("tight")).status_code == 200
         assert (await protect("own", schedule="every so often")).status_code == 422
         assert (await protect("bad name!")).status_code == 422
         assert (await protect("own", schedule="")).status_code == 200  # by hand only

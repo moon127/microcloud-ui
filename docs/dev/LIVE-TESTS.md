@@ -500,3 +500,16 @@ B. A came back with its stale container running and its project still the leader
 alert *Project drp is live on both MicroClouds* (critical) fired. A stood down (no last
 copy, force-stopped), then the failback brought B's later marker home.
 
+Replication between restricted projects (owner, 2026-12-14: "test restricted project
+replication"; the DR rig, a scratch spike, the app's least rights on each side; all
+removed, the rig taken down after): **with LXD's default restrictions every copy fails**
+("One or more child operations failed"): `restricted.snapshots` is `block` by default, and
+a replicator snapshots each instance before copying it. With
+`restricted.snapshots=allow` on both sides (everything else at its restricted default) the
+copy works, and so do a planned switchover and a failback (restore), the marker file
+following. A restricted project still refuses a privileged instance and a host-path disk,
+so the other side's `operator` stays inside it. Unrestricted leader to a restricted
+standby (its snapshots allowed): the plain instance is copied, the nesting and privileged ones aren't (the copy
+fails for them). Restricting an existing project is refused while its instances use what
+the restriction forbids, and works once they don't.
+

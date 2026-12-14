@@ -84,7 +84,7 @@ export default function ProjectPage() {
           />
           {problem && <p role="alert">{problem}</p>}
           <p className="muted">Used by {p.used_by.length} objects (instances, profiles, images, volumes, networks).</p>
-          {dr && <ProjectProtection project={name} />}
+          {dr && <ProjectProtection project={name} config={p.config} />}
           {access.can(name, "manage") && <Notifications project={name} />}
         </>
       )}

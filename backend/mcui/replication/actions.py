@@ -21,6 +21,7 @@ from mcui.lxd.client import LXDClient, LXDError
 from mcui.replication import peers
 from mcui.replication.inventory import FEATURES
 from mcui.replication.links import group_of
+from mcui.replication.readiness import snapshots_blocked
 from mcui.replication.schedule import ALIASES, interval
 from mcui.replication.service import check_inventory
 
@@ -156,6 +157,13 @@ async def protect(
             409,
             f"{name} uses the default project's profiles: LXD couldn't bring it back after "
             "a failover. Move its instances to a project with its own profiles first.",
+        )
+    if snapshots_blocked(config):
+        raise HTTPException(
+            409,
+            f"{name} is restricted with snapshots blocked: every copy would fail (a copy "
+            "snapshots each instance first). Allow its snapshots (restricted.snapshots=allow) "
+            "first, on both sides",
         )
     if config.get("features.storage.volumes") != "true":
         raise HTTPException(

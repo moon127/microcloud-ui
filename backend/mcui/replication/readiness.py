@@ -17,6 +17,17 @@ def name_of(url: str) -> str:
     return unquote(urlsplit(url).path.rsplit("/", 1)[-1])
 
 
+def is_true(value: str | None) -> bool:
+    """As LXD reads a boolean: "true", "1", "yes", "on" (review)."""
+    return (value or "").lower() in ("true", "1", "yes", "on")
+
+
+def snapshots_blocked(config: dict[str, str]) -> bool:
+    """Restricted with snapshots blocked: every copy fails, as a copy snapshots each
+    instance first (live, 2026-12-14)."""
+    return is_true(config.get("restricted")) and config.get("restricted.snapshots") != "allow"
+
+
 # what would stop a takeover or a failback (the page's "Not ready" and the alert agree)
 BLOCKING = {"profiles", "network", "pool", "profile", "volume", "address"}
 
@@ -32,8 +43,10 @@ def unread(e: Exception) -> dict[str, Any]:
 
 
 def mark(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each check says whether it blocks: a takeover or failback (BLOCKING), or every
+    copy (snapshots; its own alert)."""
     for c in checks:
-        c.setdefault("blocking", c["kind"] in BLOCKING)
+        c.setdefault("blocking", c["kind"] in BLOCKING or c["kind"] == "snapshots")
     return checks
 
 
@@ -48,6 +61,16 @@ def settings_checks(config: dict[str, str]) -> list[dict[str, Any]]:
                 "instances": [],
                 "text": "uses the default project's profiles: LXD can't bring the instances "
                 "back after a failover unless the project has its own (LXD issue 19726)",
+            }
+        )
+    if snapshots_blocked(config):
+        out.append(
+            {
+                "kind": "snapshots",
+                "name": "",
+                "instances": [],
+                "text": "is restricted with snapshots blocked, so every copy fails (a copy "
+                "snapshots each instance first): allow them (restricted.snapshots=allow)",
             }
         )
     if config.get("features.storage.volumes") != "true":
