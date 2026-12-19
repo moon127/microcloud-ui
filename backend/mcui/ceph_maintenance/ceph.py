@@ -39,13 +39,17 @@ TIMEOUT = 15  # seconds to reach the monitors; the command gets a little more
 # (a test runs the pages and checks); `pg stat` is for C4's checks before an action.
 MGR_READS = ("osd df", "pg stat", "pg ls-by-pool", "balancer status", "osd pool autoscale-status")
 # The actions' key (C4) may read like the read-only one, and change only this: moves of
-# placement groups, the balancer on, off and its mode, and its tolerance (checked in the
-# lab: everything else is refused, pool, OSD, flag and key changes included).
+# placement groups, the balancer on, off and its mode, its tolerance, and noout on one
+# host's disks (checked in the lab: everything else is refused, pool, OSD, other flag and
+# key changes included).
 ACT_MON = (
     'allow command "osd pg-upmap-items"',
     'allow command "osd rm-pg-upmap-items"',
     'allow command "config set" with who=mgr name=mgr/balancer/upmap_max_deviation',
     'allow command "config rm" with who=mgr name=mgr/balancer/upmap_max_deviation',
+    # a member's maintenance (D115, U1.1): noout on one host's disks, no other flag (lab)
+    'allow command "osd set-group" with flags=noout',
+    'allow command "osd unset-group" with flags=noout',
 )
 ACT_MGR = ("balancer on", "balancer off", "balancer mode")
 ACT_CAPS = (
@@ -62,6 +66,7 @@ MON_READS = (
     "health detail",
     "df",
     "osd dump",
+    "osd tree",
     "osd crush rule dump",
     "config get",
 )

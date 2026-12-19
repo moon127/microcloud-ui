@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { useActions } from "../../actions";
 import { fetchProjects } from "../../api";
 import { useAccess } from "../../access";
+import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
 import { addNetworkPool, addPool, deletePool, fetchClusters, fetchDns, fetchNetworks, fetchUplinks, setDns, STATE, type DnsDefault, type OvnNetwork, type Pool } from "./api";
 
@@ -189,9 +190,27 @@ function PoolGroup({
   const [addresses, setAddresses] = useState("");
   const [use, setUse] = useState<Pool["use"]>("api");
   const [project, setProject] = useState("");
+  const [dropping, setDropping] = useState<Pool | null>(null);
   const shown = detail.filter(Boolean).join(" · ");
   return (
     <div aria-label={`Pools on ${name}`} role="group">
+      {dropping && (
+        <Confirm
+          title={`Delete pool ${dropping.first}–${dropping.last}?`}
+          confirmLabel="Delete"
+          danger
+          onCancel={() => setDropping(null)}
+          onConfirm={() => {
+            const p = dropping;
+            setDropping(null);
+            void run(`Delete pool ${p.first}–${p.last}`, () => deletePool(p.id).then(() => undefined));
+          }}
+        >
+          <p>
+            Clusters keep the addresses they already have from it; new clusters and services can&apos;t take any more from it.
+          </p>
+        </Confirm>
+      )}
       {level === 3 ? (
         <h3>
           {name} {shown && <span className="muted">{shown}</span>}
@@ -222,7 +241,7 @@ function PoolGroup({
                   <td>{p.project || "all"}</td>
                   <td>{p.error ? <span role="alert">{p.error}</span> : (p.next ?? "none free")}</td>
                   <td>
-                    <button type="button" onClick={() => void run(`Delete pool ${p.first}–${p.last}`, () => deletePool(p.id).then(() => undefined))}>
+                    <button type="button" className="danger" onClick={() => setDropping(p)}>
                       Delete
                     </button>
                   </td>

@@ -1052,6 +1052,8 @@ export function answer(method: string, url: URL): unknown {
     "/api/settings/replication": { enabled: true, supported: true },
     "/api/replication": replicationDemo(NOW),
     "/api/replication/links": replicationLinksDemo(NOW),
+    // the standby's own copy, for the take-over dialog (D115, U1.2)
+    "/api/replication/projects/lab/copy-age": { as_of: NOW - 1380, age: 1380, instances: 4, unknown: [] },
     "/api/settings/sign-in": {
       require_2fa: "admins",
       break_glass: "admin",

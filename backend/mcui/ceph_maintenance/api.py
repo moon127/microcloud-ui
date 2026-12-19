@@ -17,6 +17,7 @@ from mcui.ceph_maintenance import actions as ac
 from mcui.ceph_maintenance import alerts as al
 from mcui.ceph_maintenance import capacity as cp
 from mcui.ceph_maintenance import health as hc
+from mcui.ceph_maintenance import noout as no
 from mcui.ceph_maintenance import tables
 from mcui.ceph_maintenance.ceph import (
     ACT_CAPS,
@@ -72,6 +73,7 @@ class Care:
     status: Shared = field(default_factory=Shared)
     health: Shared = field(default_factory=Shared)
     capacity: Shared = field(default_factory=lambda: Shared(FRESH_CAPACITY))
+    osds: Shared = field(default_factory=Shared)  # osd tree and dump, for members (U1.1)
     act: Ceph | None = None  # the actions' key (C4)
     acting: asyncio.Lock = field(default_factory=asyncio.Lock)  # one action at a time
     db: Any = None  # the app's database: the actions' history
@@ -91,7 +93,7 @@ class Care:
 
     def forget(self) -> None:
         """After a change: every reader asks Ceph again."""
-        for s in (self.status, self.health, self.capacity):
+        for s in (self.status, self.health, self.capacity, self.osds):
             s.value = None
             s.generation += 1
 
@@ -327,3 +329,81 @@ async def undo_action(
         finally:
             care.forget()
     return done
+
+
+HostName = Annotated[str, PathParam(pattern=no.HOST.pattern)]
+
+
+async def _osds(ceph: Ceph) -> dict[str, Any]:
+    """``osd tree`` and ``osd dump``, read once for every member page (review)."""
+    try:
+        tree, dump = await asyncio.gather(ceph.run("osd", "tree"), ceph.run("osd", "dump"))
+    except CephError as e:
+        return {"error": str(e)}
+    return {"error": "", "tree": tree, "dump": dump}
+
+
+@router.get("/members/{host}")
+async def member(host: HostName, _: ClusterReadDep, services: ServicesDep) -> dict[str, Any]:
+    """Ceph's side of a member's maintenance (D115, U1.1): whether it's a Ceph host, its
+    disks, whether ``noout`` is set on them, the commands to do it by hand, and whether
+    the app may do it (the actions' key is in place). ``error`` says why it can't tell."""
+    care = _care(services)
+    can_run = bool(_actions_key()["ok"] and care.act is not None)
+    got = await care.osds.get(lambda: _osds(care.ceph))
+    if got["error"]:
+        return {**no.member(host, None, None), "error": got["error"], "can_run": can_run}
+    return {**no.member(host, got["tree"], got["dump"]), "error": "", "can_run": can_run}
+
+
+class Noout(BaseModel):
+    on: bool
+
+
+@router.post("/members/{host}/noout")
+async def set_noout(
+    host: HostName, body: Noout, session: AdminDep, services: ServicesDep
+) -> dict[str, Any]:
+    """Set or unset ``noout`` on one host's disks, with the actions' key. 409 says why not
+    (no actions' key, or one without this right yet)."""
+    care = _care(services)
+    key = _actions_key()
+    if not key["ok"] or care.act is None:
+        raise HTTPException(409, f"actions aren't allowed here: {key['problem']}")
+    verb = "set-group" if body.on else "unset-group"
+    detail = {"on": body.on}
+    async with care.acting:
+        if not care.enabled():  # switched off while this waited its turn
+            raise HTTPException(404, "Ceph maintenance is switched off (Settings)")
+        try:
+            tree, dump = await asyncio.gather(
+                care.ceph.run("osd", "tree"), care.ceph.run("osd", "dump")
+            )
+        except CephError as e:
+            raise HTTPException(502, f"Couldn't read Ceph: {e}") from e
+        # unsetting is allowed for a host no longer in the tree but still flagged (review)
+        flagged = host in no.flags(dump)[0]
+        if host not in no.hosts(tree) and not (flagged and not body.on):
+            raise HTTPException(404, f"{host} has no Ceph disks")
+        try:
+            said = await care.act.do("osd", verb, "noout", host)
+        except CephError as e:
+            services.store.audit(
+                session.user.username,
+                "ceph.noout",
+                host,
+                ok=False,
+                detail={**detail, "error": str(e)},
+            )
+            if e.code == "EACCES":
+                raise HTTPException(
+                    409,
+                    "The actions' key can't set noout yet: give it the newer rights "
+                    "(Ceph maintenance's guide, Update the key's rights), or run "
+                    f"`{no.commands(host)['set' if body.on else 'unset']}` on a member",
+                ) from e
+            raise HTTPException(502, f"Ceph refused: {e}") from e
+        finally:
+            care.forget()
+    services.store.audit(session.user.username, "ceph.noout", host, ok=True, detail=detail)
+    return {"host": host, "noout": body.on, "said": said}

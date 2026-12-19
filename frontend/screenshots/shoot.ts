@@ -79,6 +79,17 @@ export const PAGES: {
     },
   },
   {
+    // a member's maintenance (D115, U1.1): evacuating sets Ceph's noout on its disks too
+    file: "member-maintenance.png",
+    path: "/members/node-2",
+    wait: "Host (node_exporter)",
+    prepare: async (p) => {
+      await p.getByRole("button", { name: "Evacuate" }).click();
+      await p.getByRole("dialog").getByRole("checkbox", { name: /noout/ }).waitFor();
+    },
+    cephMaintenance: true,
+  },
+  {
     file: "move-to-local.png",
     path: "/instances/lab/k8s-test",
     wait: "k8s-test",
@@ -268,7 +279,7 @@ export const PAGES: {
   { file: "dr-overview.png", path: "/disaster-recovery", wait: "Linked MicroClouds", full: true, replication: true },
   { file: "dr-protect.png", path: "/projects/media", wait: "Protect this project", prepare: async (t) => { await t.getByRole("button", { name: "Protect this project" }).click(); await t.getByRole("combobox", { name: "To" }).waitFor(); }, replication: true },
   { file: "dr-link.png", path: "/disaster-recovery", wait: "Linked MicroClouds", prepare: async (t) => { await t.getByRole("button", { name: "Link another MicroCloud" }).click(); await t.getByRole("dialog").getByRole("textbox").fill("site-c"); await t.getByRole("button", { name: "Get a link code" }).click(); await t.getByRole("textbox", { name: "Link code" }).waitFor(); }, replication: true },
-  { file: "dr-takeover.png", path: "/disaster-recovery", wait: "Linked MicroClouds", prepare: async (t) => { await t.getByRole("article", { name: "Project lab" }).getByRole("button", { name: "Take over here" }).click(); await t.getByRole("dialog").waitFor(); }, replication: true },
+  { file: "dr-takeover.png", path: "/disaster-recovery", wait: "Linked MicroClouds", prepare: async (t) => { await t.getByRole("article", { name: "Project lab" }).getByRole("button", { name: "Take over here" }).click(); await t.getByRole("dialog").getByText(/The copy here is/).waitFor(); }, replication: true },
   { file: "dr-project.png", path: "/projects/web", wait: "Copied to site-b", prepare: async (t) => { await t.getByRole("figure", { name: "Age of web's last good copy" }).waitFor(); await t.getByRole("region", { name: "Disaster recovery" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, replication: true },
   { file: "k3s-app-storage.png", path: "/kubernetes/lab/apps/shop/web", wait: "listening on :8080", prepare: async (t) => { await t.getByRole("region", { name: "Storage" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
   { file: "k3s-storage.png", path: "/kubernetes/lab/storage", wait: "wiki-data-before-upgrade", kubernetes: true },

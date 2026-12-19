@@ -298,6 +298,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
         <Confirm
           title={`Delete cluster ${c.name}?`}
           confirmLabel="Delete"
+          typeToConfirm={c.name}
           danger
           onCancel={() => setDeleting(false)}
           onConfirm={() => {

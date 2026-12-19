@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { typeToConfirm } from "../../test/confirm";
 import * as api from "../../api";
 import { renderAt, session } from "../../test/render";
 import ImagesPage from "./ImagesPage";
@@ -386,6 +387,8 @@ describe("projects", () => {
     expect(ren).toHaveBeenCalledWith("lab", "lab2");
     await waitFor(() => expect(api.fetchProject).toHaveBeenLastCalledWith("lab2"));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(dialog().getByRole("button", { name: "Delete" })).toBeDisabled(); // until the name is typed
+    typeToConfirm(screen.getByRole("dialog"));
     fireEvent.click(dialog().getByRole("button", { name: "Delete" }));
     expect(del).toHaveBeenCalledWith("lab2");
     expect(await screen.findByRole("heading", { name: "Projects" })).toBeInTheDocument();
@@ -466,6 +469,7 @@ describe("projects", () => {
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     fireEvent.click(dialog().getByRole("button", { name: "OK" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    typeToConfirm(screen.getByRole("dialog"));
     fireEvent.click(dialog().getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("✗ Delete project lab: not empty")).toBeInTheDocument();
     b.unmount();

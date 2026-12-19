@@ -33,16 +33,16 @@ afterEach(() => vi.restoreAllMocks());
 const on = () => vi.spyOn(rootApi, "fetchHealth").mockResolvedValue({ status: "ok", version: "1", ceph_maintenance: true });
 
 describe("Ceph maintenance, a tab of the Ceph page as a beta (D111)", () => {
-  it("is a Maintenance tab beside Status, marked beta, when it's on", async () => {
+  it("is a Health & space tab beside Status, marked beta, when it's on", async () => {
     on();
     renderAt(<AppRoutes />, { url: "/ceph" });
-    const tab = await screen.findByRole("button", { name: /Maintenance/ });
+    const tab = await screen.findByRole("button", { name: /Health & space/ });
     expect(tab).toHaveTextContent("beta");
     expect(screen.getByRole("button", { name: "Status" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("link", { name: /Ceph care/ })).toBeNull(); // no menu item of its own
     fireEvent.click(tab);
     expect(await screen.findByText(/HEALTH_OK, running/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Maintenance/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Health & space/ })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Status" }));
     expect(await screen.findByRole("button", { name: "Status" })).toHaveAttribute("aria-pressed", "true");
   });
@@ -53,7 +53,7 @@ describe("Ceph maintenance, a tab of the Ceph page as a beta (D111)", () => {
     Element.prototype.scrollIntoView = scroll;
     renderAt(<AppRoutes />, { url: "/ceph-care#cc-connection" });
     expect(await screen.findByText(/HEALTH_OK, running/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Maintenance/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Health & space/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText(/Experimental/)).toBeNull(); // a beta now
     await vi.waitFor(() => expect(scroll).toHaveBeenCalled());
     expect((scroll.mock.contexts[0] as Element).id).toBe("cc-connection");
@@ -64,6 +64,6 @@ describe("Ceph maintenance, a tab of the Ceph page as a beta (D111)", () => {
     renderAt(<AppRoutes />, { url: "/ceph/maintenance" });
     expect(await screen.findByText("Page not found.")).toBeInTheDocument();
     await vi.waitFor(() => expect(health).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: /Maintenance/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Health & space/ })).toBeNull();
   });
 });

@@ -12,10 +12,11 @@ import ImportBackup from "./instance/ImportBackup";
 const key = (i: Instance) => `${i.project}/${i.name}`;
 const uniq = (xs: string[]) => Array.from(new Set(xs.filter(Boolean))).sort();
 
-const BULK: { action: StateAction; label: string }[] = [
+// stopping or restarting interrupts what runs: those ask first, naming them (D115, U1.3)
+const BULK: { action: StateAction; label: string; ask?: boolean }[] = [
   { action: "start", label: "Start" },
-  { action: "stop", label: "Stop" },
-  { action: "restart", label: "Restart" },
+  { action: "stop", label: "Stop", ask: true },
+  { action: "restart", label: "Restart", ask: true },
 ];
 
 export default function InstancesPage() {
@@ -30,6 +31,7 @@ export default function InstancesPage() {
   const [profile, setProfile] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmState, setConfirmState] = useState<(typeof BULK)[number] | null>(null);
   const [importing, setImporting] = useState(false);
   const current = useCurrentProject();
   const admin = access.canManageSomewhere(project || undefined);
@@ -121,7 +123,7 @@ export default function InstancesPage() {
               key={b.action}
               type="button"
               disabled={chosen.length === 0}
-              onClick={() => bulk(b.label, (i) => changeState(i.project, i.name, b.action))}
+              onClick={() => (b.ask ? setConfirmState(b) : bulk(b.label, (i) => changeState(i.project, i.name, b.action)))}
             >
               {b.label}
             </button>
@@ -198,8 +200,26 @@ export default function InstancesPage() {
             bulk("Delete", (i) => deleteInstance(i.project, i.name, i.status !== "Stopped"));
           }}
         >
-          <p>{chosen.map((i) => i.name).join(", ")}</p>
-          <p>Running instances are stopped first. Snapshots are deleted too. This can't be undone.</p>
+          <Chosen list={chosen} />
+          <p>Running instances are stopped first. Snapshots are deleted too. This can&apos;t be undone.</p>
+        </Confirm>
+      )}
+      {confirmState && (
+        <Confirm
+          title={`${confirmState.label} ${chosen.length} instance${chosen.length === 1 ? "" : "s"}?`}
+          confirmLabel={confirmState.label}
+          onCancel={() => setConfirmState(null)}
+          onConfirm={() => {
+            const b = confirmState;
+            setConfirmState(null);
+            bulk(b.label, (i) => changeState(i.project, i.name, b.action));
+          }}
+        >
+          <Chosen list={chosen} />
+          <p>
+            What runs in them is interrupted. Each is asked to shut down cleanly (up to 30 seconds); any that don&apos;t stay
+            running and are named in the result.
+          </p>
         </Confirm>
       )}
       {importing && (
@@ -209,5 +229,18 @@ export default function InstancesPage() {
         />
       )}
     </>
+  );
+}
+
+/** The instances a bulk action is about, by project, so none is a surprise (D115, U1.3). */
+function Chosen({ list }: { list: Instance[] }) {
+  return (
+    <ul className="chosen">
+      {list.map((i) => (
+        <li key={`${i.project}/${i.name}`}>
+          {i.name} <span className="muted">({i.project})</span>
+        </li>
+      ))}
+    </ul>
   );
 }

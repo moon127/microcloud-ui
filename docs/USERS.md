@@ -422,7 +422,9 @@ projects' changes.
 
 **In the UI:** **Users** (cluster admins only): create users and choose their role; edit
 the role or reset the password (which signs them out); **Projects** to grant or remove a
-project for a project user; delete users.
+project for a project user (operator and admin need a restricted project: **Grant** stays
+greyed out until it is, with a link to its page, or grant viewer; **Remove** asks again in the row); delete
+users.
 
 **From the command line** (on the server, as the service user):
 

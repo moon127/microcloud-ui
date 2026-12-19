@@ -24,6 +24,9 @@ async function finish(op: Operation, onProgress?: (op: Operation) => void): Prom
   return cur;
 }
 
+/** How many changes of a bulk action run at once. */
+export const BULK_AT_ONCE = 4;
+
 export default function ActionsProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [version, setVersion] = useState(0);
@@ -60,8 +63,9 @@ export default function ActionsProvider({ children }: { children: ReactNode }) {
     let finished = 0;
     const failed: string[] = [];
     setToasts((ts) => [...ts, { id, label, state: "running", message: `0 of ${total} done` }]);
-    await Promise.all(
-      items.map(async (item) => {
+    // a few at a time (D115, U1.3): fifty VMs starting at once load LXD and Ceph together
+    let at = 0;
+    const one = async (item: Item) => {
         try {
           const st = await item.start();
           const op = st?.operation ? await finish(st.operation) : null;
@@ -73,6 +77,10 @@ export default function ActionsProvider({ children }: { children: ReactNode }) {
           update(id, { message: `${finished} of ${total} done` });
           setVersion((v) => v + 1); // lists refresh as each one lands
         }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(BULK_AT_ONCE, items.length) }, async () => {
+        while (at < items.length) await one(items[at++]);
       }),
     );
     update(

@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { copyBack, standDown, stopForHandBack, takeOver, type ProjectReplication } from "../../api";
+import { copyBack, fetchCopyAge, standDown, stopForHandBack, takeOver, type ProjectReplication } from "../../api";
+import { useApi } from "../../useApi";
 import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
+import { formatDuration } from "../../format";
 
 /** Disaster recovery (beta, D114, R3): failover, planned switchover and failback, for
  *  cluster admins. Each side does its own part; the page says what comes next from both
@@ -12,6 +14,7 @@ function TakeOverDialog({ p, onClose }: { p: ProjectReplication; onClose: () => 
   const live = p.peer?.role === "leader";
   const [start, setStart] = useState(!live);
   const [force, setForce] = useState(false);
+  const copy = useApi(`copy-age:${p.project}`, () => fetchCopyAge(p.project));
   const link = p.link || "the other side";
   // the page's view of the other side can be a minute old: the server asks it live, and
   // says when it needs this confirmed (review)
@@ -26,7 +29,11 @@ function TakeOverDialog({ p, onClose }: { p: ProjectReplication; onClose: () => 
     <Confirm
       title={`Take over ${p.project} here`}
       confirmLabel="Take over"
-      danger={live || force}
+      // always: it drops whatever the other side wrote since the last copy (D115, U1.2)
+      danger
+      // while the other side says it's live, only once forcing is ticked (UX review)
+      confirmDisabled={live && !force}
+      typeToConfirm={p.project}
       onCancel={onClose}
       onConfirm={() => {
         onClose();
@@ -36,8 +43,24 @@ function TakeOverDialog({ p, onClose }: { p: ProjectReplication; onClose: () => 
       }}
     >
       <p>
-        This MicroCloud&apos;s copy becomes the live one, as of the last good copy: anything written on {p.link || "the other side"}{" "}
-        since then isn&apos;t here. Then point your traffic (DNS, forwards, load balancers) at this MicroCloud.
+        This MicroCloud&apos;s copy becomes the live one. Then point your traffic (DNS, forwards, load balancers) at this
+        MicroCloud.
+      </p>
+      <p>
+        <strong>
+          {copy.error
+            ? `Couldn't tell how old the copy here is (${copy.error}).`
+            : !copy.data
+              ? "Checking how old the copy here is…"
+              : copy.data.instances === 0
+                ? "The project has no instances here."
+                : copy.data.as_of == null
+                  ? "No copy time here for any of its instances: never copied, or their snapshots expired."
+                  : `The copy here is ${formatDuration(copy.data.age)} old: anything written on ${link} since then is lost.`}
+        </strong>
+        {!!copy.data?.unknown.length && copy.data.as_of != null && (
+          <> No copy time for {copy.data.unknown.join(", ")} (never copied here, or its snapshots expired).</>
+        )}
       </p>
       {live ? (
         <>
@@ -239,7 +262,7 @@ export default function Failover({ p }: { p: ProjectReplication }) {
       <FailBack p={p} />
       <div className="actions" role="toolbar" aria-label={`Failover of ${p.project}`}>
         {p.role === "standby" && (
-          <button type="button" className="primary" onClick={() => setDialog("take")}>
+          <button type="button" className="danger" onClick={() => setDialog("take")}>
             Take over here
           </button>
         )}

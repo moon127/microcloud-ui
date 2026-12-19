@@ -28,7 +28,7 @@ describe("Ceph maintenance on Settings (D111)", () => {
     const s = await region();
     expect(s.getByRole("heading")).toHaveTextContent("beta");
     expect(s.getByText(/^Beta: supported/)).toHaveTextContent(/needs a second key/);
-    const box = await s.findByRole("checkbox", { name: /Maintenance tab on the Ceph page/ });
+    const box = await s.findByRole("checkbox", { name: /Health & space tab on the Ceph page/ });
     expect(box).not.toBeChecked();
     fireEvent.click(box);
     await waitFor(() => expect(put).toHaveBeenCalledWith(true));

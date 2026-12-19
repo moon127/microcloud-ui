@@ -23,17 +23,22 @@ any change. Tick items off here as they land.
 
 ## U1: safety
 
-- [ ] U1.1 **Maintenance for a member with Ceph OSDs:** evacuating offers Ceph's `noout`
+- [x] U1.1 **Maintenance for a member with Ceph OSDs:** evacuating offers Ceph's `noout`
   (run by the app where it has Ceph access, else a command to copy); restoring offers to
   unset it; a banner while it's set; an alert when it's left set. Rename the Ceph tab (4).
-- [ ] U1.2 **Take over:** always styled as dangerous; the dialog states what's lost (the
+  *Done:* `osd set-group noout <host>` (that member's disks only); the actions' key gets
+  `noout` and no other flag (lab); Ceph's own `OSD_FLAGS` warning is the alert while it's
+  set (now titled); the tab is **Health & space**, its address unchanged.
+- [x] U1.2 **Take over:** always styled as dangerous; the dialog states what's lost (the
   last good copy's age); disabled while the other side is live until force is ticked; the
-  project's name typed to confirm.
-- [ ] U1.3 **Force stop** confirmed; bulk dialogs list the instances; bulk actions run a few
-  at a time, not all at once.
-- [ ] U1.4 **Typed confirmation** (a `Confirm` option) for: delete a project, delete a
+  project's name typed to confirm. *Done:* the age comes from the standby's own snapshots
+  (`GET …/copy-age`), so it works with the other side gone.
+- [x] U1.3 **Force stop** confirmed; bulk dialogs list the instances; bulk actions run a few
+  at a time, not all at once. *Done:* bulk Delete already listed them (now by project);
+  bulk Stop and Restart ask too; four at a time.
+- [x] U1.4 **Typed confirmation** (a `Confirm` option) for: delete a project, delete a
   Kubernetes cluster, unlink, stop protecting, forced evacuation, take over.
-- [ ] U1.5 **Grant** disabled when LXD would refuse it, with a link to restrict the project;
+- [x] U1.5 **Grant** disabled when LXD would refuse it, with a link to restrict the project;
   removing a grant confirmed; deleting a Kubernetes address pool styled as dangerous and
   confirmed. Protect's restrict warning shortened (1).
 

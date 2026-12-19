@@ -73,7 +73,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 td.wrap { white-space: normal; min-width: 16rem; }
 .topbar .project { color: var(--muted); }
 .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.4); display: grid; place-items: center; z-index: 20; }
-.dialog { background: var(--bg); color: var(--fg); padding: 1.25rem 1.5rem; border-radius: 8px; max-width: min(32rem, 92vw); box-shadow: 0 8px 30px rgb(0 0 0 / 0.3); }
+.dialog { background: var(--bg); color: var(--fg); padding: 1.25rem 1.5rem; border-radius: 8px; max-width: min(32rem, 92vw); max-height: 90vh; overflow: auto; box-shadow: 0 8px 30px rgb(0 0 0 / 0.3); }
 .dialog h2 { margin-top: 0; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
 .toasts { position: fixed; right: 1rem; bottom: 1rem; list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; z-index: 30; max-width: min(28rem, 92vw); }
@@ -119,6 +119,9 @@ button.link:disabled { color: inherit; text-decoration: none; cursor: default; }
 span.progress { display: block; }
 .chips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 a.chip { text-decoration: none; color: inherit; }
+/* a page-level notice (D115): something set for now that needs undoing later */
+.notice { padding: 0.25rem 0.75rem; margin: 0.5rem 0; border-left: 4px solid var(--warning); background: color-mix(in srgb, var(--warning) 10%, var(--bg)); }
+
 /* alerts (D91): the bell, the banner under the top bar, toasts at the top right */
 .bell { position: relative; text-decoration: none; font-size: 1.1rem; padding: 0 0.25rem; }
 .bell .count { position: absolute; top: -0.45rem; right: -0.6rem; min-width: 1.1rem; padding: 0 0.25rem; border-radius: 999px; font-size: 0.7rem; line-height: 1.1rem; text-align: center; color: #fff; background: var(--muted); }

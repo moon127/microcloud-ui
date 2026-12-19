@@ -54,6 +54,7 @@ CEPH_CHECKS: dict[str, str] = {
     "PG_AVAILABILITY": "Some data is unavailable",
     "SLOW_OPS": "Ceph requests are slow",
     "OSDMAP_FLAGS": "Ceph cluster flags are set (e.g. noout)",
+    "OSD_FLAGS": "Ceph flags are set on some disks or members (e.g. noout for maintenance)",
     "RECENT_CRASH": "A Ceph daemon crashed recently",
     "POOL_NO_REDUNDANCY": "A Ceph pool keeps only one copy",
 }

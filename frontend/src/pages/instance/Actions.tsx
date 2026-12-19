@@ -20,7 +20,7 @@ import { useApi } from "../../useApi";
 import { stateActions } from "./state";
 import { isHostDevice, useAccess } from "../../access";
 
-type Dialog = "delete" | "rename" | "copy" | "move" | "publish" | null;
+type Dialog = "delete" | "rename" | "copy" | "move" | "publish" | "force-stop" | null;
 
 const LABEL: Record<StateAction, string> = {
   start: "Start",
@@ -48,7 +48,7 @@ export default function Actions({ inst }: { inst: InstanceFull }) {
         </button>
       ))}
       {inst.status === "Running" && (
-        <button type="button" onClick={() => void run(`Force stop ${name}`, () => changeState(project, name, "stop", true))}>
+        <button type="button" onClick={() => setDialog("force-stop")}>
           Force stop
         </button>
       )}
@@ -72,6 +72,23 @@ export default function Actions({ inst }: { inst: InstanceFull }) {
         </>
       )}
 
+      {dialog === "force-stop" && (
+        <Confirm
+          title={`Force stop ${name}?`}
+          confirmLabel="Force stop"
+          danger
+          onCancel={close}
+          onConfirm={() => {
+            close();
+            void run(`Force stop ${name}`, () => changeState(project, name, "stop", true));
+          }}
+        >
+          <p>
+            Like pulling the power: no clean shutdown, and whatever it hadn&apos;t written to disk is lost. Try{" "}
+            <strong>Stop</strong> first; force it only when it doesn&apos;t stop.
+          </p>
+        </Confirm>
+      )}
       {dialog === "delete" && (
         <Confirm
           title={`Delete ${name}?`}

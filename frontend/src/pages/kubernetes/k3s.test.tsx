@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { typeToConfirm } from "../../test/confirm";
 import * as core from "../../api";
 import { renderAt, session } from "../../test/render";
 import * as api from "./api";
@@ -170,6 +171,9 @@ describe("k3s clusters (D102)", () => {
     await waitFor(() => expect(add).toHaveBeenCalledWith("UP", { addresses: "198.51.100.64/26", use: "services", project: "lab" }));
     await waitFor(() => expect(form.getByLabelText("Addresses")).toHaveValue("")); // ready for the next
     fireEvent.click(within(rows[1]).getByRole("button", { name: "Delete" }));
+    expect(del).not.toHaveBeenCalled(); // asks first (U1.5)
+    expect(screen.getByRole("dialog")).toHaveTextContent("Clusters keep the addresses they already have from it");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith(1));
     // inside OVN networks (K4c)
     const blue = within(screen.getByRole("group", { name: "Pools on blue" }));
@@ -188,6 +192,7 @@ describe("k3s clusters (D102)", () => {
     fireEvent.click(nf.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(addNet).toHaveBeenCalledWith("default", "blue", { addresses: "198.51.100.20-", use: "api", project: "" }));
     fireEvent.click(within(blue.getByRole("table")).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith(5));
     view.unmount();
     renderAt(<ClustersPage />, { url: "/kubernetes", s: session({ user: { username: "ann", role: "project", grants: { lab: "admin" } } }) });
@@ -228,6 +233,7 @@ describe("k3s clusters (D102)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete the cluster" }));
     const d = within(screen.getByRole("dialog"));
     fireEvent.click(d.getByLabelText(/Keep its volumes/)); // off: they go too
+    typeToConfirm(screen.getByRole("dialog"));
     fireEvent.click(d.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith("lab", false));
   });

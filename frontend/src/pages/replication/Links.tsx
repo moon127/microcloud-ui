@@ -205,6 +205,7 @@ export default function Links({ view, admin }: { view: ReplicationView; admin: b
         <Confirm
           title={`Unlink ${unlink.name}?`}
           confirmLabel="Unlink"
+          typeToConfirm={unlink.name}
           danger
           onCancel={() => setUnlink(null)}
           onConfirm={() => {

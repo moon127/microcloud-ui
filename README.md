@@ -38,7 +38,8 @@ in SQLite.
   devices attached to instances.
 - **Cluster health:** a Ceph page (OSDs and their balance, pools, monitors, the busiest
   disks mapped to instances), an OVN page, and each host's disks, memory and network.
-  Members can be evacuated and restored.
+  Members can be [taken down for maintenance](docs/WORKFLOWS.md#take-a-member-down-for-maintenance):
+  evacuated and restored, with Ceph's `noout` on their disks meanwhile.
 - **Alerts:** a Ceph OSD nearly full, a pool or host disk filling, a member offline,
   instances out of memory, certificates expiring and more. Shown on every page, and sent
   to Slack, Teams, Discord, Mattermost, Telegram, ntfy, email or any webhook.

@@ -18,6 +18,8 @@ import {
   type Resources,
 } from "../api";
 import { useActions } from "../actions";
+import { CephOnEvacuate, CephOnRestore, NooutBanner } from "./MemberCeph";
+import { nooutStep, useMemberCeph } from "./cephNoout";
 import Confirm from "../Confirm";
 import MetricPanel from "../chart/MetricPanel";
 import { cpuModeSeries, nonZero, usedPercentSeries, type PanelQuery } from "../chart/panel";
@@ -377,17 +379,27 @@ function MemberActions({ name }: { name: string }) {
   const [refusal, setRefusal] = useState("");
   const [mode, setMode] = useState<EvacuationMode | "">("");
   const [progress, setProgress] = useState<{ label: string; op: Operation | null } | null>(null);
+  const ceph = useMemberCeph(name);
+  const [noout, setNooutTick] = useState(true); // with evacuating, or unset with restoring
   const member = members.data?.find((m) => m.name === name);
   // LXD 6.9+ refuses an evacuation that would cost the database its quorum, unless forced
   const canForce = !!server.data?.features.evacuation_force;
   if (!member) return null;
   const admin = access.clusterAdmin;
-  const follow = (label: string, start: Parameters<typeof run>[1], onError?: (message: string) => void) => {
+  const follow = (label: string, start: Parameters<typeof run>[1], onError?: (message: string) => void, after?: () => void) => {
     setProgress({ label, op: null });
-    void run(label, start, { onProgress: (op) => setProgress({ label, op }), onError }).finally(() => setProgress(null));
+    void run(label, start, { onProgress: (op) => setProgress({ label, op }), onError })
+      .then((ok) => ok && after?.())
+      .finally(() => setProgress(null));
+  };
+  // Ceph's noout goes with it when the app can and it's ticked (D115, U1.1)
+  const withNoout = (on: boolean) => {
+    const can = !!ceph && !ceph.error && ceph.can_run && admin && ceph.known && ceph.osds.length > 0 && noout && ceph.noout !== on;
+    return can ? () => void nooutStep(run, name, on) : undefined;
   };
   const backFromElsewhere = restoreRisks(instances.data ?? [], name, cpus.data ?? {});
   return (
+    <>
     <p>
       Status: <strong>{member.status}</strong>
       {member.message ? ` (${member.message})` : ""} · roles: {member.roles.join(", ") || "none"}
@@ -395,11 +407,11 @@ function MemberActions({ name }: { name: string }) {
         <>
           {" "}
           {member.status === "Evacuated" ? (
-            <button type="button" onClick={() => setConfirm("restore")}>
+            <button type="button" onClick={() => (setNooutTick(true), setConfirm("restore"))}>
               Restore
             </button>
           ) : (
-            <button type="button" className="danger" onClick={() => setConfirm("evacuate")}>
+            <button type="button" className="danger" onClick={() => (setNooutTick(true), setConfirm("evacuate"))}>
               Evacuate
             </button>
           )}
@@ -419,12 +431,17 @@ function MemberActions({ name }: { name: string }) {
           onCancel={() => setConfirm(null)}
           onConfirm={() => {
             setConfirm(null);
-            follow(`Evacuate ${name}`, () => evacuateMember(name, mode || undefined), (message) => {
-              if (canForce && /quorum/i.test(message)) {
-                setRefusal(message);
-                setConfirm("force");
-              }
-            });
+            follow(
+              `Evacuate ${name}`,
+              () => evacuateMember(name, mode || undefined),
+              (message) => {
+                if (canForce && /quorum/i.test(message)) {
+                  setRefusal(message);
+                  setConfirm("force");
+                }
+              },
+              withNoout(true),
+            );
           }}
         >
           <p>All instances on this member are moved or stopped, and no new ones are placed here until it is restored.</p>
@@ -439,17 +456,19 @@ function MemberActions({ name }: { name: string }) {
               ))}
             </select>
           </label>
+          <CephOnEvacuate name={name} info={ceph} admin={admin} set={noout} onSet={setNooutTick} />
         </Confirm>
       )}
       {confirm === "force" && (
         <Confirm
           title={`Force the evacuation of ${name}?`}
           confirmLabel="Force evacuation"
+          typeToConfirm={name}
           danger
           onCancel={() => setConfirm(null)}
           onConfirm={() => {
             setConfirm(null);
-            follow(`Evacuate ${name} (forced)`, () => evacuateMember(name, mode || undefined, true));
+            follow(`Evacuate ${name} (forced)`, () => evacuateMember(name, mode || undefined, true), undefined, withNoout(true));
           }}
         >
           <p>LXD refused: {refusal}.</p>
@@ -457,6 +476,7 @@ function MemberActions({ name }: { name: string }) {
             Forcing it takes this member out although too few database members would stay online. Until enough of them are
             back, the cluster can&apos;t make changes and may not answer. Only do this if the other members will return.
           </p>
+          {withNoout(true) && <p>Ceph&apos;s noout is then set on its disks, as you chose.</p>}
         </Confirm>
       )}
       {confirm === "restore" && (
@@ -466,7 +486,7 @@ function MemberActions({ name }: { name: string }) {
           onCancel={() => setConfirm(null)}
           onConfirm={() => {
             setConfirm(null);
-            follow(`Restore ${name}`, () => restoreMember(name));
+            follow(`Restore ${name}`, () => restoreMember(name), undefined, withNoout(false));
           }}
         >
           <p>Instances evacuated from this member are moved back and started.</p>
@@ -477,8 +497,11 @@ function MemberActions({ name }: { name: string }) {
               afterwards.
             </p>
           )}
+          <CephOnRestore name={name} info={ceph} admin={admin} unset={noout} onUnset={setNooutTick} />
         </Confirm>
       )}
     </p>
+    <NooutBanner name={name} info={ceph} admin={admin} evacuated={member.status === "Evacuated"} />
+    </>
   );
 }

@@ -1,13 +1,69 @@
 # Workflows
 
-How to do the common jobs in microcloud-ui: backups, installing from an ISO, moving
-instances (between members, between Ceph and local storage, between projects), copying
-and moving volumes, peering OVN networks, and attaching a member's own folders, disks and
-USB devices to an instance.
+How to do the common jobs in microcloud-ui: taking a member down for maintenance,
+backups, installing from an ISO, moving instances (between members, between Ceph and
+local storage, between projects), copying and moving volumes, peering OVN networks, and
+attaching a member's own folders, disks and USB devices to an instance.
 
 Each section says who may do it (see [`USERS.md`](USERS.md) for the roles) and what LXD
 itself insists on. Everything here was checked on LXD 6.10 (MicroCloud 3.4); the
 screenshots come from the invented demo cluster.
+
+## Take a member down for maintenance
+
+**Who:** a cluster admin.
+
+To reboot a member, update its firmware or swap a part, move its instances off first
+(**evacuate** it), and stop Ceph reacting to its disks going away. Otherwise, ten minutes
+after the member goes down, Ceph marks its disks *out* and starts copying their data to
+the other members: hours of traffic for a reboot, and a risk on a cluster that's nearly
+full.
+
+**Before you start:** check the cluster is healthy (the Overview and the Ceph page). Only
+take one member out at a time.
+
+1. Open the member's page (**Overview**, then its name) and choose **Evacuate**.
+2. Pick the mode, or leave the default: each instance's own `cluster.evacuate` (moved
+   where it can be, stopped where it can't). The dialog warns about instances that can't
+   move safely.
+3. If the member has Ceph disks, the dialog offers **Also set Ceph's `noout` on its
+   disks**, ticked. Leave it ticked: Ceph then leaves that member's disks *in* while it's
+   down, and only that member's (other members' disks are treated as usual).
+
+   ![Evacuating a member, with Ceph's noout](screenshots/member-maintenance.png)
+
+   The page sets it for you once your [Ceph maintenance](CEPH-MAINTENANCE.md) has its
+   second key with the right to do so. Otherwise it shows the command to run on any member:
+
+   ```
+   sudo microceph.ceph osd set-group noout <member>
+   ```
+4. Do the work, and start the member again.
+5. Back on its page, choose **Restore**: its instances come back. **Also unset Ceph's
+   `noout`** is ticked, so Ceph heals normally again (or the page gives the command,
+   `sudo microceph.ceph osd unset-group noout <member>`).
+
+**What success looks like:** the member's status is *Online*, its instances are back, and
+the Ceph page says `HEALTH_OK` once its disks have caught up.
+
+While `noout` is set, Ceph's own warning (`OSD_FLAGS`) raises an alert, and with Ceph
+maintenance switched on the member's page shows a banner too: a disk that really fails
+there isn't replaced by copies elsewhere until it's unset. **Don't leave it set** after
+the maintenance.
+
+**If it goes wrong:**
+- *LXD refuses to evacuate for quorum:* too few database members would be left. Restore
+  any member that's out first; the page offers to force it only when LXD allows.
+- *"The actions' key can't set noout yet":* your second key predates this. Give it the new
+  rights ([Update the key's rights](CEPH-MAINTENANCE.md#update-the-keys-rights)), or run
+  the command it shows.
+- *The page says the member is evacuated but `noout` isn't set* (setting it failed after
+  the evacuation): set it from that note, or with the command, before you shut it down.
+- *The `OSD_FLAGS` alert stays after restoring:* unset it from the member's page, or with
+  the command.
+- *No Ceph step in the dialog although the member has Ceph disks:* the page matches the
+  member's name to Ceph's host names (`sudo microceph.ceph osd tree`). If they differ,
+  use the commands with Ceph's name for it.
 
 ## Back up and restore an instance
 

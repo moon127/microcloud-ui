@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router";
 import {
   createUser,
   deleteUser,
@@ -292,6 +293,8 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
   const [project, setProject] = useState("");
   const [role, setRole] = useState<ProjectRole>("viewer");
   const [host, setHost] = useState(false);
+  const [removing, setRemoving] = useState(""); // asked once, in the row (D115, U1.5)
+  const [back, setBack] = useState(""); // focus returns to Remove after Keep (review)
   const grants = Object.entries(user.grants ?? {});
   const hasHost = (p: string) => (user.host_devices ?? []).includes(p);
   const restricted = (name: string) => projects.data?.find((p) => p.name === name)?.config.restricted === "true";
@@ -323,9 +326,28 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
                       {hasHost(p) ? "Withdraw host devices" : "Allow host devices"}
                     </button>
                   )}{" "}
-                  <button type="button" onClick={() => void run(`Remove ${user.username} from ${p}`, () => removeGrant(user.username, p).then(done))}>
-                    Remove
-                  </button>
+                  {removing === p ? (
+                    <span role="group" aria-label={`Remove ${user.username}'s access to ${p}?`}>
+                      Remove {user.username}&apos;s access to {p}?{" "}
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => {
+                          setRemoving("");
+                          void run(`Remove ${user.username} from ${p}`, () => removeGrant(user.username, p).then(done));
+                        }}
+                      >
+                        Yes, remove
+                      </button>{" "}
+                      <button type="button" autoFocus onClick={() => (setRemoving(""), setBack(p))}>
+                        Keep
+                      </button>
+                    </span>
+                  ) : (
+                    <button type="button" autoFocus={back === p} onClick={() => setRemoving(p)}>
+                      Remove
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -367,16 +389,20 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
           Restrictions, set Disks to allow (with allowed paths) and USB devices to allow.
         </p>
       )}
-      {project && role !== "viewer" && !restricted(project) && (
+      {project && role !== "viewer" && projects.error && (
+        <p className="muted">Couldn&apos;t check whether {project} is restricted ({projects.error}): the server checks when you grant.</p>
+      )}
+      {project && role !== "viewer" && !projects.error && !restricted(project) && (
         <p role="alert">
-          {project} isn&apos;t restricted, so only a viewer grant is allowed there. Set <code>restricted=true</code> on the
-          project first.
+          {project} isn&apos;t restricted, so only a viewer grant is allowed there.{" "}
+          <Link to={`/projects/${encodeURIComponent(project)}`}>Restrict it on its page</Link> first, or grant viewer.
         </p>
       )}
       <p>
         <button
           type="button"
-          disabled={!project}
+          // microcloud-ui refuses it (auth.py): not offered while we can tell (D115, U1.5)
+          disabled={!project || (role !== "viewer" && !projects.error && !restricted(project))}
           onClick={() => void run(`Give ${user.username} ${role} in ${project}`, () => setGrant(user.username, project, role, role === "admin" && host).then(done))}
         >
           Grant

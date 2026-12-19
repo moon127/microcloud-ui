@@ -382,7 +382,7 @@ def test_the_guide_and_the_demo_give_the_same_rights():
     root = Path(__file__).parents[3]
     guide = (root / "docs/CEPH-MAINTENANCE.md").read_text()
     assert guide.count(cc.CAPS) == 2  # making the key, narrowing it
-    assert guide.count(cc.ACT_CAPS) == 1  # the actions' key (C4)
+    assert guide.count(cc.ACT_CAPS) == 2  # the actions' key (C4): making it, updating it
     assert "allow r'" not in cc.ACT_CAPS.split("mgr")[1]  # its manager rights named too
     demo = (root / "frontend/src/pages/ceph/demo.ts").read_text()
     assert json.dumps(cc.CAPS)[1:-1] in demo

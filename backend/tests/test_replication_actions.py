@@ -189,6 +189,10 @@ class FakeLXD:
             return lxd_ok(self.instances.get(p, []))
         if path == "/1.0/networks":
             return lxd_ok(list(self.networks.values()))
+        g = re.fullmatch(r"/1\.0/instances/([^/]+)/snapshots", path)
+        if g and m == "GET":
+            found = [i for i in self.instances.get(p, []) if i.get("name") == g[1]]
+            return lxd_ok(found[0].get("snapshots", [])) if found else err("not found", 404)
         return err(f"fake LXD has no {m} {path}", 404)
 
 

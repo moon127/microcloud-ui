@@ -5,6 +5,7 @@ import type { ProjectReplication } from "../../api";
 import { resetInstanceName } from "../../serverInfo";
 import { renderAt } from "../../test/render";
 import Failover from "./Failover";
+import { typeToConfirm } from "../../test/confirm";
 
 const NOW = 1_800_000_000;
 const rep = {
@@ -34,7 +35,10 @@ const proj = (over: Partial<ProjectReplication>): ProjectReplication => ({
 });
 const OP = { operation: null, metadata: null } as unknown as api.Started;
 
-beforeEach(() => resetInstanceName());
+beforeEach(() => {
+  resetInstanceName();
+  vi.spyOn(api, "fetchCopyAge").mockResolvedValue({ as_of: NOW - 1380, age: 1380, instances: 2, unknown: [] });
+});
 afterEach(() => vi.restoreAllMocks());
 
 const dialog = () => screen.getByRole("dialog");
@@ -47,7 +51,13 @@ describe("Failover and failback (D114, R3)", () => {
     expect(dialog()).toHaveTextContent("doesn't answer. Make sure it's really down");
     expect(within(dialog()).getByRole("checkbox", { name: /Take over even if/ })).not.toBeChecked();
     expect(within(dialog()).getByRole("checkbox", { name: /Start its instances/ })).toBeChecked();
-    fireEvent.click(within(dialog()).getByRole("button", { name: "Take over" }));
+    // what's lost, from the copy here (U1.2): asked when the dialog opens
+    expect(await within(dialog()).findByText(/The copy here is 23m 0s old: anything written on site-b since then is lost/)).toBeInTheDocument();
+    const go = within(dialog()).getByRole("button", { name: "Take over" });
+    expect(go).toHaveClass("danger"); // always: it drops the other side's latest changes
+    expect(go).toBeDisabled(); // until the project's name is typed
+    typeToConfirm(dialog());
+    fireEvent.click(go);
     await waitFor(() => expect(take).toHaveBeenCalledWith("web", true, false));
     expect(await screen.findByText(/Move your traffic/)).toBeInTheDocument();
   });
@@ -58,6 +68,8 @@ describe("Failover and failback (D114, R3)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Take over here" }));
     expect(within(dialog()).getByRole("alert")).toHaveTextContent("still live there");
     expect(within(dialog()).getByRole("checkbox", { name: /Start its instances/ })).not.toBeChecked();
+    typeToConfirm(dialog());
+    expect(within(dialog()).getByRole("button", { name: "Take over" })).toBeDisabled(); // live there: force first
     fireEvent.click(within(dialog()).getByRole("checkbox", { name: /Take over even if/ }));
     fireEvent.click(within(dialog()).getByRole("button", { name: "Take over" }));
     await waitFor(() => expect(take).toHaveBeenCalledWith("web", false, true));
@@ -153,5 +165,23 @@ describe("Failover and failback (D114, R3)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stand down here" }));
     expect(within(dialog()).queryByRole("checkbox", { name: /Make a last copy/ })).toBeNull();
     expect(dialog()).not.toHaveTextContent("with nothing lost");
+  });
+
+  it("says when nothing has been copied here, names instances not copied, or that it couldn't tell", async () => {
+    const age = vi.spyOn(api, "fetchCopyAge").mockResolvedValue({ as_of: null, age: null, instances: 1, unknown: ["c1"] });
+    const standby = proj({ role: "standby", state: "standby", replicators: [], peer: { link: "site-b", role: "" } });
+    const { unmount } = renderAt(<Failover p={standby} />);
+    fireEvent.click(screen.getByRole("button", { name: "Take over here" }));
+    expect(await within(dialog()).findByText(/No copy time here for any of its instances/)).toBeInTheDocument();
+    unmount();
+    age.mockResolvedValue({ as_of: NOW - 60, age: 60, instances: 2, unknown: ["c3"] });
+    const two = renderAt(<Failover p={standby} />);
+    fireEvent.click(screen.getByRole("button", { name: "Take over here" }));
+    expect(await within(dialog()).findByText(/No copy time for c3 \(never copied here, or its snapshots expired\)/)).toBeInTheDocument();
+    two.unmount();
+    age.mockRejectedValue(new Error("LXD is down"));
+    renderAt(<Failover p={standby} />);
+    fireEvent.click(screen.getByRole("button", { name: "Take over here" }));
+    expect(await within(dialog()).findByText(/Couldn't tell how old the copy here is \(LXD is down\)/)).toBeInTheDocument();
   });
 });

@@ -114,16 +114,15 @@ export function ProtectDialog({
         </p>
       )}
       {reachAfter && (known || info.error) && (
+        // one or two sentences (owner, 2026-12-19: keep restricting opt-in, say it shorter)
         <p role="alert">
           {info.error
-            ? `Couldn't check whether ${project} is restricted (${info.error}). `
-            : `${project} ${restrict ? reachAfter.replace("is restricted", "would be restricted") : reachAfter}. `}
-          The linked MicroCloud gets the right to manage its instances (to copy them back after a failover)
-          {restrict && reachAfter.startsWith("is restricted")
-            ? ", and what this project allows reaches this MicroCloud's hosts. Protect refuses to restrict it while they're allowed: block them under Restrictions, on this page, or untick restricting."
-            : reachAfter.startsWith("is restricted")
-            ? ", and what this project allows reaches this MicroCloud's hosts. Block those under Restrictions, on this page, or protect it only towards a MicroCloud run by the same people."
-            : ", and unless the project is confined (restricted, without privileged containers, host devices or host paths) that reaches this MicroCloud's hosts. Protect it only towards a MicroCloud run by the same people, or restrict it first (Restrictions, on this page, with its snapshots allowed: replication needs them)."}
+            ? `Couldn't check whether ${project} is restricted (${info.error}). Unless it's confined, the linked MicroCloud's right to manage its instances reaches this MicroCloud's hosts.`
+            : !reachAfter.startsWith("is restricted")
+              ? `${project} isn't restricted, so the linked MicroCloud's right to manage its instances reaches this MicroCloud's hosts. Protect it only towards a MicroCloud run by the same people, or tick Restrict it first above.`
+              : restrict
+                ? `${project} ${isTrue(known?.restricted) ? reachAfter : reachAfter.replace("is restricted", "would be restricted")}, which the linked MicroCloud's right to manage its instances would reach: Protect refuses that. Block them under Restrictions on this page${isTrue(known?.restricted) ? "" : ", or untick restricting"}.`
+                : `${project} ${reachAfter}, which the linked MicroCloud's right to manage its instances would reach. Block them under Restrictions on this page, or protect it only towards a MicroCloud run by the same people.`}
         </p>
       )}
       {links.data && usable.length === 0 && (
@@ -251,6 +250,7 @@ export default function ProjectActions({ p }: { p: ProjectReplication }) {
         <Confirm
           title={p.role === "standby" ? `Stop ${p.project} being a standby?` : `Stop protecting ${p.project}?`}
           confirmLabel={p.role === "standby" ? "Stop being a standby" : "Stop protecting"}
+          typeToConfirm={p.project}
           danger
           onCancel={() => setDialog(null)}
           onConfirm={() => {

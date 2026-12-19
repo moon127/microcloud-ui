@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { typeToConfirm } from "../../test/confirm";
 import * as api from "../../api";
 import type { ProjectReplication, ReplicationView } from "../../api";
 import { resetInstanceName } from "../../serverInfo";
@@ -150,6 +151,7 @@ describe("Disaster recovery actions (D114, R2)", () => {
     await waitFor(() => expect(join).toHaveBeenCalledWith("site-a", "mcui-link:xyz"));
     const links = screen.getByRole("region", { name: "Linked MicroClouds" });
     fireEvent.click(within(links).getByRole("button", { name: "Unlink" }));
+    typeToConfirm(screen.getByRole("dialog"));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Unlink" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith("site-b"));
   });
@@ -204,6 +206,7 @@ describe("Disaster recovery actions (D114, R2)", () => {
     await waitFor(() => expect(sched).toHaveBeenLastCalledWith("web", "to-site-b", ""));
     fireEvent.click(within(web).getByRole("button", { name: "Stop protecting" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("No more copies go to site-b");
+    expect(typeToConfirm(screen.getByRole("dialog"))).toBe("web");
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Stop protecting" }));
     await waitFor(() => expect(stop).toHaveBeenCalledWith("web"));
     const db = screen.getByRole("article", { name: "Project db" });
@@ -269,7 +272,7 @@ describe("Disaster recovery actions (D114, R2)", () => {
     let d = screen.getByRole("dialog");
     fireEvent.click(within(d).getByRole("checkbox", { name: /Restrict it first/ }));
     expect(within(d).getByText(/lab would be restricted but allows disk devices/)).toHaveTextContent(
-      "Protect refuses to restrict it while they're allowed",
+      "which the linked MicroCloud's right to manage its instances would reach: Protect refuses that",
     );
     await within(d).findByRole("combobox", { name: "To" });
     expect(within(d).getByRole("button", { name: "Protect" })).toBeDisabled();

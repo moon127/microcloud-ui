@@ -373,3 +373,32 @@ async def test_an_unreachable_app_with_a_live_lxd_asks_to_confirm(clouds):  # no
     await b.replication.refresh_peers()
     found = {x.subject for x in await rules.replication(Context(b, {}, dict(DEFAULT_THRESHOLDS)))}
     assert "web:both-live" not in found
+
+
+async def test_how_old_this_side_s_copy_is(clouds):  # noqa: F811
+    """U1.2 (D115): from the snapshots here alone, for the take-over dialog."""
+    two_, _, B = clouds
+    (_, _), (b_app, _) = two_
+    B.project("web")
+    B.instances["web"] = [
+        {
+            "name": "c1",
+            "snapshots": [
+                {"created_at": "2026-12-19T10:00:00.123456789Z"},
+                {"created_at": "2026-12-19T11:00:00Z"},
+            ],
+        },
+        {"name": "c2", "snapshots": [{"created_at": "2026-12-19T10:30:00Z"}]},
+        {"name": "c3", "snapshots": []},
+    ]
+    async with client(b_app) as c:
+        await login(c, "admin", "adminpw")
+        r = (await c.get("/api/replication/projects/web/copy-age")).json()
+    # c3: never copied, or its snapshots expired (the standby prunes them itself): unknown
+    assert r["as_of"] == 1797676200.0 and r["unknown"] == ["c3"] and r["age"] > 0
+    assert r["instances"] == 3
+    B.instances["web"] = [{"name": "c3"}]
+    async with client(b_app) as c:
+        await login(c, "admin", "adminpw")
+        r = (await c.get("/api/replication/projects/web/copy-age")).json()
+    assert r == {"as_of": None, "age": None, "instances": 1, "unknown": ["c3"]}

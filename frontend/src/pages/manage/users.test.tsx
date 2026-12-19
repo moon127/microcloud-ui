@@ -107,11 +107,18 @@ describe("UsersPage (D81)", () => {
     fireEvent.click(within(await waitFor(() => row("pat"))).getByRole("button", { name: "Projects" }));
     await dialog().findByRole("option", { name: "web (restricted)" });
     fireEvent.click(dialog().getByRole("button", { name: "Remove" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Keep" })); // asked in the row (U1.5)
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(dialog().getByRole("button", { name: "Remove" }));
+    expect(dialog().getByText(/Remove pat's access to web\?/)).toBeInTheDocument();
+    fireEvent.click(dialog().getByRole("button", { name: "Yes, remove" }));
     expect(remove).toHaveBeenCalledWith("pat", "web");
     expect(dialog().getByRole("button", { name: "Grant" })).toBeDisabled();
     fireEvent.change(dialog().getByLabelText("Project"), { target: { value: "open" } });
     fireEvent.change(dialog().getByLabelText("Role"), { target: { value: "admin" } });
     expect(dialog().getByRole("alert")).toHaveTextContent("open isn't restricted, so only a viewer grant is allowed");
+    expect(dialog().getByRole("link", { name: "Restrict it on its page" })).toHaveAttribute("href", "/projects/open");
+    expect(dialog().getByRole("button", { name: "Grant" })).toBeDisabled(); // LXD would refuse it (U1.5)
     fireEvent.change(dialog().getByLabelText("Project"), { target: { value: "web" } });
     expect(dialog().queryByRole("alert")).toBeNull();
     fireEvent.click(dialog().getByRole("button", { name: "Grant" }));

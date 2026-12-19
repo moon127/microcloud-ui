@@ -1,4 +1,4 @@
-import { api } from "../../api";
+import { api, send } from "../../api";
 
 /** Ceph maintenance (beta, D110, D111): what the server needs to run ceph, and whether it has it. */
 export interface CephCareStatus {
@@ -173,3 +173,25 @@ export const fetchCephCareActions = () => api<CephCareActions>("/api/ceph/mainte
 export const runCephCareAction = (id: string) =>
   api<CephAction>("/api/ceph/maintenance/actions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
 export const undoCephCareAction = (n: number) => api<CephAction>(`/api/ceph/maintenance/actions/${n}/undo`, { method: "POST" });
+
+/** Ceph's side of a member's maintenance (D115, U1.1): its disks and noout on them. */
+export interface MemberCeph {
+  host: string;
+  /** a Ceph host of that name */
+  known: boolean;
+  osds: number[];
+  noout: boolean;
+  /** noout on the whole cluster, set by hand */
+  cluster_noout: boolean;
+  commands: { set: string; unset: string };
+  /** the actions' key is in place: an admin may set it from the page */
+  can_run: boolean;
+  /** why it couldn't tell */
+  error: string;
+}
+
+export const fetchMemberCeph = (host: string) =>
+  api<MemberCeph>(`/api/ceph/maintenance/members/${encodeURIComponent(host)}`);
+
+export const setNoout = (host: string, on: boolean) =>
+  send<{ host: string; noout: boolean }>("POST", `/api/ceph/maintenance/members/${encodeURIComponent(host)}/noout`, { on });

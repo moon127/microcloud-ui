@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import Layout from "../Layout";
 import { renderAt, session } from "../test/render";
@@ -8,6 +8,9 @@ import { FakeSocket } from "../test/fakeSocket";
 import MemberPage from "./MemberPage";
 import OperationsPage from "./OperationsPage";
 import WarningsPage from "./WarningsPage";
+import * as cephApi from "./ceph/api";
+import { resetInstanceName } from "../serverInfo";
+import { typeToConfirm } from "../test/confirm";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -220,6 +223,7 @@ describe("member evacuate and restore", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Evacuate" }));
     const dlg = await screen.findByRole("dialog", { name: "Force the evacuation of m1?" });
     expect(dlg).toHaveTextContent("Insufficient online voters to maintain quorum");
+    typeToConfirm(dlg);
     fireEvent.click(within(dlg).getByRole("button", { name: "Force evacuation" }));
     expect(ev).toHaveBeenLastCalledWith("m1", undefined, true);
     expect(await screen.findByText(/✓ Evacuate m1 \(forced\)/)).toBeInTheDocument();
@@ -355,5 +359,147 @@ describe("project switcher", () => {
     expect(screen.queryByRole("option", { name: "gone" })).toBeNull();
     expect(localStorage.getItem("mcui.project")).toBe("mcui-test");
     localStorage.removeItem("mcui.project");
+  });
+});
+
+describe("a member's maintenance, Ceph's side (D115, U1.1)", () => {
+  beforeEach(() => resetInstanceName());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetInstanceName();
+  });
+  const info = (over: Partial<cephApi.MemberCeph> = {}): cephApi.MemberCeph => ({
+    host: "m1", known: true, osds: [0, 1], noout: false, cluster_noout: false, error: "", can_run: true,
+    commands: { set: "sudo microceph.ceph osd set-group noout m1", unset: "sudo microceph.ceph osd unset-group noout m1" },
+    ...over,
+  });
+  function setup(status: string, ceph: cephApi.MemberCeph | null, pools: api.StoragePool[] = [], s = session(), features: Record<string, boolean> = {}) {
+    vi.spyOn(api, "fetchHealth").mockResolvedValue({ status: "ok", version: "1", ceph_maintenance: ceph !== null });
+    vi.spyOn(api, "fetchServer").mockResolvedValue({
+      version: "6.10.1", clustered: true, server_name: "m1", auth: "trusted", auth_method: "tls", endpoint: "", features,
+    });
+    vi.spyOn(api, "fetchMemberResources").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "queryMetric").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "fetchMembers").mockResolvedValue([member(status), { ...member("Online"), name: "m2", roles: [] }]);
+    vi.spyOn(api, "fetchInstances").mockResolvedValue([]);
+    vi.spyOn(api, "fetchStoragePools").mockResolvedValue(pools);
+    const get = vi.spyOn(cephApi, "fetchMemberCeph").mockResolvedValue(ceph ?? info());
+    const set = vi.spyOn(cephApi, "setNoout").mockResolvedValue({ host: "m1", noout: true });
+    const r = renderAt(<MemberPage />, { url: "/members/m1", path: "/members/:name", s });
+    return { get, set, unmount: r.unmount };
+  }
+
+  it("sets noout after the evacuation when it's ticked (the default)", async () => {
+    vi.spyOn(api, "evacuateMember").mockResolvedValue({ operation: null, metadata: null });
+    const { set } = setup("Online", info());
+    fireEvent.click(await screen.findByRole("button", { name: "Evacuate" }));
+    const dlg = screen.getByRole("dialog", { name: "Evacuate m1?" });
+    const box = await within(dlg).findByRole("checkbox", { name: /noout on its 2 Ceph disks/ });
+    expect(box).toBeChecked();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Evacuate" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith("m1", true));
+    expect(await screen.findByText(/✓ Set noout on m1/)).toBeInTheDocument();
+  });
+
+  it("doesn't when unticked, nor when the evacuation fails", async () => {
+    const ev = vi.spyOn(api, "evacuateMember").mockResolvedValue({ operation: null, metadata: null });
+    const { set } = setup("Online", info());
+    fireEvent.click(await screen.findByRole("button", { name: "Evacuate" }));
+    let dlg = screen.getByRole("dialog");
+    fireEvent.click(await within(dlg).findByRole("checkbox", { name: /noout/ }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Evacuate" }));
+    expect(await screen.findByText(/✓ Evacuate m1/)).toBeInTheDocument();
+    ev.mockRejectedValue(new Error("LXD said no"));
+    fireEvent.click(await screen.findByRole("button", { name: "Evacuate" }));
+    dlg = screen.getByRole("dialog");
+    expect(await within(dlg).findByRole("checkbox", { name: /noout/ })).toBeChecked(); // ticked again
+    fireEvent.click(within(dlg).getByRole("button", { name: "Evacuate" }));
+    expect(await screen.findByText(/LXD said no/)).toBeInTheDocument();
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("gives the command when the app can't set it, and nothing for a member without disks", async () => {
+    vi.spyOn(api, "evacuateMember").mockResolvedValue({ operation: null, metadata: null });
+    setup("Online", info({ can_run: false }));
+    fireEvent.click(await screen.findByRole("button", { name: "Evacuate" }));
+    const dlg = screen.getByRole("dialog");
+    expect(await within(dlg).findByText(/It has 2 Ceph disks. Before you shut it down/)).toBeInTheDocument();
+    expect(within(dlg).getByText("sudo microceph.ceph osd set-group noout m1")).toBeInTheDocument();
+    expect(within(dlg).queryByRole("checkbox")).toBeNull();
+  });
+
+  it("says no more for a member that isn't a Ceph host", async () => {
+    setup("Online", info({ known: false, osds: [] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Evacuate" }));
+    const dlg = screen.getByRole("dialog");
+    await waitFor(() => expect(cephApi.fetchMemberCeph).toHaveBeenCalled());
+    expect(within(dlg).queryByText(/noout/)).toBeNull();
+  });
+
+  it("without Ceph maintenance, gives the commands only when the cluster has a Ceph pool", async () => {
+    setup("Online", null, [{ name: "remote", driver: "ceph" } as api.StoragePool]);
+    fireEvent.click(await screen.findByRole("button", { name: "Evacuate" }));
+    expect(await within(screen.getByRole("dialog")).findByText("sudo microceph.ceph osd set-group noout m1")).toBeInTheDocument();
+    expect(cephApi.fetchMemberCeph).not.toHaveBeenCalled();
+  });
+
+  it("shows a banner while noout is set, unsets it with the restore, or from the banner", async () => {
+    const rs = vi.spyOn(api, "restoreMember").mockResolvedValue({ operation: null, metadata: null });
+    const { set } = setup("Evacuated", info({ noout: true }));
+    expect(await screen.findByText(/Ceph's noout is set on m1's 2 Ceph disks/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    const dlg = screen.getByRole("dialog", { name: "Restore m1?" });
+    expect(within(dlg).getByRole("checkbox", { name: /unset Ceph's noout/ })).toBeChecked();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith("m1", false));
+    expect(rs).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Unset noout" }));
+    await waitFor(() => expect(set).toHaveBeenCalledTimes(2));
+  });
+
+  it("gives a viewer the command in the banner, with no button", async () => {
+    setup("Evacuated", info({ noout: true }), [], viewer());
+    expect(await screen.findByText(/Ceph's noout is set on m1's/)).toBeInTheDocument();
+    expect(screen.getByText("sudo microceph.ceph osd unset-group noout m1")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Unset noout" })).toBeNull();
+  });
+
+  it("says so when the member is evacuated with its disks unprotected (setting it failed)", async () => {
+    vi.spyOn(api, "evacuateMember").mockResolvedValue({ operation: null, metadata: null });
+    const { set } = setup("Evacuated", info());
+    expect(await screen.findByText(/m1 is evacuated, but Ceph's noout isn't set on its 2 Ceph disks/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Set noout" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith("m1", true));
+  });
+
+  it("falls back to the commands when Ceph has no host of that name, or can't be read", async () => {
+    const pool = [{ name: "remote", driver: "ceph" } as api.StoragePool];
+    const { unmount } = setup("Online", info({ known: false, osds: [] }), pool);
+    fireEvent.click(await screen.findByRole("button", { name: "Evacuate" }));
+    expect(await within(screen.getByRole("dialog")).findByText(/If it has Ceph disks/)).toBeInTheDocument();
+    unmount();
+    setup("Online", info({ known: false, osds: [], error: "couldn't reach the Ceph monitors" }), pool);
+    fireEvent.click(await screen.findByRole("button", { name: "Evacuate" }));
+    const dlg = screen.getByRole("dialog");
+    expect(await within(dlg).findByText(/Couldn't ask Ceph about its disks \(couldn't reach the Ceph monitors\)/)).toBeInTheDocument();
+    expect(within(dlg).getByText("sudo microceph.ceph osd set-group noout m1")).toBeInTheDocument();
+  });
+
+  it("sets noout after a forced evacuation too, and says so", async () => {
+    vi.spyOn(api, "evacuateMember")
+      .mockRejectedValueOnce(new Error("LXD: Insufficient online voters to maintain quorum"))
+      .mockResolvedValue({ operation: null, metadata: null });
+    vi.spyOn(api, "fetchServer").mockResolvedValue({
+      version: "6.10.1", clustered: true, server_name: "m1", auth: "trusted", auth_method: "tls", endpoint: "", features: { evacuation_force: true },
+    });
+    const { set } = setup("Online", info(), [], undefined, { evacuation_force: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Evacuate" }));
+    await within(screen.getByRole("dialog")).findByRole("checkbox", { name: /noout/ });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Evacuate" }));
+    const dlg = await screen.findByRole("dialog", { name: "Force the evacuation of m1?" });
+    expect(dlg).toHaveTextContent("Ceph's noout is then set on its disks");
+    typeToConfirm(dlg);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Force evacuation" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith("m1", true));
   });
 });

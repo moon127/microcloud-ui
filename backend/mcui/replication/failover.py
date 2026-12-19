@@ -24,7 +24,9 @@ how far a failed one got."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,9 +34,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from mcui.api.audited import audited
-from mcui.api.deps import AdminDep, LXDDep, ServicesDep
+from mcui.api.deps import AdminDep, ClusterReadDep, LXDDep, ServicesDep
 from mcui.lxd import operations
 from mcui.lxd.client import LXDClient, LXDError
+from mcui.lxd.hostbrowser import created
 from mcui.replication import peers
 from mcui.replication.actions import _project, _replicators, one_step
 from mcui.replication.service import check_inventory, running
@@ -139,6 +142,43 @@ def _audit(
 class TakeOver(BaseModel):
     start: bool = True
     force: bool = False
+
+
+COPY_AGE_AT_ONCE = 4  # snapshot reads at a time
+
+
+@router.get("/{project}/copy-age")
+async def copy_age(project: str, _: ClusterReadDep, lxd: LXDDep) -> dict[str, Any]:
+    """How old this side's copy is, from what's here alone (D115, U1.2), for the take-over
+    dialog, which must work with the other side gone. Each copy brings the instances'
+    snapshots across with their creation times (seen in the DR rig, 2026-12-19), so the
+    copy is as of the oldest of the instances' newest snapshots. ``unknown`` names
+    instances with no snapshot here: never copied, or every snapshot expired (the standby
+    prunes ``snapshots.expiry`` itself, rig): their age can't be told. Per instance, not
+    ``recursion=2``: that also reads each instance's state, disk use included (review)."""
+    name = _project(project)
+    names = [
+        str(i.get("name", ""))
+        for i in await lxd.get("/1.0/instances", project=name, recursion="1") or []
+        if isinstance(i, dict)
+    ]
+    gate = asyncio.Semaphore(COPY_AGE_AT_ONCE)
+
+    async def newest(inst: str) -> float | None:
+        async with gate:
+            snaps = await lxd.get(f"/1.0/instances/{inst}/snapshots", project=name, recursion="1")
+        times = [t for t in (created(s) for s in snaps or [] if isinstance(s, dict)) if t]
+        return max(times) if times else None
+
+    got = await asyncio.gather(*(newest(n) for n in names))
+    known = [t for t in got if t is not None]
+    as_of = min(known) if known else None
+    return {
+        "as_of": as_of,
+        "age": max(0.0, time.time() - as_of) if as_of is not None else None,
+        "instances": len(names),
+        "unknown": sorted(n for n, t in zip(names, got, strict=True) if t is None),
+    }
 
 
 @router.post("/{project}/take-over")

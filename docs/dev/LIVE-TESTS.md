@@ -293,6 +293,14 @@ and the real browser on your own install, is yours. **Your OSDs run near full: c
 
 ## Already verified live by the session (for reference)
 
+Standby snapshots (2026-12-19, the DR rig, for the take-over dialog's copy age, D115 U1.2):
+each replicator run snapshots the source's instances (`snap0`, `snap1`, … by the default
+pattern) and the standby keeps every one with the **source's `created_at`**, a user's own
+snapshots (`mine`) included. With `snapshots.expiry` on a source instance, its snapshots
+arrive with `expires_at` and the **standby prunes them itself** once expired (the source
+too). A snapshot taken by hand **on the standby** is allowed and gets the next `snapN`
+name, so it can't be told apart: the guide says not to.
+
 Sandbox `mcui-test` (D41): instance create (local and remote images), start/stop/
 restart/freeze/unfreeze, config update, snapshot create/rename/restore/delete,
 copy, rename, move to another member, publish, delete and force delete; exec

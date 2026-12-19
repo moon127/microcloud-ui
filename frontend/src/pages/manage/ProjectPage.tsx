@@ -107,6 +107,7 @@ export default function ProjectPage() {
         <Confirm
           title={`Delete project ${name}?`}
           confirmLabel="Delete"
+          typeToConfirm={name}
           danger
           onCancel={() => setDialog(null)}
           onConfirm={() => {

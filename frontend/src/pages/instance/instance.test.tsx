@@ -79,6 +79,9 @@ describe("instance actions", () => {
     expect(bar.queryByRole("button", { name: "Start" })).toBeNull();
     fireEvent.click(bar.getByRole("button", { name: "Restart" }));
     fireEvent.click(bar.getByRole("button", { name: "Force stop" }));
+    expect(state).toHaveBeenCalledTimes(1); // forcing asks first (U1.3)
+    expect(screen.getByRole("dialog", { name: "Force stop c1?" })).toHaveTextContent("Like pulling the power");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Force stop" }));
     expect(state.mock.calls).toEqual([
       ["default", "c1", "restart"],
       ["default", "c1", "stop", true],
@@ -556,6 +559,9 @@ describe("instances list", () => {
     fireEvent.click(screen.getByLabelText("Select b")); // toggle off again
     expect(bar.getByText("1 selected")).toBeInTheDocument();
     fireEvent.click(bar.getByRole("button", { name: "Stop" }));
+    expect(state).not.toHaveBeenCalled(); // stopping asks first, naming them (U1.3)
+    expect(dialog().getByText("a")).toBeInTheDocument();
+    fireEvent.click(dialog().getByRole("button", { name: "Stop" }));
     expect(state).toHaveBeenCalledWith("default", "a", "stop");
     expect(bar.getByText("0 selected")).toBeInTheDocument();
     expect(await screen.findByText("✓ Stop a")).toBeInTheDocument(); // one instance: named
@@ -563,7 +569,7 @@ describe("instances list", () => {
     fireEvent.click(screen.getByLabelText("Select all"));
     expect(bar.getByText("3 selected")).toBeInTheDocument();
     fireEvent.click(bar.getByRole("button", { name: "Delete" }));
-    expect(dialog().getByText("a, b, t")).toBeInTheDocument();
+    expect(dialog().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["a (default)", "b (default)", "t (mcui-test)"]);
     fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     fireEvent.click(bar.getByRole("button", { name: "Delete" }));
     fireEvent.click(dialog().getByRole("button", { name: "Delete" }));

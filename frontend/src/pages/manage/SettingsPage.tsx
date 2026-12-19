@@ -812,7 +812,7 @@ function CephMaintenance() {
                 ).finally(() => setBusy(false));
               }}
             />{" "}
-            Ceph&apos;s warnings explained, where the space goes, suggestions and alerts: a Maintenance tab on the Ceph page
+            Ceph&apos;s warnings explained, where the space goes, suggestions and alerts: a Health &amp; space tab on the Ceph page
           </label>
           <p className="muted" id="ceph-maintenance-beta">
             Beta: supported, and reviewed and tested like the rest, but tried on real clusters less, so expect rough edges and say

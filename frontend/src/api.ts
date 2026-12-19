@@ -594,6 +594,16 @@ export const copyProjectNow = (project: string) => send<Started>("POST", rp(proj
 export const setReplicationSchedule = (project: string, replicator: string, schedule: string) =>
   send<{ schedule: string }>("PUT", rp(project, "schedule"), { replicator, schedule });
 export const unprotectProject = (project: string) => send<{ project: string }>("POST", rp(project, "unprotect"));
+/** How old a standby's copy is, from its own snapshots (D115, U1.2). */
+export interface CopyAge {
+  as_of: number | null;
+  age: number | null;
+  instances: number;
+  /** instances with no snapshot here: never copied, or their snapshots expired */
+  unknown: string[];
+}
+export const fetchCopyAge = (project: string) =>
+  api<CopyAge>(`/api/replication/projects/${encodeURIComponent(project)}/copy-age`);
 export const takeOver = (project: string, start: boolean, force: boolean) =>
   send<{ project: string; warning: string }>("POST", rp(project, "take-over"), { start, force });
 export const standDown = (project: string, lastCopy: boolean, forceStop: boolean, copiedBack = false) =>

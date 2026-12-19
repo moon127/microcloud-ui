@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useActions, type RunOptions } from "./actions";
-import ActionsProvider from "./ActionsProvider";
+import ActionsProvider, { BULK_AT_ONCE } from "./ActionsProvider";
 import * as api from "./api";
 import Confirm from "./Confirm";
 import { useEvents, type LxdEvent } from "./events";
@@ -86,6 +86,44 @@ describe("ActionsProvider", () => {
     expect(await screen.findByText("✗ Stop 3 instances: 1 of 3 failed: c (disk full)")).toBeInTheDocument();
     expect(screen.getByText("result=false")).toBeInTheDocument();
     expect(screen.getByText("version=3")).toBeInTheDocument(); // a refresh as each lands
+  });
+
+  it("runs a bulk action a few at a time, each once, failures counted (D115, U1.3)", async () => {
+    let running = 0;
+    let most = 0;
+    const started: string[] = [];
+    const gates: (() => void)[] = [];
+    const items = Array.from({ length: 10 }, (_, i) => ({
+      name: `i${i}`,
+      start: () => {
+        started.push(`i${i}`);
+        running += 1;
+        most = Math.max(most, running);
+        return new Promise<void>((ok, fail) =>
+          gates.push(() => {
+            running -= 1;
+            if (i === 7) fail(new Error("refused"));
+            else ok();
+          }),
+        );
+      },
+    }));
+    render(
+      <ActionsProvider>
+        <AllRunner items={items} />
+      </ActionsProvider>,
+    );
+    fireEvent.click(screen.getByText("all"));
+    for (let pass = 0; pass < 20 && started.length + gates.length > 0 && !screen.queryByText(/result=(true|false)$/); pass++) {
+      await act(async () => {
+        gates.splice(0).forEach((g) => g());
+        await Promise.resolve();
+      });
+    }
+    expect(await screen.findByText("result=false")).toBeInTheDocument();
+    expect(started.sort()).toEqual(items.map((i) => i.name).sort()); // each exactly once
+    expect(most).toBe(BULK_AT_ONCE);
+    expect(screen.getByText("✗ Stop 3 instances: 1 of 10 failed: i7 (refused)")).toBeInTheDocument();
   });
 
   it("a bulk run that all succeeds; a request that's refused", async () => {
@@ -189,6 +227,23 @@ describe("ActionsProvider", () => {
   it("needs a provider", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(() => render(<Runner start={() => Promise.resolve()} />)).toThrow("useActions outside ActionsProvider");
+  });
+});
+
+describe("Confirm, typed (D115, U1.4)", () => {
+  it("waits for the exact text, and Enter confirms once it's typed", () => {
+    const onConfirm = vi.fn();
+    render(<Confirm title="Delete project lab?" confirmLabel="Delete" danger typeToConfirm="lab" onConfirm={onConfirm} onCancel={() => {}} />);
+    const go = screen.getByRole("button", { name: "Delete" });
+    const box = screen.getByLabelText("Type lab to confirm");
+    expect(go).toBeDisabled();
+    fireEvent.change(box, { target: { value: "La" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: "lab" } });
+    expect(go).toBeEnabled();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });
 

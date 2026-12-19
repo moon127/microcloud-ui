@@ -19,6 +19,22 @@ export const CEPHCARE_DEMO: Record<string, unknown> = {
       versions: ["ceph version 20.2.1 (6a49aff47758778a5f5951e731d437c317f72fb2) tentacle (stable)"],
     },
   },
+  // a member's maintenance (D115, U1.1): node-2's two disks, the actions' key in place
+  ...Object.fromEntries(
+    ["node-1", "node-2", "node-3"].map((h, i) => [
+      `/api/ceph/maintenance/members/${h}`,
+      {
+        host: h,
+        known: true,
+        osds: [2 * i, 2 * i + 1],
+        noout: false,
+        cluster_noout: false,
+        can_run: true,
+        error: "",
+        commands: { set: `sudo microceph.ceph osd set-group noout ${h}`, unset: `sudo microceph.ceph osd unset-group noout ${h}` },
+      },
+    ]),
+  ),
   "/api/ceph/maintenance/health": health,
   "/api/ceph/maintenance/capacity": capacity,
   "/api/ceph/maintenance/actions": {
