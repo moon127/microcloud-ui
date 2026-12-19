@@ -217,7 +217,7 @@ protecting, unlink on both sides and link again.
 
 On the Disaster recovery page, **Unlink** removes this side's half of a link made from
 microcloud-ui, with its group. You type the link's name to confirm (**Stop protecting**
-and **Stop being a standby** likewise ask for the project's). It's refused while a project is still protected over it.
+and **Stop being a standby** likewise ask for the project's name). It's refused while a project is still protected over it.
 To take everything down: **Stop protecting** each project on the live side, **Stop being
 a standby** on the other, then **Unlink** on both sides. The other MicroCloud's requests
 are refused as soon as this side unlinks. A link made with LXD's commands has no Unlink
@@ -371,9 +371,9 @@ You need to be a cluster admin on B's microcloud-ui. When A is lost:
    complaint, and both sides are live ("split brain"):** users write to both, and
    whatever is written on A from then on is lost when you fail back. If A is running but
    must not be used, power it off or stop its instances from its own console first.
-2. **Know what you'll lose.** B's page shows how many instances were copied, not when:
-   the last good copy is on A's page, or in the last alert A sent about late copies. Note
-   it while A is up.
+2. **Know what you'll lose.** The Take over dialog (step 3) says how old B's copy is:
+   anything written on A since then is lost. While A is up, A's page and its alerts about
+   late copies say the same.
 3. **On B, Take over here** (on the Disaster recovery page or the project's page). The
    dialog says how old B's copy is (from B's own copies, so it works with A gone: *The
    copy here is 23m 0s old*), names any instance it has no copy time for, and asks you to
@@ -391,6 +391,9 @@ You need to be a cluster admin on B's microcloud-ui. When A is lost:
    when the page thinks A is still live.
 
    ![Taking over on the standby: the other side doesn't answer](screenshots/dr-takeover.png)
+
+   *(In the screenshot, this side holds `lab` as a standby and the lost side is
+   `site-b`.)*
 4. **Move your traffic:** point DNS, port forwards or load balancers at B's addresses.
    LXD doesn't do that part.
 
@@ -569,8 +572,10 @@ there.
 - **The copy's age in Take over comes from the snapshots on the standby:** each copy
   brings them across with their times. A snapshot taken by hand on the standby makes the
   copy look newer than it is, so don't snapshot a standby's instances. With
-  `snapshots.expiry` set on the live side, the standby deletes expired snapshots too; an
-  instance left with none shows as having no copy time, though its data is there.
+  `snapshots.expiry` (snapshots deleted automatically after a while) set on the live
+  side, the standby deletes expired snapshots too. An instance whose snapshots all
+  expired before the next copy arrived (an expiry shorter than the copy schedule, or
+  copies failing) shows as having no copy time, though its data is there.
 - **Needs LXD 6.10 or later** (MicroCloud 3.4) on both sides.
 - **Only instances and their own volumes are copied:** see
   [what's copied](#whats-copied-and-what-isnt).

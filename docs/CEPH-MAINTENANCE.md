@@ -369,7 +369,7 @@ Off unless you allow it: by default the page only shows commands. To let cluster
 run the balancer suggestions and the moves from the page, give Ceph maintenance a second
 key, which can read like the first and change only those things: move placement groups,
 turn the balancer on or off and set its mode, set its tolerance
-(`upmap_max_deviation`), and set or unset `noout` on one member's disks, for
+(`upmap_max_deviation`), and set or unset `noout` on a member's disks, for
 [that member's maintenance](WORKFLOWS.md#take-a-member-down-for-maintenance). Ceph refuses
 it anything else, such as taking a disk out, changing a pool, setting any other flag,
 other settings or listing keys.
@@ -381,8 +381,9 @@ can add the key any time.
 
 **What the key could do in the wrong hands:** anyone holding it could move a lot of data,
 enough to fill a disk to *full*, which stops writes to its pools, or leave the balancer
-off without a warning, or leave `noout` set on a member's disks, so a disk that dies there
-isn't replaced by copies elsewhere until someone unsets it (Ceph warns while it's set). They couldn't delete data, take a disk out or change a pool. Ceph
+off without a warning, or set `noout` on any or every member's disks, so disks that die
+there aren't replaced by copies elsewhere until someone unsets it (Ceph warns while it's
+set). They couldn't delete data, take a disk out or change a pool. Ceph
 maintenance itself moves only the placement groups it suggests, within one member, and
 only when the cluster is calm. Keep the file as private as the first key: readable only
 by the app (and root on that server).
@@ -507,8 +508,8 @@ sudo microceph.ceph auth caps client.mcui mon 'allow r' mgr 'allow command "osd 
 
 The **Connection** section shows four ticks again.
 
-The second key, if you have one, likewise (a newer version may do one more thing, such as
-`noout` for a member's maintenance):
+If a member's page says *The actions' key can't set noout yet*, update the second key's
+rights the same way:
 
 ```
 sudo microceph.ceph auth caps client.mcui-act mon 'allow r, allow command "osd pg-upmap-items", allow command "osd rm-pg-upmap-items", allow command "config set" with who=mgr name=mgr/balancer/upmap_max_deviation, allow command "config rm" with who=mgr name=mgr/balancer/upmap_max_deviation, allow command "osd set-group" with flags=noout, allow command "osd unset-group" with flags=noout' mgr 'allow command "osd df", allow command "pg stat", allow command "pg ls-by-pool", allow command "balancer status", allow command "osd pool autoscale-status", allow command "balancer on", allow command "balancer off", allow command "balancer mode"'

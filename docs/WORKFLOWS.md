@@ -19,41 +19,62 @@ after the member goes down, Ceph marks its disks *out* and starts copying their 
 the other members: hours of traffic for a reboot, and a risk on a cluster that's nearly
 full.
 
-**Before you start:** check the cluster is healthy (the Overview and the Ceph page). Only
-take one member out at a time.
+**Before you start:**
+- Check the cluster is healthy: every member shows *Online* on the **Overview**, and the
+  **Ceph** page (or `sudo microceph.ceph -s` on any member) says `HEALTH_OK`. If it
+  doesn't, sort that out first.
+- Take only one member out at a time.
+- If microcloud-ui itself runs on this member, the page goes away while it's down: note
+  the unset command from step 6 first.
 
 1. Open the member's page (**Overview**, then its name) and choose **Evacuate**.
-2. Pick the mode, or leave the default: each instance's own `cluster.evacuate` (moved
-   where it can be, stopped where it can't). The dialog warns about instances that can't
-   move safely.
+2. Pick the mode. **Not sure? Leave the default:** each instance's own `cluster.evacuate`.
+   Instances on Ceph move to other members; those on the member's own (local) disks can't
+   move, so they're stopped, and start again when you restore. The dialog warns about
+   instances that can't move safely.
 3. If the member has Ceph disks, the dialog offers **Also set Ceph's `noout` on its
-   disks**, ticked. Leave it ticked: Ceph then leaves that member's disks *in* while it's
-   down, and only that member's (other members' disks are treated as usual).
+   disks**, ticked. **Not sure? Leave it ticked:** Ceph then leaves that member's disks
+   *in* while it's down, and only that member's (other members' disks are treated as
+   usual).
 
    ![Evacuating a member, with Ceph's noout](screenshots/member-maintenance.png)
 
    The page sets it for you once your [Ceph maintenance](CEPH-MAINTENANCE.md) has its
-   second key with the right to do so. Otherwise it shows the command to run on any member:
+   second key with the right to do so. Otherwise it shows the command: run it on any
+   member (over ssh) **before** you shut this one down:
 
    ```
    sudo microceph.ceph osd set-group noout <member>
    ```
-4. Do the work, and start the member again.
-5. Back on its page, choose **Restore**: its instances come back. **Also unset Ceph's
+
+   `<member>` is the member's name as Ceph knows it, usually the same as on the Overview
+   (`sudo microceph.ceph osd tree` lists them).
+4. Wait until the member's status shows *Evacuated* and its instances have moved or
+   stopped. Then shut it down or reboot it (for example `sudo reboot` on the member) and
+   do the work. While it's down, Ceph shows `HEALTH_WARN` (degraded placement groups, and
+   the `noout` flag): that's expected, and your data is still served from the copies on
+   the other members.
+5. Start the member again, and wait until it answers: its status stays *Evacuated* (not
+   *Online*) until you restore it.
+6. Back on its page, choose **Restore**: its instances come back. **Also unset Ceph's
    `noout`** is ticked, so Ceph heals normally again (or the page gives the command,
    `sudo microceph.ceph osd unset-group noout <member>`).
 
-**What success looks like:** the member's status is *Online*, its instances are back, and
-the Ceph page says `HEALTH_OK` once its disks have caught up.
+**What success looks like:** the member's status is *Online* and its instances are back.
+For a few minutes Ceph may still show `HEALTH_WARN` (placement groups recovering) while
+the member's disks catch up: that's normal. Wait for `HEALTH_OK`.
 
 While `noout` is set, Ceph's own warning (`OSD_FLAGS`) raises an alert, and with Ceph
-maintenance switched on the member's page shows a banner too: a disk that really fails
+maintenance switched on the member's page shows a note too: a disk that really fails
 there isn't replaced by copies elsewhere until it's unset. **Don't leave it set** after
 the maintenance.
 
 **If it goes wrong:**
-- *LXD refuses to evacuate for quorum:* too few database members would be left. Restore
-  any member that's out first; the page offers to force it only when LXD allows.
+- *LXD refuses to evacuate for quorum:* too few of LXD's database members would stay
+  online to agree on changes. Restore any member that's out first. The page offers to
+  force it only when LXD allows: forcing goes ahead anyway, and until enough members are
+  back the cluster can't make changes. Do it only if the others will return; you type the
+  member's name to confirm.
 - *"The actions' key can't set noout yet":* your second key predates this. Give it the new
   rights ([Update the key's rights](CEPH-MAINTENANCE.md#update-the-keys-rights)), or run
   the command it shows.

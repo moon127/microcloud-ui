@@ -28,7 +28,7 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Project** | A group of instances, volumes, networks and images in LXD, kept apart from other projects, with its own limits (CPU, memory, disk) |
 | **Restricted project** | A project LXD stops from doing anything that could reach the member itself (privileged containers, host folders, low-level VM options). Users of microcloud-ui who manage instances need one. Kubernetes clusters need an **unrestricted** project of their own |
 | **Evacuate** | Move every instance off a member (for maintenance), then **restore** them when it's back |
-| **noout** | A Ceph flag that stops Ceph marking disks *out* (and copying their data elsewhere) while they're down. microcloud-ui sets it on one member's disks while that member is down for maintenance, and unsets it after |
+| **noout** | A Ceph flag that stops Ceph marking disks *out* (and copying their data elsewhere) while they're down. microcloud-ui offers to set it on one member's disks while that member is down for maintenance, and to unset it after |
 | **Profile** | A named set of settings and devices applied to instances |
 | **Image** | The starting point an instance is made from, such as Ubuntu 24.04 |
 
