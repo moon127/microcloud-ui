@@ -24,7 +24,7 @@ describe("Ceph maintenance on Settings (D111)", () => {
     vi.spyOn(api, "fetchCephMaintenanceSetting").mockResolvedValue({ enabled: false, locked: "" });
     const put = vi.spyOn(api, "updateCephMaintenanceSetting").mockResolvedValue({ enabled: true, locked: "" });
     const tab = vi.spyOn(serverInfo, "setCephMaintenance");
-    renderAt(<SettingsPage />, { s: session() });
+    renderAt(<SettingsPage />, { s: session(), url: "/settings#features" });
     const s = await region();
     expect(s.getByRole("heading")).toHaveTextContent("beta");
     expect(s.getByText(/^Beta: supported/)).toHaveTextContent(/needs a second key/);
@@ -40,7 +40,7 @@ describe("Ceph maintenance on Settings (D111)", () => {
       enabled: true,
       locked: "it has the balancer turned off: undo that action first",
     });
-    renderAt(<SettingsPage />, { s: session() });
+    renderAt(<SettingsPage />, { s: session(), url: "/settings#features" });
     const s = await region();
     const box = await s.findByRole("checkbox");
     expect(box).toBeChecked();
@@ -52,7 +52,7 @@ describe("Ceph maintenance on Settings (D111)", () => {
     vi.spyOn(api, "fetchCephMaintenanceSetting").mockResolvedValue({ enabled: true, locked: "" });
     const put = vi.spyOn(api, "updateCephMaintenanceSetting").mockResolvedValue({ enabled: false, locked: "" });
     const tab = vi.spyOn(serverInfo, "setCephMaintenance");
-    renderAt(<SettingsPage />, { s: session() });
+    renderAt(<SettingsPage />, { s: session(), url: "/settings#features" });
     const box = await (await region()).findByRole("checkbox");
     expect(box).toBeEnabled();
     fireEvent.click(box);
@@ -62,7 +62,7 @@ describe("Ceph maintenance on Settings (D111)", () => {
 
   it("says why it couldn't be read", async () => {
     vi.spyOn(api, "fetchCephMaintenanceSetting").mockRejectedValue(new api.ApiError(500, "boom"));
-    renderAt(<SettingsPage />, { s: session() });
+    renderAt(<SettingsPage />, { s: session(), url: "/settings#features" });
     expect(await (await region()).findByRole("alert")).toHaveTextContent("boom");
   });
 });

@@ -286,7 +286,9 @@ async def run_action(body: RunAction, session: AdminDep, services: ServicesDep) 
         raise HTTPException(409, f"actions aren't allowed here: {key['problem']}")
     async with care.acting:
         if not care.enabled():  # switched off while this waited its turn (review)
-            raise HTTPException(404, "Ceph maintenance is switched off (Settings)")
+            raise HTTPException(
+                404, "Ceph maintenance is switched off (Settings → Features (beta))"
+            )
         try:
             done = await ac.run(
                 db=services.store.db,
@@ -315,7 +317,9 @@ async def undo_action(
         raise HTTPException(409, f"actions aren't allowed here: {key['problem']}")
     async with care.acting:
         if not care.enabled():  # switched off while this waited its turn (review)
-            raise HTTPException(404, "Ceph maintenance is switched off (Settings)")
+            raise HTTPException(
+                404, "Ceph maintenance is switched off (Settings → Features (beta))"
+            )
         try:
             done = await ac.undo(
                 db=services.store.db,
@@ -374,7 +378,9 @@ async def set_noout(
     detail = {"on": body.on}
     async with care.acting:
         if not care.enabled():  # switched off while this waited its turn
-            raise HTTPException(404, "Ceph maintenance is switched off (Settings)")
+            raise HTTPException(
+                404, "Ceph maintenance is switched off (Settings → Features (beta))"
+            )
         try:
             tree, dump = await asyncio.gather(
                 care.ceph.run("osd", "tree"), care.ceph.run("osd", "dump")

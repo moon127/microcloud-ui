@@ -1,11 +1,12 @@
 import { Link } from "react-router";
-import { fetchReplication } from "../../api";
+import { fetchProjects, fetchReplication, fetchReplicationLinks } from "../../api";
 import { useActions } from "../../actions";
 import { useHashScroll } from "../../hashScroll";
+import { useState } from "react";
 import { useApi } from "../../useApi";
 import { useAccess } from "../../access";
 import Links from "./Links";
-import ProjectActions, { AcceptButton } from "./ProjectActions";
+import ProjectActions, { AcceptButton, ProtectDialog } from "./ProjectActions";
 import ProjectStatus from "./ProjectStatus";
 
 /** Disaster recovery (beta, D114): the linked MicroClouds, projects offered to accept as
@@ -45,6 +46,9 @@ export default function ReplicationPage() {
           )}
           <section aria-label="Protected projects">
             <h2>Projects</h2>
+            {admin && (
+              <ProtectFromHere taken={d.projects.map((p) => p.project)} />
+            )}
             {d.projects.length === 0 && <p>No project here is copied to or from another MicroCloud.</p>}
             {d.projects.map((p) => (
               <article key={p.project} id={`project-${p.project}`} aria-label={`Project ${p.project}`}>
@@ -64,5 +68,49 @@ export default function ReplicationPage() {
         </>
       )}
     </>
+  );
+}
+
+/** Protecting starts here too, not only on a project's page (D115 U2.11). */
+function ProtectFromHere({ taken }: { taken: string[] }) {
+  const projects = useApi("projects", fetchProjects);
+  // as the dialog offers them: links paired from microcloud-ui (review)
+  const links = useApi("replication:links", fetchReplicationLinks);
+  const linked = (links.data ?? []).some((l) => l.pairing?.state === "active");
+  const [pick, setPick] = useState("");
+  const [open, setOpen] = useState(false);
+  // not default, nor one LXD's replicators would refuse (shared profiles or volumes;
+  // the dialog explains those on a project's own page) (review)
+  const own = (c: Record<string, string>) => c["features.profiles"] === "true" && c["features.storage.volumes"] === "true";
+  const free = (projects.data ?? []).filter((p) => p.name !== "default" && own(p.config ?? {}) && !taken.includes(p.name)).map((p) => p.name);
+  const chosen = free.includes(pick) ? pick : ""; // one protected since is gone (review)
+  if (projects.error) return <p role="alert">Couldn&apos;t list the projects: {projects.error}</p>;
+  if (!links.data) return null;
+  if (!linked) return <p className="muted">Link another MicroCloud (above) to protect a project towards it.</p>;
+  if (free.length === 0) return null;
+  return (
+    <div className="actions">
+      <label>
+        Protect a project{" "}
+        <select value={chosen} onChange={(e) => setPick(e.target.value)}>
+          <option value="">choose one…</option>
+          {free.map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+      </label>{" "}
+      <button type="button" disabled={!chosen} onClick={() => setOpen(true)}>
+        Protect…
+      </button>
+      {open && chosen && (
+        <ProtectDialog
+          project={chosen}
+          onClose={() => {
+            setOpen(false);
+            setPick("");
+          }}
+        />
+      )}
+    </div>
   );
 }

@@ -448,9 +448,11 @@ export const NETWORKS: Network[] = [
 ];
 
 export const POOLS: StoragePool[] = [
-  { name: "remote", driver: "ceph", status: "Created", description: "Distributed storage on Ceph", config: { "ceph.osd.pool_name": "lxd_remote", "ceph.cluster_name": "ceph" }, used_by: 21, locations: HOSTS },
+  { name: "remote", driver: "ceph", status: "Created", description: "Distributed storage on Ceph", config: { "ceph.osd.pool_name": "lxd_remote", "ceph.cluster_name": "ceph" }, used_by: 21, locations: HOSTS, space: Object.fromEntries(HOSTS.map((h) => [h, { used: 1.31e12, total: 7.1e12 }])) },
   { name: "remote-fs", driver: "cephfs", status: "Created", description: "Shared filesystems", config: { "cephfs.path": "lxd_cephfs" }, used_by: 2, locations: HOSTS },
-  { name: "local", driver: "zfs", status: "Created", description: "Local NVMe storage", config: { source: "/dev/nvme1n1", "zfs.pool_name": "local" }, used_by: 4, locations: HOSTS },
+  { name: "local", driver: "zfs", status: "Created", description: "Local NVMe storage", config: { source: "/dev/nvme1n1", "zfs.pool_name": "local" }, used_by: 4, locations: HOSTS,
+    // node-2's is the one the banner's alert is about (92%)
+    space: { "node-1": { used: 0.78e12, total: 1.92e12 }, "node-2": { used: 1.77e12, total: 1.92e12 }, "node-3": { used: 0.71e12, total: 1.92e12 } } },
 ];
 
 export const IMAGES: LocalImage[] = [

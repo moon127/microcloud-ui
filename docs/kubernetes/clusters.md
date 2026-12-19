@@ -13,7 +13,7 @@ How to make a Kubernetes cluster, look after it, and delete it. Back to the
 
 ## Make a cluster
 
-Go to **Kubernetes → Make a cluster in** *a project* → **Continue** (or open
+Go to **Kubernetes**, and under **Create a cluster** choose *a project* → **Continue** (or open
 `/kubernetes/<project>`). The form asks for:
 
 | Field | What to choose |
@@ -46,22 +46,24 @@ That works from anywhere the API's address can be reached.
 
 ## The cluster's page
 
-A ready cluster's page has these sections:
+A ready cluster's page is in tabs:
 
-- **Nodes:** each VM's state, the cluster member it runs on, its address, whether
-  Kubernetes says it's Ready, its k3s version, and what it uses
-  ([monitoring](monitoring.md)).
-- **Room for pods** and **What pods use** ([monitoring](monitoring.md)).
-- **etcd snapshots** ([below](#etcd-snapshots-and-restoring-one)).
-- **kubectl:** the API's address, and kubeconfigs ([access](access.md)).
-- **Apps**, **Helm charts** and **Addresses** ([apps](apps.md),
-  [reaching your apps](networking.md)).
-- **Web address** and **Certificates** ([networking](networking.md#web-addresses-and-https)).
+- **Overview:** the cluster's shape and state, the API's address, and its **nodes**: each
+  VM's state, the cluster member it runs on, its address, whether Kubernetes says it's
+  Ready, its k3s version, and what it uses ([monitoring](monitoring.md)). Its health, and
+  a line when a k3s upgrade is available.
+- **Apps:** apps by stack, Helm charts, jobs and image updates ([apps](apps.md)).
+- **Capacity:** **Room for pods** and **What pods use** ([monitoring](monitoring.md)).
+- **Addresses and web:** the addresses apps are reached on, the **web address** and
+  **certificates** ([networking](networking.md)).
 - **Storage**, linking to the cluster's Volumes page ([storage](storage.md)).
+- **kubectl:** kubeconfigs ([access](access.md)).
+- **Maintenance:** upgrades, **etcd snapshots** ([below](#etcd-snapshots-and-restoring-one))
+  and deleting the cluster.
 
 ## Add and remove nodes
 
-Under the nodes on a ready cluster's page (cluster admins):
+Under the nodes on a ready cluster's **Overview** tab (cluster admins):
 
 - **Add a worker node:** another VM of the cluster's size, on the member with the fewest
   of its nodes, joined as a k3s *agent*. It runs pods but not the control plane (not etcd,
@@ -93,7 +95,8 @@ microcloud-ui 0.5.5 are different: see [upgrading](../DEPLOY.md#upgrading-from-o
 ## Upgrade k3s
 
 The app checks k3s's release channels every hour. When there's a newer release, the
-cluster's page says so ("k3s v1.38.2+k3s1 available") and an **info alert** is raised.
+cluster's page says so ("k3s v1.38.2+k3s1 is available") and an **info alert** is raised;
+the upgrade itself is on the **Maintenance** tab.
 It offers what Kubernetes allows: the newest release of the cluster's own minor version,
 and the newest of the next minor (never skipping one).
 
@@ -128,7 +131,7 @@ To go back, restore the snapshot it took ([below](#etcd-snapshots-and-restoring-
 ## etcd snapshots, and restoring one
 
 Kubernetes keeps everything it knows (apps, Services, claims, secrets, its nodes) in its
-etcd database. **etcd snapshots and restoring one**, on a ready cluster's page (cluster
+etcd database. **etcd snapshots and restoring one**, on a ready cluster's **Maintenance** tab (cluster
 admins), lists the snapshots on the first server, newest first:
 
 - k3s's own, every 12 hours;

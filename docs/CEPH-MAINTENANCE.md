@@ -57,8 +57,8 @@ with the container) and what the page said.
 
 ## Turn it on
 
-On **Settings** (cluster admins), scroll to **Ceph maintenance**, below Kubernetes, and
-tick its box. It takes effect at once, with no restart. A **Health & space** tab, marked
+On **Settings** (cluster admins), open the **Features (beta)** tab and tick **Ceph
+maintenance**. It takes effect at once, with no restart. A **Health & space** tab, marked
 *beta*, appears on the **Ceph** page for cluster admins and cluster viewers.
 
 Switched off, there's no tab and it reads nothing from Ceph: see [Turn it off](#turn-it-off).
@@ -472,7 +472,7 @@ run, but it won't stop someone else changing the same thing at the same time.
 
 ### Turn it off completely
 
-Untick **Ceph maintenance** on **Settings**. The tab goes, and it stops reading Ceph and
+Untick **Ceph maintenance** on **Settings → Features (beta)**. The tab goes, and it stops reading Ceph and
 raising its alerts; its history is kept for when you turn it on again.
 
 While actions are allowed, Settings won't switch it off, and says why, if it has turned

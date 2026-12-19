@@ -1,4 +1,6 @@
 import ssl
+import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -354,7 +356,22 @@ async def test_storage_pools(app):
             ]
         )
     )
-    empty = {"config": {}, "used_by": 0, "locations": []}
+    empty = {"config": {}, "used_by": 0, "locations": [], "space": {}}
+    # each member's space, from the collector's last reading (D115 U2.9)
+    app.state.services.collector = SimpleNamespace(
+        state_last={
+            "m1": (
+                time.time(),
+                {"storage_pools": {"remote": {"space": {"used": 30, "total": 100}}}},
+            ),
+            "m2": (time.time(), {"storage_pools": {"remote": {"space": {"used": 30, "total": 0}}}}),
+            # offline for an hour: its last reading isn't shown (review)
+            "m3": (
+                time.time() - 3600,
+                {"storage_pools": {"remote": {"space": {"used": 9, "total": 9}}}},
+            ),
+        }
+    )
     async with client(app) as c:
         await login(c, "viewer", "viewerpw")
         assert (await c.get("/api/storage-pools")).json() == [
@@ -366,6 +383,7 @@ async def test_storage_pools(app):
                 "config": {"ceph.osd.pool_name": "lxd"},
                 "used_by": 1,
                 "locations": ["m1"],
+                "space": {"m1": {"used": 30, "total": 100}},
             },
             {"name": "x", "driver": "", "status": "", "description": "", **empty},
         ]

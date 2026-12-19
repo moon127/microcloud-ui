@@ -29,7 +29,7 @@ def setup(services: Services) -> None:
 async def _on(services: ServicesDep) -> None:
     """Off: none of its API (D105)."""
     if not switch.is_on(services):
-        raise HTTPException(404, "Kubernetes is switched off (Settings)")
+        raise HTTPException(404, "Kubernetes is switched off (Settings → Features (beta))")
 
 
 # given when the app includes the router: a router's own dependencies are taken by each

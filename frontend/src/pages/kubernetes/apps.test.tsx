@@ -68,7 +68,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: CLUSTER });
     vi.spyOn(api, "fetchApps").mockResolvedValue([DB, WEB, { ...WEB, name: "theirs", managed: false }]);
     const del = vi.spyOn(api, "deleteStack").mockResolvedValue({ status: "deleted" });
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=apps", path: "/kubernetes/:project" });
     const table = within(await screen.findByRole("table", { name: "Apps" }));
     expect(table.getByRole("link", { name: "web" })).toHaveAttribute("href", "/kubernetes/lab/apps/shop/web");
     expect(table.getByText(/not ours: shown only/)).toBeInTheDocument();
@@ -108,7 +108,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
   it("says when the cluster's API can't be reached, and shows viewers no actions", async () => {
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: CLUSTER });
     vi.spyOn(api, "fetchApps").mockRejectedValue(new Error("the cluster's API at https://192.0.2.10:6443 can't be reached from the app"));
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project", s: session({ user: { username: "vic", role: "viewer" } }) });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=apps", path: "/kubernetes/:project", s: session({ user: { username: "vic", role: "viewer" } }) });
     expect(await within(await screen.findByRole("region", { name: "Apps" })).findByRole("alert")).toHaveTextContent("can't be reached");
     expect(screen.queryByRole("link", { name: "Deploy an app" })).toBeNull();
   });
@@ -520,7 +520,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
       next: "203.0.113.18",
       why: "",
     });
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=networking", path: "/kubernetes/:project" });
     const t = within(await screen.findByRole("table", { name: "Addresses" }));
     expect(t.getByText("203.0.113.17")).toBeInTheDocument();
     expect(t.getByText(/no node is ready/)).toBeInTheDocument();
@@ -531,7 +531,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: CLUSTER });
     vi.spyOn(api, "fetchApps").mockResolvedValue([]);
     vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 0, error: "LXDError: busy", services: [], next: null, why: "LXD is busy" });
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=networking", path: "/kubernetes/:project" });
     const r = within(await screen.findByRole("region", { name: "Addresses" }));
     expect(await r.findByText(/No app on a MicroCloud address yet/)).toBeInTheDocument();
     expect(r.getByRole("alert")).toHaveTextContent("Not looked at just now: LXDError: busy");
@@ -630,7 +630,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
       why: "",
     });
     const set = vi.spyOn(api, "setWeb").mockResolvedValue({ status: "set" });
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=networking", path: "/kubernetes/:project" });
     const w = within(await screen.findByRole("region", { name: "Web address" }));
     expect(w.getByText(/^Off/)).toBeInTheDocument();
     fireEvent.click(w.getByRole("button", { name: "Switch on" }));
@@ -670,7 +670,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
       next: null,
       why: "",
     });
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=networking", path: "/kubernetes/:project" });
     const w = within(await screen.findByRole("region", { name: "Web address" }));
     expect(await w.findByText(/No address yet: no free address/)).toBeInTheDocument();
     expect(w.getByText(/installing cert-manager/)).toBeInTheDocument();
@@ -682,7 +682,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, web: 1, ca_domain: "lab.internal", web_step: "", web_error: "", web_ready: true } });
     vi.spyOn(api, "fetchApps").mockResolvedValue([]);
     vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project", s: session({ user: { username: "vic", role: "viewer" } }) });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=networking", path: "/kubernetes/:project", s: session({ user: { username: "vic", role: "viewer" } }) });
     const w = within(await screen.findByRole("region", { name: "Web address" }));
     expect(w.getByRole("link", { name: "Download its certificate" })).toBeInTheDocument();
     expect(w.queryByRole("button")).toBeNull();
@@ -694,7 +694,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     vi.spyOn(api, "fetchApps").mockResolvedValue([]);
     vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
     const set = vi.spyOn(api, "setAcme").mockResolvedValue({ status: "set" });
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=networking", path: "/kubernetes/:project" });
     const le = within(await screen.findByRole("group", { name: "Let's Encrypt" }));
     expect(le.getByText(/Not set up/)).toBeInTheDocument();
     fireEvent.click(le.getByRole("button", { name: "Set up Let's Encrypt" }));
@@ -745,7 +745,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     vi.spyOn(api, "fetchApp").mockResolvedValue({ ...DETAIL, web: [{ host: "db.example.org", port: 5432, https: true }], certificate: "HTTP-01 challenge for db.example.org: pending, connection refused", certificate_hint: "port 80 hint" });
     renderAt(<AppPage />, { url: "/kubernetes/lab/apps/shop/db", path: "/kubernetes/:project/apps/:stack/:app" });
     expect(await screen.findByText(/Its certificate: HTTP-01 challenge for db.example.org: pending, connection refused\. Look at: port 80 hint\./)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Retry it on the cluster's page" })).toHaveAttribute("href", "/kubernetes/lab");
+    expect(screen.getByRole("link", { name: "Retry it on the cluster's Addresses and web tab" })).toHaveAttribute("href", "/kubernetes/lab?tab=networking");
   });
 
   it("shows Let's Encrypt's progress as status, not an alert", async () => {
@@ -754,7 +754,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     });
     vi.spyOn(api, "fetchApps").mockResolvedValue([]);
     vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=networking", path: "/kubernetes/:project" });
     const le = within(await screen.findByRole("group", { name: "Let's Encrypt" }));
     expect(le.getByText(/^Production/)).toBeInTheDocument();
     expect(le.getByRole("status")).toHaveTextContent("registering with Let's Encrypt");
@@ -768,7 +768,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
     const set = vi.spyOn(api, "setAcme").mockResolvedValue({ status: "set" });
     const text = vi.spyOn(api, "fetchText").mockResolvedValue('key "k3s-lab." { ... };');
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=networking", path: "/kubernetes/:project" });
     const le = within(await screen.findByRole("group", { name: "Let's Encrypt" }));
     fireEvent.click(le.getByRole("button", { name: "Set up Let's Encrypt" }));
     expect(le.getByLabelText(/wildcard for the zone/)).toBeDisabled(); // DNS-01 off
@@ -934,7 +934,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     vi.spyOn(api, "fetchAddresses").mockResolvedValue({ at: 1, error: "", services: [], next: null, why: "" });
     vi.spyOn(api, "fetchStorage").mockResolvedValue({ local_pool: "", choices: ["local-zfs"] });
     const set = vi.spyOn(api, "setStorage").mockResolvedValue({ status: "set" });
-    const view = renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    const view = renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=storage", path: "/kubernetes/:project" });
     const st = within(await screen.findByRole("region", { name: "Storage" }));
     expect(st.getByText(/No local storage/)).toBeInTheDocument();
     fireEvent.click(st.getByRole("button", { name: "Set up local storage" }));
@@ -946,14 +946,14 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     view.unmount();
     vi.spyOn(api, "fetchStorage").mockResolvedValue({ local_pool: "", choices: [] });
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, local_pool: "gone" } });
-    const v2 = renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    const v2 = renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=storage", path: "/kubernetes/:project" });
     const st2 = within(await screen.findByRole("region", { name: "Storage" }));
     expect(st2.getByText(/on LXD pool gone/)).toBeInTheDocument();
     fireEvent.click(st2.getByRole("button", { name: "Change local storage" }));
     expect(await st2.findByRole("option", { name: "gone" })).toBeInTheDocument();
     fireEvent.click(st2.getByRole("button", { name: "Cancel" }));
     v2.unmount();
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project", s: session({ user: { username: "bob", role: "viewer" } }) });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=storage", path: "/kubernetes/:project", s: session({ user: { username: "bob", role: "viewer" } }) });
     const st3 = within(await screen.findByRole("region", { name: "Storage" }));
     expect(st3.queryByRole("button")).toBeNull();
   });
@@ -971,7 +971,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     ]);
     const retry = vi.spyOn(api, "retryCertificate").mockResolvedValue({ status: "retrying", removed: [] });
     const tst = vi.spyOn(api, "testDnsKey").mockResolvedValue({ ok: false, zone: "example.org", step: "adding a test TXT record", says: "REFUSED", hint: "update-policy" });
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=networking", path: "/kubernetes/:project" });
     // the wildcard's wait is said even without a CA domain
     expect(await screen.findByText(/waiting for the wildcard certificate/)).toBeInTheDocument();
     const t = within(await screen.findByRole("table", { name: "Certificates" }));

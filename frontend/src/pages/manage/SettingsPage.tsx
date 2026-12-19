@@ -35,6 +35,28 @@ import { useApi } from "../../useApi";
 import { useHashScroll } from "../../hashScroll";
 import { setCephMaintenance, setInstanceName, setKubernetes, setReplication } from "../../serverInfo";
 import Notifications from "./Notifications";
+import { useLocation, useNavigate } from "react-router";
+
+// Settings in tabs (D115 U2.7): one long page outgrew itself. The tab follows the
+// address's #anchor, so links to a section (#notifications, #kubernetes) still land.
+const TABS = [
+  { id: "general", label: "General" },
+  { id: "alerts", label: "Alerts" },
+  { id: "notifications", label: "Notifications" },
+  { id: "sign-in", label: "Sign-in" },
+  { id: "features", label: "Features (beta)" },
+  { id: "host-devices", label: "Host devices" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+const ANCHORS: Record<string, Tab> = {
+  kubernetes: "features",
+  "ceph-maintenance": "features",
+  "disaster-recovery": "features",
+};
+const tabOf = (hash: string): Tab => {
+  const h = hash.replace(/^#/, "");
+  return TABS.find((t) => t.id === h)?.id ?? ANCHORS[h] ?? (h.startsWith("alert") ? "alerts" : "general");
+};
 
 /** How long ago a timestamp (seconds) was, roughly. */
 const age = (t: number) => {
@@ -55,7 +77,11 @@ export default function SettingsPage() {
   const { version } = useActions();
   const s = useApi(`settings:host-devices:${version}`, fetchHostDeviceSettings);
   const al = useApi(`settings:alerts:${version}`, fetchAlertSettings);
-  useHashScroll(al.data);
+  const { hash } = useLocation();
+  const go = useNavigate();
+  const tab = tabOf(hash);
+  // a tab's own anchor just picks the tab; only a section inside one scrolls (review)
+  useHashScroll(TABS.some((t) => `#${t.id}` === hash) ? null : al.data);
   if (!access.clusterAdmin) return <p role="alert">Settings need the cluster admin role.</p>;
   return (
     <>
@@ -64,17 +90,37 @@ export default function SettingsPage() {
         Saved here, a setting wins over the config file&apos;s <code>[alerts]</code> and <code>[host_devices]</code> sections;{" "}
         <strong>Use the config file</strong> goes back to it.
       </p>
-      {s.error && <p role="alert">{s.error}</p>}
-      {!s.data && !s.error && <p role="status">Loading…</p>}
-      {al.error && <p role="alert">{al.error}</p>}
-      <General />
-      {al.data && <Alerts key={JSON.stringify(al.data)} s={al.data} />}
-      <SignIn />
-      <Kubernetes />
-      <CephMaintenance />
-      <Replication />
-      <Notifications />
-      {s.data && <HostDevices key={JSON.stringify(s.data)} s={s.data} />}
+      <nav className="tabs" aria-label="Settings sections">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => void go({ hash: t.id }, { replace: true })}>
+            {t.label}
+          </button>
+        ))}
+      </nav>
+      {tab === "general" && <General />}
+      {tab === "alerts" && (
+        <>
+          {al.error && <p role="alert">{al.error}</p>}
+          {!al.data && !al.error && <p role="status">Loading…</p>}
+          {al.data && <Alerts key={JSON.stringify(al.data)} s={al.data} />}
+        </>
+      )}
+      {tab === "notifications" && <Notifications />}
+      {tab === "sign-in" && <SignIn />}
+      {tab === "features" && (
+        <>
+          <Kubernetes />
+          <CephMaintenance />
+          <Replication />
+        </>
+      )}
+      {tab === "host-devices" && (
+        <>
+          {s.error && <p role="alert">{s.error}</p>}
+          {!s.data && !s.error && <p role="status">Loading…</p>}
+          {s.data && <HostDevices key={JSON.stringify(s.data)} s={s.data} />}
+        </>
+      )}
     </>
   );
 }

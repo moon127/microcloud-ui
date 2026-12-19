@@ -11,20 +11,43 @@ import { featuresOn } from "./experimental";
 import { DEFAULT_NAME, useExperimental, useInstanceName, useKubernetes, useReplication } from "./serverInfo";
 
 // who sees each page: everyone, a global role ("cluster"), or a cluster admin (D81)
-const NAV: { to: string; label: string; end?: boolean; who?: "cluster" | "admin" }[] = [
-  { to: "/", label: "Overview", end: true },
-  { to: "/instances", label: "Instances" },
-  { to: "/profiles", label: "Profiles" },
-  { to: "/images", label: "Images" },
-  { to: "/projects", label: "Projects" },
-  { to: "/storage", label: "Storage", who: "cluster" },
-  { to: "/ceph", label: "Ceph", who: "cluster" },
-  { to: "/networks", label: "Networks" },
-  { to: "/operations", label: "Operations" },
-  { to: "/alerts", label: "Alerts" },
-  { to: "/audit", label: "Audit" },
-  { to: "/users", label: "Users", who: "admin" },
-  { to: "/settings", label: "Settings", who: "admin" },
+type Item = { to: string; label: string; end?: boolean; who?: "cluster" | "admin"; badge?: "beta" | "experimental" };
+// the menu in groups, on the left (owner, 2026-12-19, D115 U2.6): it outgrew one row
+const NAV: { group: string; items: Item[] }[] = [
+  {
+    group: "",
+    items: [
+      { to: "/", label: "Overview", end: true },
+      { to: "/alerts", label: "Alerts" },
+    ],
+  },
+  {
+    group: "Compute",
+    items: [
+      { to: "/instances", label: "Instances" },
+      { to: "/profiles", label: "Profiles" },
+      { to: "/images", label: "Images" },
+    ],
+  },
+  {
+    group: "Storage",
+    items: [
+      { to: "/storage", label: "Storage pools", who: "cluster" },
+      { to: "/ceph", label: "Ceph", who: "cluster" },
+    ],
+  },
+  { group: "Networking", items: [{ to: "/networks", label: "Networks" }] },
+  { group: "Beta", items: [] }, // the betas switched on, below
+  {
+    group: "Manage",
+    items: [
+      { to: "/projects", label: "Projects" },
+      { to: "/users", label: "Users", who: "admin" },
+      { to: "/operations", label: "Operations" },
+      { to: "/audit", label: "Audit" },
+      { to: "/settings", label: "Settings", who: "admin" },
+    ],
+  },
 ];
 
 export default function Layout() {
@@ -37,10 +60,34 @@ export default function Layout() {
   const trying = featuresOn(useExperimental()).flatMap((f) => (f.nav ? [f.nav] : []));
   const kube = useKubernetes();
   const dr = useReplication() && access.cluster;
+  const sees = (n: Item) => !n.who || (n.who === "cluster" ? access.cluster : access.clusterAdmin);
+  const platform: Item[] = [
+    ...(kube ? [{ to: "/kubernetes", label: "Kubernetes", badge: "beta" as const }] : []),
+    ...(dr ? [{ to: "/disaster-recovery", label: "Disaster recovery", badge: "beta" as const }] : []),
+  ];
+  // experimental features switched on (D101), in their own group
+  const groups = [
+    ...NAV.map((g) => ({ ...g, items: g.group === "Beta" ? platform : g.items })),
+    { group: "Experimental", items: trying.map((n): Item => ({ ...n, badge: "experimental" })) },
+  ]
+    .map((g) => ({ ...g, items: g.items.filter(sees) }))
+    .filter((g) => g.items.length > 0);
   return (
-    <>
-      <header className="topbar">
-        <strong>
+    <div className="shell">
+      {/* focuses the page without changing the address: Settings' tab follows its #hash (review) */}
+      <a
+        href="#main"
+        className="skip-link"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+      >
+        Skip to the page
+      </a>
+      <aside className="sidebar">
+        <Link to="/" className="brand">
+          <strong>
           {name === DEFAULT_NAME ? (
             DEFAULT_NAME
           ) : (
@@ -48,32 +95,51 @@ export default function Layout() {
               {name} <span className="muted">· {DEFAULT_NAME}</span>
             </>
           )}
-        </strong>
-        <nav aria-label="Main">
-          {NAV.filter((n) => !n.who || (n.who === "cluster" ? access.cluster : access.clusterAdmin)).map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end}>
-              {n.label}
-            </NavLink>
-          ))}
-          {kube && (
-            <NavLink to="/kubernetes" title="Beta: supported, but tested live less than the rest">
-              Kubernetes <span className="beta-badge">beta</span>
-            </NavLink>
-          )}
-          {dr && (
-            <NavLink to="/disaster-recovery" title="Beta: supported, but tested live less than the rest">
-              Disaster recovery <span className="beta-badge">beta</span>
-            </NavLink>
-          )}
-          {/* experimental features switched on (D101) */}
-          {trying
-            .filter((n) => !n.who || (n.who === "cluster" ? access.cluster : access.clusterAdmin))
-            .map((n) => (
-              <NavLink key={n.to} to={n.to} title="Experimental: may change or go away">
-                {n.label} <span className="experimental-badge">experimental</span>
+          </strong>
+        </Link>
+      <nav aria-label="Main">
+        {groups.map((g) => (
+          // labelled by its visible heading; the first, unheaded, isn't a group (review)
+          <div
+            key={g.group || "top"}
+            className="nav-group"
+            role={g.group ? "group" : undefined}
+            aria-labelledby={g.group ? `nav-${g.group}` : undefined}
+          >
+            {g.group && (
+              <div className="nav-heading" id={`nav-${g.group}`}>
+                {g.group}
+              </div>
+            )}
+            {g.items.map((n) => (
+              <NavLink
+                key={n.to}
+                to={n.to}
+                end={n.end}
+                title={
+                  n.badge === "beta"
+                    ? "Beta: supported, but tested live less than the rest"
+                    : n.badge === "experimental"
+                      ? "Experimental: may change or go away"
+                      : undefined
+                }
+              >
+                {n.label}
+                {n.badge && (
+                  <>
+                    {" "}
+                    <span className={`${n.badge}-badge`}>{n.badge}</span>
+                  </>
+                )}
               </NavLink>
             ))}
-        </nav>
+          </div>
+        ))}
+      </nav>
+      </aside>
+      <div className="page">
+      <header className="topbar">
+
         <label className="project">
           Project{" "}
           <select value={project} onChange={(e) => setProject(e.target.value)}>
@@ -101,10 +167,11 @@ export default function Layout() {
         </span>
       </header>
       <AlertNotices center={alerts} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <Outlet />
       </main>
-    </>
+      </div>
+    </div>
   );
 }
 

@@ -19,7 +19,7 @@ export default function ComposePage() {
         Import a Compose file <span className="beta-badge" title="Beta: supported, but tested live less than the rest">beta</span>
       </h1>
       <p>
-        <Link to={`/kubernetes/${encodeURIComponent(project)}`}>Kubernetes in {project}</Link>
+        <Link to={`/kubernetes/${encodeURIComponent(project)}?tab=apps`}>Kubernetes in {project}</Link>
       </p>
       {stacks.error && <p role="alert">{stacks.error}</p>}
       {!access.can(project, "manage") ? (
@@ -89,7 +89,7 @@ function Import({ project, stacks }: { project: string; stacks: string[] }) {
         });
         setDone((d) => [...d, s.name]);
       }
-      navigate(`/kubernetes/${encodeURIComponent(project)}`);
+      navigate(`/kubernetes/${encodeURIComponent(project)}?tab=apps`);
     }).finally(() => setBusy(false));
   };
 

@@ -408,9 +408,9 @@ Upgrading usually needs nothing beyond the usual steps. Note:
   (**Backup**).
 - **To 0.7.0 or later, if you used Ceph care** (Ceph maintenance's name before 0.7.0,
   `[experimental] features = ["cephcare"]`): it's now **Ceph maintenance (beta)**, a
-  **Maintenance** tab on the Ceph page, switched on once at the first start; after that
-  the line is ignored and can be removed, and it's switched on or off on the **Settings**
-  page. Its keys stay where they are. Its alerts move from the rule *Experimental
+  **Maintenance** tab on the Ceph page (now **Health & space**), switched on once at the
+  first start; after that the line is ignored and can be removed, and it's switched on or
+  off on **Settings → Features (beta)**. Its keys stay where they are. Its alerts move from the rule *Experimental
   features* to *Ceph maintenance*: a config file that switches off `experimental` under
   `[alerts] disabled` should name `ceph_maintenance` too (a warning at start says so).
 - **If you made Ceph care's key on an edge build before 0.6.5:** that key can also start

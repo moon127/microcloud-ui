@@ -32,7 +32,7 @@ export default function TemplatesPage() {
         Templates <span className="beta-badge" title="Beta: supported, but tested live less than the rest">beta</span>
       </h1>
       <p>
-        <Link to={`/kubernetes/${q}`}>Kubernetes in {project}</Link>
+        <Link to={`/kubernetes/${q}?tab=apps`}>Kubernetes in {project}</Link>
       </p>
       {list.error && <p role="alert">{list.error}</p>}
       {!access.can(project, "manage") ? (
@@ -112,7 +112,7 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
         {result.deployed.length > 0 && (
           <p>
             Deployed into {stack}: {result.deployed.join(", ")}. They start on their own;{" "}
-            <Link to={`/kubernetes/${encodeURIComponent(project)}`}>the cluster&apos;s page</Link> shows them.
+            <Link to={`/kubernetes/${encodeURIComponent(project)}?tab=apps`}>the cluster&apos;s Apps tab</Link> shows them.
           </p>
         )}
         {result.failed && (

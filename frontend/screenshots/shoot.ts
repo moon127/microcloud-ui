@@ -142,7 +142,7 @@ export const PAGES: {
       await d.getByText("README.txt").waitFor();
     },
   },
-  { file: "settings.png", path: "/settings", wait: "Folder browser", full: true },
+  { file: "settings.png", path: "/settings#host-devices", wait: "Folder browser", full: true },
   // sending alerts out (D94): the channels, and adding one
   { file: "notifications.png", path: "/settings#notifications", wait: "on-call phone" },
   {
@@ -247,18 +247,18 @@ export const PAGES: {
   { file: "users.png", path: "/users", wait: "ops-oncall" },
   { file: "audit.png", path: "/audit", wait: "before-upgrade" },
   { file: "k3s-cluster.png", path: "/kubernetes/lab", wait: "apps-3", full: true, kubernetes: true },
-  { file: "k3s-letsencrypt.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("button", { name: "Change Let's Encrypt" }).click(); await t.getByRole("region", { name: "Web address" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
-  { file: "k3s-restore.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByText("etcd snapshots and restoring one").click(); await t.getByRole("table", { name: "etcd snapshots" }).getByRole("button", { name: "Restore" }).nth(1).click(); await t.getByRole("dialog").waitFor(); }, kubernetes: true },
+  { file: "k3s-letsencrypt.png", path: "/kubernetes/lab?tab=networking", wait: "Addresses and web", prepare: async (t) => { await t.getByRole("button", { name: "Change Let's Encrypt" }).click(); await t.getByRole("region", { name: "Web address" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
+  { file: "k3s-restore.png", path: "/kubernetes/lab?tab=maintenance", wait: "Addresses and web", prepare: async (t) => { await t.getByText("etcd snapshots and restoring one").click(); await t.getByRole("table", { name: "etcd snapshots" }).getByRole("button", { name: "Restore" }).nth(1).click(); await t.getByRole("dialog").waitFor(); }, kubernetes: true },
   { file: "ceph-maintenance-health.png", path: "/ceph/maintenance", wait: "Right now", cephMaintenance: true },
   { file: "ceph-maintenance-space.png", path: "/ceph/maintenance", wait: "Space and balance", prepare: async (t) => { await t.getByRole("region", { name: "Space and balance" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, cephMaintenance: true },
   { file: "ceph-maintenance-suggest.png", path: "/ceph/maintenance", wait: "Suggestions", user: "auditor", prepare: async (t) => { await t.getByRole("heading", { name: "Suggestions" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, cephMaintenance: true },
   { file: "ceph-maintenance-actions.png", path: "/ceph/maintenance", wait: "Run it from here", prepare: async (t) => { await t.getByRole("region", { name: "Actions" }).evaluate((el) => el.scrollIntoView({ block: "center" })); }, cephMaintenance: true },
   { file: "ceph-maintenance-connection.png", path: "/ceph/maintenance", wait: "HEALTH_WARN, running", prepare: async (t) => { await t.getByRole("region", { name: "Connection" }).evaluate((el) => el.scrollIntoView({ block: "end" })); }, cephMaintenance: true },
   { file: "k3s-health.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("region", { name: "Health" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
-  { file: "k3s-capacity.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { await t.getByRole("region", { name: "Capacity" }).getByText("Insufficient memory", { exact: false }).waitFor(); await t.getByRole("region", { name: "Capacity" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
-  { file: "k3s-hotpods.png", path: "/kubernetes/lab", wait: "apps-3", prepare: async (t) => { const s = t.getByRole("region", { name: "What pods use" }); await s.getByText("near its limit").waitFor(); await s.evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
+  { file: "k3s-capacity.png", path: "/kubernetes/lab?tab=capacity", wait: "Addresses and web", prepare: async (t) => { await t.getByRole("region", { name: "Capacity" }).getByText("Insufficient memory", { exact: false }).waitFor(); await t.getByRole("region", { name: "Capacity" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
+  { file: "k3s-hotpods.png", path: "/kubernetes/lab?tab=capacity", wait: "Addresses and web", prepare: async (t) => { const s = t.getByRole("region", { name: "What pods use" }); await s.getByText("near its limit").waitFor(); await s.evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
   { file: "k3s-app-usage.png", path: "/kubernetes/lab/apps/shop/web", wait: "listening on :8080", prepare: async (t) => { await t.getByText("Use over time").last().click(); await t.getByRole("figure", { name: "Memory (working set)" }).waitFor(); await t.getByRole("table", { name: "Pods" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },
-  { file: "k3s-clusters.png", path: "/kubernetes", wait: "203.0.113.65", full: true, kubernetes: true },
+  { file: "k3s-clusters.png", path: "/kubernetes?tab=setup", wait: "203.0.113.65", full: true, kubernetes: true },
   { file: "k3s-app.png", path: "/kubernetes/lab/apps/shop/web", wait: "listening on :8080", kubernetes: true },
   { file: "k3s-job.png", path: "/kubernetes/lab/apps/shop/backup", wait: "wrote /backups", kubernetes: true },
   { file: "k3s-helm.png", path: "/kubernetes/lab/helm", wait: "podinfo", prepare: async (t) => { await t.getByRole("button", { name: "hello" }).click(); await t.getByText("Happy Helming!", { exact: false }).waitFor(); }, kubernetes: true },
@@ -271,7 +271,8 @@ export const PAGES: {
     prepare: async (t) => {
       await t.getByRole("button", { name: "Shell in web-5c9f8d7b6d-q4xzt" }).click();
       await t.getByRole("button", { name: "Open shell" }).click();
-      await t.locator(".xterm-rows").getByText("healthz").waitFor();
+      await t.getByText("Connected.").waitFor();
+      await t.waitForTimeout(3000); // the demo session types its lines in
       await t.getByRole("table", { name: "Pods" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
     },
     kubernetes: true,

@@ -57,7 +57,7 @@ function FormPage({ project, editing }: { project: string; editing?: AppDetail }
         {editing ? `Edit ${editing.name}` : "Deploy an app"} <span className="beta-badge" title="Beta: supported, but tested live less than the rest">beta</span>
       </h1>
       <p>
-        <Link to={`/kubernetes/${q}`}>Kubernetes in {project}</Link>
+        <Link to={`/kubernetes/${q}?tab=apps`}>Kubernetes in {project}</Link>
         {editing && (
           <>
             {" "}

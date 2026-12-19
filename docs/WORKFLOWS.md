@@ -230,7 +230,7 @@ You don't need to know the member's folders:
 - **Or a filesystem mounted on the member** lists its mounts (NFS shares, SAN volumes,
   extra disks), from the member's node_exporter. Members without node_exporter show none.
 - **Browse the member…** (when a cluster admin has switched the folder browser on, under
-  **Settings**) opens the member's folders. Click a folder to go in, a file to choose it,
+  **Settings → Host devices**) opens the member's folders. Click a folder to go in, a file to choose it,
   or **Use** for the folder shown. The first listing on a member takes a few seconds: it
   starts that member's helper.
 
@@ -246,7 +246,7 @@ What the browser shows:
 - Other filesystems mounted on the member (an NFS share, `/boot`) appear once you open
   them: the helper mounts each on the way, read-only.
 
-**Setting it up (cluster admin):** **Settings → Folder browser → Switch on**. The app
+**Setting it up (cluster admin):** **Settings → Host devices → Folder browser → Switch on**. The app
 creates an LXD project (`mcui-server` by default) and, on first use on each member, a
 small Alpine container there (64 MiB, no network, the member's `/` mounted read-only).
 They stop after 10 idle minutes. **Switch off and remove the helpers** deletes them, their
@@ -297,7 +297,7 @@ Both kinds are added and removed at once, even while the instance runs (checked 
 - The **Move** dialog names the instance's host devices when you choose another member.
 
 **Hidden folders:** project admins can't attach a path inside the folders a cluster admin
-hides, or a folder containing one, such as `/` or `/var` (**Settings**; by default `/home`, `/etc`, `/var/snap`, `/run` and other system
+hides, or a folder containing one, such as `/` or `/var` (**Settings → Host devices**; by default `/home`, `/etc`, `/var/snap`, `/run` and other system
 folders). The app refuses it on every route, the YAML editor included.
 
 **What LXD insists on in a restricted project** (as every project with project users is):

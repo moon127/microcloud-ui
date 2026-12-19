@@ -59,6 +59,22 @@ const CLUSTER: api.Cluster = {
 const at = (s = session()) => renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project", s });
 
 describe("k3s clusters (D102)", () => {
+  it("puts creating first, with what's ready, and the addresses on their own tab (D115 U2.10)", async () => {
+    vi.spyOn(api, "fetchClusters").mockResolvedValue([]);
+    vi.spyOn(api, "fetchUplinks").mockResolvedValue([{ name: "UP", missing: false, error: "", pools: [] }] as api.Uplink[]);
+    vi.spyOn(api, "fetchNetworks").mockResolvedValue([]);
+    vi.spyOn(api, "fetchDns").mockResolvedValue({ dns: null });
+    vi.spyOn(core, "fetchProjects").mockResolvedValue([{ name: "lab" }] as core.Project[]);
+    renderAt(<ClustersPage />, { url: "/kubernetes" });
+    const ready = await screen.findByRole("list", { name: "Ready for a cluster" });
+    expect(ready).toHaveTextContent("✗ An address pool for clusters' APIs (recommended)");
+    expect(ready).toHaveTextContent("– DNS for Let's Encrypt certificates (optional)");
+    expect(screen.getByText(/Choose a project first/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Set up addresses" }));
+    expect(screen.getByRole("button", { name: "Addresses and DNS" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("region", { name: "Create a cluster" })).toBeNull();
+  });
+
   it("lists clusters and starts one in a project without", async () => {
     vi.spyOn(api, "fetchClusters").mockResolvedValue([CLUSTER]);
     vi.spyOn(api, "fetchUplinks").mockResolvedValue([]);
@@ -153,7 +169,7 @@ describe("k3s clusters (D102)", () => {
     ]);
     const addNet = vi.spyOn(api, "addNetworkPool").mockResolvedValue({ id: 6 });
     const del = vi.spyOn(api, "deletePool").mockResolvedValue({ status: "deleted" });
-    const view = renderAt(<ClustersPage />, { url: "/kubernetes" });
+    const view = renderAt(<ClustersPage />, { url: "/kubernetes?tab=setup" });
     const table = within(await screen.findByRole("table", { name: "Pools on UP" }));
     const rows = table.getAllByRole("row");
     expect(rows[1]).toHaveTextContent("192.0.2.11–192.0.2.49Kubernetes APIsall192.0.2.12");
@@ -229,7 +245,9 @@ describe("k3s clusters (D102)", () => {
     expect(nodes).toHaveTextContent("Ready, v1.37.2+k3s1");
     expect(nodes).toHaveTextContent("not Ready");
     expect(screen.getByText("https://192.0.2.20:6443")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "kubectl" })); // the page's tabs (U2.10)
     expect(await screen.findByRole("link", { name: "The cluster's admin kubeconfig" })).toHaveAttribute("href", "/api/kubernetes/projects/lab/cluster/kubeconfig");
+    fireEvent.click(screen.getByRole("button", { name: "Maintenance" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete the cluster" }));
     const d = within(screen.getByRole("dialog"));
     fireEvent.click(d.getByLabelText(/Keep its volumes/)); // off: they go too
@@ -238,10 +256,27 @@ describe("k3s clusters (D102)", () => {
     await waitFor(() => expect(del).toHaveBeenCalledWith("lab", false));
   });
 
+  it("says on Maintenance what a busy cluster is doing, with its error above the tabs (review)", async () => {
+    vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, state: "upgrading", step: "draining dev-2", error: "dev-2 didn't come back" } });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=maintenance", path: "/kubernetes/:project" });
+    expect(await screen.findByText(/The cluster is being upgraded: draining dev-2/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("dev-2 didn't come back");
+    expect(screen.queryByText(/No upgrade is available/)).toBeNull();
+  });
+
+  it("tells someone who manages no project why they can't make one", async () => {
+    vi.spyOn(api, "fetchClusters").mockResolvedValue([]);
+    vi.spyOn(core, "fetchProjects").mockResolvedValue([{ name: "lab" }] as core.Project[]);
+    renderAt(<ClustersPage />, { url: "/kubernetes", s: session({ user: { username: "vic", role: "viewer" } }) });
+    expect(await screen.findByText("Making a cluster needs the right to manage a project.")).toBeInTheDocument();
+  });
+
   it("offers upgrades, explains them, and follows one", async () => {
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, upgrades: ["v1.37.4+k3s1", "v1.38.2+k3s1"] } });
     const up = vi.spyOn(api, "upgradeCluster").mockResolvedValue({ status: "upgrading" });
     const view = at();
+    expect(await screen.findByText(/k3s v1.38.2\+k3s1 is available: see/)).toBeInTheDocument(); // said on Overview
+    fireEvent.click(screen.getByRole("button", { name: "Maintenance" }));
     const box = within(await screen.findByRole("region", { name: "Upgrades" }));
     expect(box.getByText(/k3s v1.38.2\+k3s1 available/)).toBeInTheDocument();
     fireEvent.click(box.getByRole("button", { name: "Upgrade to v1.38.2+k3s1" }));
@@ -261,12 +296,16 @@ describe("k3s clusters (D102)", () => {
     expect(await screen.findByText(/being upgraded/)).toBeInTheDocument();
     expect(screen.getByText(/draining dev-2…/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Upgrade to/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Maintenance" }));
+    expect(screen.queryByRole("button", { name: /Upgrade to/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete the cluster" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "kubectl" }));
     expect(await screen.findByRole("link", { name: "The cluster's admin kubeconfig" })).toBeInTheDocument();
     v2.unmount();
     // one node: not drained, and the API's pause said
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, nodes: 1, upgrades: ["v1.37.4+k3s1"] } });
     const v3 = at();
+    fireEvent.click(await screen.findByRole("button", { name: "Maintenance" }));
     fireEvent.click(await screen.findByRole("button", { name: "Upgrade to v1.37.4+k3s1" }));
     const d1 = within(screen.getByRole("dialog"));
     expect(d1.queryByText(/drained/)).toBeNull();
@@ -275,7 +314,7 @@ describe("k3s clusters (D102)", () => {
     // a viewer sees it's available, can't start it
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, upgrades: ["v1.37.4+k3s1"] } });
     at(session({ user: { username: "vic", role: "viewer" } }));
-    expect(await screen.findByText(/k3s v1.37.4\+k3s1 available/)).toBeInTheDocument();
+    expect(await screen.findByText(/k3s v1.37.4\+k3s1 is available/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Upgrade to/ })).toBeNull();
   });
 
@@ -308,11 +347,11 @@ describe("k3s clusters (D102)", () => {
     vi.spyOn(core, "fetchProjects").mockResolvedValue([] as core.Project[]);
     vi.spyOn(api, "fetchUplinks").mockResolvedValue([{ name: "UP", missing: false, error: "", pools: [] }]);
     const nets = vi.spyOn(api, "fetchNetworks").mockResolvedValue([]);
-    const view = renderAt(<ClustersPage />, { url: "/kubernetes" });
+    const view = renderAt(<ClustersPage />, { url: "/kubernetes?tab=setup" });
     expect(await screen.findByText("No OVN networks.")).toBeInTheDocument();
     view.unmount();
     nets.mockRejectedValue(new Error("LXD: busy"));
-    renderAt(<ClustersPage />, { url: "/kubernetes" });
+    renderAt(<ClustersPage />, { url: "/kubernetes?tab=setup" });
     expect(await screen.findByText("LXD: busy")).toBeInTheDocument();
   });
 
@@ -322,7 +361,7 @@ describe("k3s clusters (D102)", () => {
     vi.spyOn(api, "fetchUplinks").mockResolvedValue([]);
     const got = vi.spyOn(api, "fetchDns").mockResolvedValue({ dns: null });
     const set = vi.spyOn(api, "setDns").mockResolvedValue({ status: "set" });
-    renderAt(<ClustersPage />, { url: "/kubernetes" });
+    renderAt(<ClustersPage />, { url: "/kubernetes?tab=setup" });
     const r = within(await screen.findByRole("region", { name: "DNS for Let's Encrypt" }));
     expect(await r.findByText("None set.")).toBeInTheDocument();
     fireEvent.click(r.getByRole("button", { name: "Set one" }));

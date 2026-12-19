@@ -112,8 +112,8 @@ that's up to an hour.
 
 ## Turn it on
 
-On **each** MicroCloud's microcloud-ui, a cluster admin opens **Settings**, finds
-**Disaster recovery**, and ticks the box. The
+On **each** MicroCloud's microcloud-ui, a cluster admin opens **Settings → Features
+(beta)** and ticks **Disaster recovery**. The
 menu gets a **Disaster recovery** entry, and each project's page a **Disaster recovery**
 section. Untick it to switch it off: LXD keeps copying, and the app stops watching and
 alerting.
@@ -226,7 +226,9 @@ here: remove it with `lxc cluster link delete`.
 ## Protect a project
 
 1. On **A**, open the project's page and choose **Protect this project** in its
-   **Disaster recovery** section. Choose the linked MicroCloud and how often to copy (not
+   **Disaster recovery** section. Or, once a MicroCloud is linked, on the Disaster
+   recovery page under **Projects**: choose it in **Protect a project**, then
+   **Protect…**. Choose the linked MicroCloud and how often to copy (not
    sure? every hour), then **Protect**. If the project isn't restricted, tick **Restrict
    it first, with its snapshots allowed** to keep the other side's rights inside it (LXD
    refuses, and says why, while its instances use privilege, nesting or host devices or
@@ -246,17 +248,17 @@ here: remove it with `lxc cluster link delete`.
    profile (it uses a network or pool B doesn't have), the finished message says which:
    create what it needs, then copy the profile by hand (`lxc profile show` on A, `lxc
    profile edit` on B: see [the commands](#advanced-set-it-up-with-lxds-commands), step 2).
-3. Back on **A**, reopen the project's page. Its Disaster recovery section now says
-   *site-b holds it as a standby now* (until then, *Waiting for site-b to accept it…*).
-   Choose **Finish: make this the live copy and copy now**.
+3. Back on **A**, the project's page (and the Disaster recovery page) show the three
+   steps, ticking off each one done. Once B has accepted it, the third offers **Finish:
+   make this the live copy and copy now**: choose it.
 
 When it's working, A's page shows the project **Protected** with a recent **Last good
 copy**, and B's shows it as a **Standby** with its instances copied. If an instance
 couldn't be copied, A's page names it and says why: see
 [When copies fail](#when-copies-fail).
 
-From then on, A's page offers **Copy now**, **Change schedule** and **Stop protecting**
-for the project. Stopping takes away B's rights on it and stops the copies; the copies on
+From then on, A's page offers **Copy now**, **Change schedule**, **Stand down here** and
+**Stop protecting** for the project, in one row with **Stop protecting** last. Stopping takes away B's rights on it and stops the copies; the copies on
 B stay until removed there (**Stop being a standby** on B makes it an ordinary project).
 
 ## Read the page

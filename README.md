@@ -99,7 +99,7 @@ Uptime Kuma**, PostgreSQL, MariaDB and Valkey.
 - Not yet: GPUs, so media apps transcode in software.
 
 <p>
-  <img src="docs/screenshots/k3s-cluster.png" alt="A cluster's page: nodes, apps and their addresses" width="49%">
+  <img src="docs/screenshots/k3s-cluster.png" alt="A cluster's page: its nodes and health" width="49%">
   <img src="docs/screenshots/k3s-templates.png" alt="App templates" width="49%">
 </p>
 

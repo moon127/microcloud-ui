@@ -3,7 +3,7 @@
 How busy a cluster's nodes are, whether there's room for more pods, and which pods are
 running hot. Back to the [Kubernetes guide](../KUBERNETES.md).
 
-There are three views on the cluster's page, and they answer different questions:
+There are three views on the cluster's page (the nodes on **Overview**, the other two on **Capacity**), and they answer different questions:
 
 | View | Answers | From |
 |---|---|---|
@@ -110,7 +110,7 @@ k3s installs some charts of its own (Traefik, the Gateway API definitions) and
 microcloud-ui adds others (cert-manager, the storage drivers), all through k3s's Helm
 controller. Every minute, microcloud-ui looks at them:
 
-- **A chart that keeps failing** is listed under **Health** on the cluster's page, and
+- **A chart that keeps failing** is listed under **Health** on the cluster's **Overview** tab, and
   after 10 minutes raises a warning. That's a release Helm marked failed, an install whose
   job failed before Helm recorded anything (a wrong repository or version, say), or an
   install or upgrade stuck pending for 3 minutes or more. k3s retries a failing chart at once, for ever, so

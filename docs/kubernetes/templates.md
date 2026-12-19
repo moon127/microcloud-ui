@@ -50,7 +50,7 @@ and `ghcr.io/paperless-ngx/paperless-ngx:3.5`, with their databases.
 
 ## Deploy one
 
-1. On a ready cluster's page, choose **From a template**, then **Use it** on one.
+1. On a ready cluster's **Apps** tab, choose **From a template**, then **Use it** on one.
 2. Answer its questions:
    - **the stack:** a new one, or one of the cluster's (**New stack…** names one);
    - **how it's reached:** a host name (with HTTPS, as in the deploy form) or a MicroCloud

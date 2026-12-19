@@ -38,13 +38,14 @@ describe("navigation by role", () => {
 
   it("viewers see the cluster pages but not Users", () => {
     const links = nav(viewer);
-    expect(links).toEqual(expect.arrayContaining(["Storage", "Ceph", "Alerts"]));
+    expect(links).toEqual(expect.arrayContaining(["Storage pools", "Ceph", "Alerts"]));
     expect(links).not.toContain("Users");
   });
 
   it("project users see only project pages", () => {
     // Alerts for everyone: a project user's shows their projects' (D91)
-    expect(nav(pat)).toEqual(["Overview", "Instances", "Profiles", "Images", "Projects", "Networks", "Operations", "Alerts", "Audit"]);
+    // in the sidebar's groups (D115 U2.6)
+    expect(nav(pat)).toEqual(["Overview", "Alerts", "Instances", "Profiles", "Images", "Networks", "Projects", "Operations", "Audit"]);
     expect(screen.getByRole("link", { name: "pat" })).toHaveAttribute("href", "/account");
   });
 });

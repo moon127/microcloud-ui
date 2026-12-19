@@ -224,8 +224,10 @@ Have a look round:
   in over the first few minutes, as history is collected.
 - **Storage**, **Networks**, **Ceph** and **OVN:** your pools, volumes and networks, with
   their health.
-- **Settings** (cluster admins): this installation's name, alert thresholds, sign-in
-  options, and switching on Kubernetes.
+- **Settings** (cluster admins), in tabs: **General** (this installation's name),
+  **Alerts** (rules and thresholds), **Notifications** (where alerts are sent),
+  **Sign-in**, **Features (beta)** (Kubernetes, Ceph maintenance, disaster recovery) and
+  **Host devices**.
 
 Some panels stay empty until you switch on two optional extras: **host metrics**
 (each member's disks, memory and network) and **Ceph's metrics** (latency, the busiest

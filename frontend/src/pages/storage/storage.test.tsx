@@ -33,6 +33,20 @@ function routes(url: string, s = session()) {
   );
 }
 
+describe("the pools' space (D115 U2.9)", () => {
+  it("shows each member's, once for a shared pool", async () => {
+    vi.spyOn(api, "fetchStoragePools").mockResolvedValue([
+      { name: "local", driver: "zfs", status: "Created", description: "", space: { m1: { used: 92, total: 100 }, m2: { used: 50, total: 100 } } },
+      { name: "remote", driver: "ceph", status: "Created", description: "", space: { m1: { used: 1024, total: 4096 }, m2: { used: 1024, total: 4096 } } },
+      { name: "new", driver: "dir", status: "Created", description: "" },
+    ]);
+    routes("/storage");
+    expect(await screen.findByText(/m1: 92\.0%/)).toBeInTheDocument();
+    expect(screen.getByText(/m2: 50\.0%/)).toBeInTheDocument();
+    expect(screen.getAllByText(/^25\.0% \(/)).toHaveLength(1);
+  });
+});
+
 describe("pool request builder", () => {
   it("splits cluster-wide and per-member keys for local drivers", () => {
     const f = {

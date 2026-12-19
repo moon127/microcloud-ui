@@ -44,17 +44,22 @@ any change. Tick items off here as they land.
 
 ## U2: finding things
 
-- [ ] U2.6 **A left sidebar** (3): Overview; Compute (instances, profiles, images); Storage
+- [x] U2.6 **A left sidebar** (3): Overview; Compute (instances, profiles, images); Storage
   (pools, Ceph); Networks; Kubernetes; Disaster recovery; Alerts; Admin (projects, users,
-  audit, operations); Settings last.
-- [ ] U2.7 **Settings in tabs**; the Alerts page gets "Where alerts go" (the channels).
-- [ ] U2.8 **A health strip on the Overview:** members, Ceph, OVN, alerts, disaster recovery
+  audit, operations); Settings last. *Done, adjusted in review:* Overview and Alerts on top;
+  Compute; Storage ("Storage pools", Ceph); Networking; **Beta** (Kubernetes, Disaster
+  recovery); Manage (Projects, Users, Operations, Audit, Settings); a skip-to-page link.
+- [x] U2.7 **Settings in tabs**; the Alerts page gets "Where alerts go" (the channels).
+- [x] U2.8 **A health strip on the Overview:** members, Ceph, OVN, alerts, disaster recovery
   (oldest copy), Kubernetes; the members' Warnings link to the warnings.
-- [ ] U2.9 **Space used per storage pool** (and per member for local pools), matching what
+- [x] U2.9 **Space used per storage pool** (and per member for local pools), matching what
   pool alerts say; the Overview's Disk column says it's the host's disk.
-- [ ] U2.10 **Kubernetes:** the landing page leads with "Create a cluster" and a readiness
+- [x] U2.10 **Kubernetes:** the landing page leads with "Create a cluster" and a readiness
   checklist; address pools and DNS in their own setup view; the cluster page in tabs.
-- [ ] U2.11 **Disaster recovery:** protect from the disaster recovery page; a step indicator
+  *Done:* the landing page's own tabs (Clusters | Addresses and DNS, `?tab=setup`: not a
+  route, which a project named "setup" would shadow); the cluster page's tabs by `?tab=`,
+  which the upgrade-stopped and image-update alerts link to.
+- [x] U2.11 **Disaster recovery:** protect from the disaster recovery page; a step indicator
   across the two sites; the familiar words beside the buttons ("Take over here
   (failover)"); each project's actions in one row, dangerous ones last.
 

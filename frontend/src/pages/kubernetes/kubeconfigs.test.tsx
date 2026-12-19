@@ -27,7 +27,7 @@ const CLUSTER: api.Cluster = {
   created_at: 0,
   nodes_live: [],
 };
-const at = { url: "/kubernetes/lab", path: "/kubernetes/:project" };
+const at = { url: "/kubernetes/lab?tab=access", path: "/kubernetes/:project" };
 const T = 1765000000;
 
 describe("k3s per-user kubeconfigs (D102, K5f)", () => {

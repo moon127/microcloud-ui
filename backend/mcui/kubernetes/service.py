@@ -464,7 +464,7 @@ class K3s:
         # switched off while it was checked: nothing made (no await from here to the
         # insert, so off and a new cluster can't both happen: D105 review)
         if not self.enabled():
-            raise Problem("Kubernetes was switched off (Settings)")
+            raise Problem("Kubernetes was switched off (Settings → Features (beta))")
         now = self.clock()
         try:
             self._insert(project, spec, user, now)
@@ -2382,7 +2382,7 @@ class K3s:
                         title=f"The k3s upgrade of {p}'s cluster to {target} stopped part-way",
                         detail="Some nodes run the new version, some the old: upgrade to "
                         f"{target} again to carry on. {row['error']}"[:1000],
-                        link=f"/kubernetes/{p}",
+                        link=f"/kubernetes/{p}?tab=maintenance",
                         project=p,
                     )
                 )
@@ -2411,7 +2411,7 @@ class K3s:
                         "a failing chart at once, which loads the cluster's nodes. Its reason "
                         "is on the cluster's Helm charts list (Kubernetes guide: "
                         "troubleshooting).",
-                        link=f"/kubernetes/{p}",
+                        link=f"/kubernetes/{p}?tab=apps",
                         project=p,
                         data={"chart": f["chart"], "status": f["status"]},
                     )
@@ -3048,7 +3048,7 @@ class K3s:
             title=f"Newer images for {len(due)} app{'s' if len(due) > 1 else ''} in "
             f"{project}'s cluster",
             detail=("; ".join(lines) + more)[:1000],
-            link=f"/kubernetes/{project}",
+            link=f"/kubernetes/{project}?tab=apps",
             project=project,
             data={"apps": sorted(due)},
         )

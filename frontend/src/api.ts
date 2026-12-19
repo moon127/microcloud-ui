@@ -1007,6 +1007,8 @@ export interface StoragePool {
   /** how many objects use it */
   used_by?: number;
   locations?: string[];
+  /** each member's space, as the collector last read it (global roles; D115 U2.9) */
+  space?: Record<string, { used: number; total: number }>;
 }
 
 export const fetchStoragePools = () => api<StoragePool[]>("/api/storage-pools");

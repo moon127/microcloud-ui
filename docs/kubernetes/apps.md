@@ -48,7 +48,7 @@ web app, its database and its cache, say. In Kubernetes it's a namespace.
   Most apps never notice. microcloud-ui deploys only into stacks it made, never into
   `default` or a namespace made some other way.
 
-**Delete a stack…** on the cluster's page deletes one, with its stack secrets. Delete stays
+**Delete a stack…** on the cluster's **Apps** tab deletes one, with its stack secrets. Delete stays
 off until you've ticked what goes with it:
 - **Delete its apps too**, if it has apps (it names them, including any made some other
   way). Everything in its namespace goes.
@@ -59,7 +59,7 @@ with it.
 
 ## Deploy an app
 
-On a ready cluster's page, **Deploy an app** (cluster admins) asks for:
+On a ready cluster's **Apps** tab, **Deploy an app** (cluster admins) asks for:
 
 - **The stack** (an existing one, or a new name), **the app's name** and **its image**
   (`nginx:1.29`, `ghcr.io/owner/app:2`).
@@ -351,7 +351,7 @@ nothing changes until you choose.
   is only mentioned: it often needs an upgrade step (a database's data, Nextcloud one
   major at a time), so read its release notes and use **Update image** yourself. Tags with
   a suffix compare with the same suffix (`16-alpine` → `17-alpine`).
-- The cluster's page marks each app's image ("a new build", "1.29.0 out"), and an **info
+- The cluster's **Apps** tab marks each app's image ("a new build", "1.29.0 out"), and an **info
   alert** names the apps with updates.
 
 Registries: Docker Hub, GitHub (GHCR), Quay and any registry that speaks the standard
@@ -360,7 +360,7 @@ ever sent to its own registry. Docker Hub doesn't count these checks as pulls.
 
 ## Import a Docker Compose file
 
-**Import a Compose file** (on the cluster's page, beside **Deploy an app**) takes a
+**Import a Compose file** (on the cluster's **Apps** tab, beside **Deploy an app**) takes a
 `docker-compose.yml`, pasted or chosen, and shows each service as the app it would
 become: its image, its variables (tick **Secret** for those that are), its volume's size,
 its config files, and anything it couldn't bring across, with the reason.

@@ -33,6 +33,23 @@ const settings = (over: Partial<api.HostDeviceSettings> = {}): api.HostDeviceSet
 const dialog = () => within(screen.getByRole("dialog"));
 
 describe("SettingsPage (D87)", () => {
+  it("is in tabs, chosen by the address's #anchor; old anchors land on theirs (D115 U2.7)", async () => {
+    vi.spyOn(api, "fetchGeneralSettings").mockResolvedValue({ name: "microcloud-ui", default: "microcloud-ui" });
+    vi.spyOn(api, "fetchKubernetesSetting").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "fetchCephMaintenanceSetting").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "fetchReplicationSetting").mockReturnValue(new Promise(() => {}));
+    const a = renderAt(<SettingsPage />, { url: "/settings" });
+    const tabs = within(screen.getByRole("navigation", { name: "Settings sections" }));
+    expect(tabs.getByRole("button", { name: "General" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByRole("region", { name: "General" })).toBeInTheDocument();
+    fireEvent.click(tabs.getByRole("button", { name: "Features (beta)" }));
+    expect(await screen.findByRole("region", { name: "Kubernetes" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "General" })).toBeNull();
+    a.unmount();
+    renderAt(<SettingsPage />, { url: "/settings#disaster-recovery" });
+    expect(await screen.findByRole("region", { name: "Disaster recovery" })).toBeInTheDocument();
+  });
+
   it("is for cluster admins only", () => {
     renderAt(<SettingsPage />, { s: session({ user: { username: "v", role: "viewer" } }) });
     expect(screen.getByRole("alert")).toHaveTextContent("Settings need the cluster admin role.");
@@ -41,7 +58,7 @@ describe("SettingsPage (D87)", () => {
   it("edits the hidden folders", async () => {
     vi.spyOn(api, "fetchHostDeviceSettings").mockResolvedValue(settings());
     const upd = vi.spyOn(api, "updateHostDeviceSettings").mockResolvedValue(settings());
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#host-devices" });
     const box = await screen.findByLabelText("Hidden folders");
     expect(box).toHaveValue("/home\n/etc");
     expect(screen.getByText(/Now: built-in default\./)).toBeInTheDocument();
@@ -65,7 +82,7 @@ describe("SettingsPage (D87)", () => {
       settings({ hidden_source: "app", browse: true, browse_source: "app", config_hidden: ["/x"], config_browse: false }),
     );
     const upd = vi.spyOn(api, "updateHostDeviceSettings").mockResolvedValue(settings());
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#host-devices" });
     fireEvent.click(await screen.findByRole("button", { name: "Use the config file" }));
     expect(upd).toHaveBeenCalledWith({ reset_hidden: true });
     fireEvent.click(screen.getByRole("button", { name: "Use the config file (off)" }));
@@ -75,7 +92,7 @@ describe("SettingsPage (D87)", () => {
   it("switches the browser on and off, showing its helpers", async () => {
     const get = vi.spyOn(api, "fetchHostDeviceSettings").mockResolvedValue(settings());
     const upd = vi.spyOn(api, "updateHostDeviceSettings").mockResolvedValue(settings());
-    const a = renderAt(<SettingsPage />);
+    const a = renderAt(<SettingsPage />, { url: "/settings#host-devices" });
     expect(await screen.findByText(/^Project/)).toHaveTextContent("Project mcui-server: not there.");
     fireEvent.click(screen.getByRole("button", { name: "Switch on" }));
     expect(upd).toHaveBeenCalledWith({ browse: true });
@@ -102,7 +119,7 @@ describe("SettingsPage (D87)", () => {
       }),
     );
     const rebuild = vi.spyOn(api, "rebuildBrowserHelpers").mockResolvedValue(settings());
-    const b = renderAt(<SettingsPage />);
+    const b = renderAt(<SettingsPage />, { url: "/settings#host-devices" });
     const table = await screen.findByRole("table", { name: "Browser helpers" });
     expect(table).toHaveTextContent("m1running" + "Alpine 3.24 (default), build 20261127_0052" + "2 h ago");
     expect(table).toHaveTextContent("9 days ago (made again when next used)");
@@ -131,23 +148,23 @@ describe("SettingsPage (D87)", () => {
       [{ project: "mcui-server", error: "LXD away" }, "Helpers unavailable: LXD away"],
     ] as const) {
       get.mockResolvedValue(settings({ browser }));
-      const c = renderAt(<SettingsPage />);
+      const c = renderAt(<SettingsPage />, { url: "/settings#host-devices" });
       expect(await screen.findByText(new RegExp(text.replace(/[.()]/g, "\\$&")))).toBeInTheDocument();
       c.unmount();
     }
     get.mockResolvedValue(settings({ browser: null }));
-    const d = renderAt(<SettingsPage />);
+    const d = renderAt(<SettingsPage />, { url: "/settings#host-devices" });
     await screen.findByLabelText("Hidden folders");
     expect(screen.queryByText(/Project mcui/)).toBeNull();
     d.unmount();
     get.mockRejectedValue(new Error("boom"));
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#host-devices" });
     expect(await screen.findByRole("alert")).toHaveTextContent("boom");
   });
 
   it("switching off with no project yet names the default", async () => {
     vi.spyOn(api, "fetchHostDeviceSettings").mockResolvedValue(settings({ browse: true, browser: null }));
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#host-devices" });
     fireEvent.click(await screen.findByRole("button", { name: "Switch off and remove the helpers" }));
     expect(dialog().getByText(/mcui-server/)).toBeInTheDocument();
   });
@@ -156,7 +173,7 @@ describe("SettingsPage (D87)", () => {
     vi.spyOn(api, "fetchHostDeviceSettings").mockResolvedValue(settings());
     vi.spyOn(api, "fetchSignInSettings").mockResolvedValue({ require_2fa: "off", break_glass: "admin", without_2fa: ["admin", "vic"] });
     const upd = vi.spyOn(api, "updateSignInSettings").mockResolvedValue({ require_2fa: "admins", break_glass: "admin", without_2fa: [] });
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#sign-in" });
     const select = await screen.findByLabelText(/Must sign in with two-factor/);
     expect(screen.getByText(/Without it now: admin, vic/)).toBeInTheDocument();
     expect(screen.getByText(/Break-glass account:/)).toHaveTextContent("Break-glass account: admin");

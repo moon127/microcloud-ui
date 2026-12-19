@@ -118,7 +118,7 @@ features = []   # names of experimental features to switch on; none by default
 An experimental feature may change or be removed, its data with it. Switched off (the
 default), its pages and API don't exist. Unknown names stop the app at start; a feature
 since removed is skipped with a warning. Kubernetes and Ceph maintenance (`k3s` and
-`cephcare`), once experimental, are now switched on or off on the **Settings** page
+`cephcare`), once experimental, are now switched on or off on **Settings → Features (beta)**
 ([upgrading](DEPLOY.md#upgrading-from-older-releases)). There are no experimental
 features at the moment.
 
@@ -132,7 +132,7 @@ the app's database, not the config file; see [`ALERTS.md`](ALERTS.md).
 
 ### `[host_devices]`: what project admins can find and attach
 
-A cluster admin can set both of these in the app too, on **Settings**. A value saved there
+A cluster admin can set both of these in the app too, on **Settings → Host devices**. A value saved there
 wins over the file, and **Use the config file** goes back to it, so either way works.
 
 - **`hidden_paths`**: folders that project admins with the host-devices right can't

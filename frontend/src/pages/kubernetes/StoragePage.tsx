@@ -48,7 +48,7 @@ export default function StoragePage() {
         Volumes in {project} <span className="beta-badge" title="Beta: supported, but tested live less than the rest">beta</span>
       </h1>
       <p>
-        <Link to={`/kubernetes/${encodeURIComponent(project)}`}>Kubernetes in {project}</Link>
+        <Link to={`/kubernetes/${encodeURIComponent(project)}?tab=storage`}>Kubernetes in {project}</Link>
       </p>
       {got.error && <p role="alert">{got.error}</p>}
       {got.data && (

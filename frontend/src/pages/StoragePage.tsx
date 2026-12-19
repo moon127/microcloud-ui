@@ -3,7 +3,7 @@ import { fetchStoragePools, queryMetric } from "../api";
 import { useActions } from "../actions";
 import MetricPanel from "../chart/MetricPanel";
 import { poolSeries } from "../chart/panel";
-import { formatBytes } from "../format";
+import { formatBytes, formatPercent } from "../format";
 import { useRange } from "../range";
 import RangePicker from "../RangePicker";
 import { useApi } from "../useApi";
@@ -74,6 +74,7 @@ function PoolList() {
                 <th>Driver</th>
                 <th>Status</th>
                 <th>Source</th>
+                <th>Space used</th>
                 <th className="num">Used by</th>
                 <th>Description</th>
               </tr>
@@ -87,6 +88,9 @@ function PoolList() {
                   <td>{p.driver}</td>
                   <td>{p.status}</td>
                   <td>{p.config?.source || p.config?.["ceph.osd.pool_name"] || "–"}</td>
+                  <td>
+                    <Space space={p.space} />
+                  </td>
                   <td className="num">{p.used_by ?? 0}</td>
                   <td>{p.description}</td>
                 </tr>
@@ -96,5 +100,25 @@ function PoolList() {
         </div>
       )}
     </>
+  );
+}
+
+/** A pool's space, per member (D115 U2.9): the same figures its "filling up" alert uses.
+ *  A shared pool reads the same on every member, so it's said once. */
+function Space({ space }: { space?: Record<string, { used: number; total: number }> }) {
+  const rows = Object.entries(space ?? {});
+  if (rows.length === 0) return <>–</>;
+  const same = rows.every(([, v]) => v.used === rows[0][1].used && v.total === rows[0][1].total);
+  const line = (v: { used: number; total: number }) =>
+    `${formatPercent((100 * v.used) / v.total)} (${formatBytes(v.used)} of ${formatBytes(v.total)})`;
+  if (same) return <>{line(rows[0][1])}</>;
+  return (
+    <ul className="plain">
+      {rows.map(([m, v]) => (
+        <li key={m}>
+          {m}: {line(v)}
+        </li>
+      ))}
+    </ul>
   );
 }

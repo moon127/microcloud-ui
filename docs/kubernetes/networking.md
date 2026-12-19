@@ -39,11 +39,11 @@ There are three kinds:
 
 The addresses come from **address pools** a cluster admin sets up once.
 
-![The Kubernetes page with address pools on an uplink and inside an OVN network](../screenshots/k3s-clusters.png)
+![The Kubernetes page's Addresses and DNS tab: pools on an uplink and inside an OVN network](../screenshots/k3s-clusters.png)
 
 ## Address pools
 
-At the bottom of the **Kubernetes** page, cluster admins see each uplink's pools and the
+On the **Kubernetes** page's **Addresses and DNS** tab, cluster admins see each uplink's pools and the
 next free address in each, with a form to add one. A pool's addresses must be inside the
 uplink's **`ipv4.routes`**, which LXD uses to know which addresses it may hand out: see
 [spare addresses](../KUBERNETES.md#spare-addresses-for-load-balancers) for setting that.
@@ -73,7 +73,7 @@ networks, OVN routers). IPv4 only.
 Tick **On a MicroCloud address** for a port in the deploy form, and the app is reachable
 from your network at an address from the cluster's *Services* pools, on the same port.
 Leave **The address** empty for the next free one, or give one. The app's page says where
-it's **Reached at**, and the cluster's page lists every address under **Addresses**.
+it's **Reached at**, and the cluster's **Addresses and web** tab lists every address.
 
 What happens underneath:
 
@@ -106,7 +106,7 @@ Good to know:
 
 To reach web apps by name (`photos.home.example.com`) rather than by address and port:
 
-1. On the cluster's page, switch on its **Web address**. It takes an address from the
+1. On the cluster's **Addresses and web** tab, switch on its **Web address**. It takes an address from the
    *Services* pool, on ports 80 and 443.
 2. Give an app's port a **host name** in the deploy form.
 3. Make the name lead to the web address. Any of these works:
@@ -125,7 +125,7 @@ Many apps share the one address. Then choose HTTPS for each app:
   `home.internal`) when you switch the web address on. microcloud-ui installs
   [cert-manager](https://cert-manager.io), makes a private certificate authority (CA) for
   the cluster, and a certificate for every name under the domain. **Download its
-  certificate** on the cluster's page and trust it once on each device (search for
+  certificate** on the cluster's **Addresses and web** tab and trust it once on each device (search for
   "install a trusted root certificate" for Windows, macOS, iPhone or Android): every app's
   name is then trusted, renewals included.
   - The CA can only sign names under its domain, and no IP addresses: current browsers and
@@ -151,14 +151,14 @@ Good to know:
 
 `https://nextcloud.home.internal` on your LAN, with the cluster's own certificate authority.
 
-1. **Switch on the web address:** on the cluster's page, **Web address**, with the domain
+1. **Switch on the web address:** on the cluster's **Addresses and web** tab, **Web address**, with the domain
    `home.internal`. It takes the next address from the *Services* pool, say
    `192.168.1.242` (shown on the page).
 2. **Make the name work:** in your router's or Pi-hole's local DNS, add
    `nextcloud.home.internal` → `192.168.1.242` (or a wildcard `*.home.internal`, so every
    app's name works). To try it on one computer first, add
    `192.168.1.242 nextcloud.home.internal` to its hosts file.
-3. **Trust the cluster's CA:** **Download its certificate** on the cluster's page and
+3. **Trust the cluster's CA:** **Download its certificate** on the cluster's **Addresses and web** tab and
    install it as a trusted root certificate on your laptop and phone (search for "install
    a trusted root certificate" and your system).
 4. **Deploy Nextcloud:** **From a template → Nextcloud → Use it**, host name
@@ -175,7 +175,7 @@ You only need this if you want certificates every browser and device trusts with
 installing anything; otherwise the cluster's CA is simpler. You need a domain name of your
 own.
 
-Under the web address on the cluster's page, **Set up Let's Encrypt**, then choose **Let's
+Under the web address on the cluster's **Addresses and web** tab, **Set up Let's Encrypt**, then choose **Let's
 Encrypt** as an app's HTTPS. cert-manager proves you own each name in one of two ways, and
 renews certificates on its own.
 
@@ -259,7 +259,7 @@ Services.
 
 ### Pools inside an OVN network
 
-**Inside OVN networks**, under the uplinks on the Kubernetes page, does the same for an
+**Inside OVN networks**, under the uplinks on the Kubernetes page's **Addresses and DNS** tab, does the same for an
 OVN network's own subnet, for clusters on that network. Their load balancers then use none
 of the uplink's addresses. This only makes sense when your router sends that subnet to the
 network:
@@ -278,7 +278,7 @@ uplink's.
 ### One DNS zone for all clusters
 
 Rather than a zone and key per cluster, a cluster admin can set one zone for the whole
-MicroCloud on the **Kubernetes** page (**DNS for Let's Encrypt**: its DNS server, its zone,
+MicroCloud on the **Kubernetes** page's **Addresses and DNS** tab (**DNS for Let's Encrypt**: its DNS server, its zone,
 e.g. `k3s.example.com`, and the key algorithm). A cluster's Let's Encrypt form then offers
 **The MicroCloud's zone**: the cluster gets its own subdomain,
 `<cluster>.k3s.example.com`, and a key microcloud-ui makes for it.
@@ -356,7 +356,7 @@ serves `example.com` publicly.
    the address (`192.0.2.53`), the zone, the key's name and its secret.
 6. **Check it** from a laptop with the key file: `nsupdate -k mcui-acme.key`, add then
    delete a TXT record `_acme-challenge.test.apps.example.com`, and `dig TXT` it at a
-   public resolver in between. Or use **Test the key** on the cluster's page.
+   public resolver in between. Or use **Test the key** on the cluster's **Addresses and web** tab.
 
 The key can only write TXT records in this one zone, so a leaked key can't change anything
 else.

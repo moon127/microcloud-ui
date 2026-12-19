@@ -77,7 +77,7 @@ Pods stuck in `ImagePullBackOff` or `ErrImagePull`:
 
 ## A pod won't start or can't be placed
 
-- **Can't be placed:** **Room for pods** on the cluster's page lists it with the
+- **Can't be placed:** **Room for pods** on the cluster's **Capacity** tab lists it with the
   scheduler's reason ([monitoring](monitoring.md#room-for-pods)). Lower the app's
   requests, or add a worker node.
 - **Won't start:** the app's page shows its **events** and each pod's **logs**. Common
@@ -89,7 +89,7 @@ Pods stuck in `ImagePullBackOff` or `ErrImagePull`:
 
 ## A chart keeps failing
 
-**Health** on the cluster's page lists the chart, and a warning says how long and how many
+**Health** on the cluster's **Overview** tab lists the chart, and a warning says how long and how many
 times Helm has tried. The reason is on the cluster's **Helm charts** list (click a chart you
 installed for its job's log).
 
@@ -106,7 +106,7 @@ also show as [running hot](monitoring.md#alerts).
 
 ## A certificate is stuck
 
-The cluster's page lists its **Certificates**: each one's names, where it comes from, and,
+The cluster's **Addresses and web** tab lists its **Certificates**: each one's names, where it comes from, and,
 when it isn't ready, the most telling reason, with a hint.
 
 | It says | Check |
@@ -146,7 +146,7 @@ More in [storage](storage.md#set-up-the-nas).
 
 ## An upgrade stopped part-way
 
-The cluster's page names the node that didn't come back, and a warning alert stays open.
+The cluster's page names the node that didn't come back (above its tabs), and a warning alert stays open.
 The cluster is still ready, with some nodes on the new version (Kubernetes allows that).
 Look at that node's VM (its console on its instance page), then press **Upgrade** again:
 it carries on, skipping the nodes already done.

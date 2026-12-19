@@ -255,7 +255,7 @@ describe("Disaster recovery on Settings (D114)", () => {
     vi.spyOn(api, "fetchReplicationSetting").mockResolvedValue({ enabled: false, supported: true });
     const put = vi.spyOn(api, "updateReplicationSetting").mockResolvedValue({ enabled: true, supported: true });
     const menu = vi.spyOn(serverInfo, "setReplication");
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#features" });
     const s = await region();
     expect(s.getByRole("heading")).toHaveTextContent("beta");
     const box = await s.findByRole("checkbox", { name: /copied to a second MicroCloud/ });
@@ -267,7 +267,7 @@ describe("Disaster recovery on Settings (D114)", () => {
 
   it("can't be switched on without LXD's replicators", async () => {
     vi.spyOn(api, "fetchReplicationSetting").mockResolvedValue({ enabled: false, supported: false });
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#features" });
     const s = await region();
     expect(await s.findByRole("checkbox")).toBeDisabled();
     expect(s.getByText(/needs LXD 6.10 or later/)).toBeInTheDocument();
@@ -284,7 +284,7 @@ describe("Disaster recovery on Settings (D114)", () => {
       rules: [{ name: "replication", description: "Disaster recovery (beta)", threshold: "replication" }],
     } as unknown as api.AlertSettingsView);
     const put = vi.spyOn(api, "updateAlertSettings").mockResolvedValue(undefined as never);
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#alerts" });
     const alerts = within(await screen.findByRole("region", { name: "Alerts" }));
     expect(alerts.getByText(/times a project's/)).toBeInTheDocument();
     const fields = alerts.getAllByRole("spinbutton");

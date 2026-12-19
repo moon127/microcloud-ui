@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { copyBack, fetchCopyAge, standDown, stopForHandBack, takeOver, type ProjectReplication } from "../../api";
 import { useApi } from "../../useApi";
 import { useActions } from "../../actions";
@@ -246,7 +246,9 @@ function FailBack({ p }: { p: ProjectReplication }) {
   return null;
 }
 
-export default function Failover({ p }: { p: ProjectReplication }) {
+/** The project's actions in one row, everyday ones first and the dangerous last (D115
+ *  U2.11): ``before`` and ``after`` are the protection's own (copy now, schedule; stop). */
+export default function Failover({ p, before, after }: { p: ProjectReplication; before?: ReactNode; after?: ReactNode }) {
   const [dialog, setDialog] = useState<"take" | "stand" | null>(null);
   const bothLive = p.role === "leader" && p.peer?.role === "leader";
   return (
@@ -260,18 +262,28 @@ export default function Failover({ p }: { p: ProjectReplication }) {
         </p>
       )}
       <FailBack p={p} />
-      <div className="actions" role="toolbar" aria-label={`Failover of ${p.project}`}>
-        {p.role === "standby" && (
-          <button type="button" className="danger" onClick={() => setDialog("take")}>
-            Take over here
-          </button>
-        )}
+      <div className="actions" role="toolbar" aria-label={`Actions for ${p.project}`}>
+        {before}
         {p.role === "leader" && (
           <button type="button" onClick={() => setDialog("stand")}>
             Stand down here
           </button>
         )}
+        {p.role === "standby" && (
+          <button type="button" className="danger" onClick={() => setDialog("take")}>
+            Take over here
+          </button>
+        )}
+        {after}
       </div>
+      {(p.role === "standby" || p.role === "leader") && !bothLive && (
+        // the guide's words (UX review)
+        <p className="muted">
+          {p.role === "standby"
+            ? "Take over here makes this copy the live one: a failover, or the last step of a planned move or a failback."
+            : "Stand down here hands the project over: the first step of a planned move or a failback."}
+        </p>
+      )}
       {dialog === "take" && <TakeOverDialog p={p} onClose={() => setDialog(null)} />}
       {dialog === "stand" && <StandDownDialog p={p} onClose={() => setDialog(null)} />}
     </>

@@ -30,7 +30,7 @@ Not sure? Use `ceph`. `ceph` and `cephfs` exist when the MicroCloud has those po
 
 ## Local storage
 
-A cluster admin can give a cluster a **local** class: on the cluster's page, **Storage →
+A cluster admin can give a cluster a **local** class: on the cluster's **Storage** tab, **Storage →
 Set up local storage**, and pick a local LXD pool (Ceph pools are refused: they're
 replicated already).
 

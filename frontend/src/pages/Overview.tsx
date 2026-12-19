@@ -19,6 +19,7 @@ import { useSession } from "../session";
 import { useApi } from "../useApi";
 import { InstanceLink } from "../links";
 import HostsSection from "./Hosts";
+import HealthStrip from "./HealthStrip";
 import { useAccess } from "../access";
 
 const DEFAULT_INTERVAL_S = 15;
@@ -83,6 +84,7 @@ export default function Overview() {
 
   return (
     <>
+      <HealthStrip />
       {error && <p role="alert">{error}</p>}
 
       <section aria-label="Server">
@@ -220,7 +222,7 @@ function MembersTable({ members }: { members: MemberLive[] }) {
               <td>{m.instances}</td>
               <td>{formatDuration(m.daemon.uptime_seconds)}</td>
               <td>{m.daemon.goroutines ?? "–"}</td>
-              <td>{m.daemon.warnings ?? "–"}</td>
+              <td>{m.daemon.warnings ? <Link to="/alerts?tab=lxd">{m.daemon.warnings}</Link> : (m.daemon.warnings ?? "–")}</td>
             </tr>
           ))}
         </tbody>

@@ -107,7 +107,7 @@ export function HostsTable({ hosts, onUnlimited }: { hosts: Host[]; onUnlimited:
             <th>CPU</th>
             <th>Memory</th>
             <th>Swap</th>
-            <th>Disk</th>
+            <th title="The host's own root filesystem (/), not its storage pools: those are on Storage">Host disk (/)</th>
             <th className="num">Instances</th>
             <th>Instances use</th>
             <th>Allocated (running)</th>

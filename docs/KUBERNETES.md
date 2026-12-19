@@ -3,7 +3,7 @@
 Run Kubernetes clusters on the MicroCloud you already have, and deploy apps onto them from
 the same web UI, without writing YAML.
 
-![A cluster's page: its nodes, apps and addresses](screenshots/k3s-cluster.png)
+![A cluster's page: its nodes and health](screenshots/k3s-cluster.png)
 
 **Kubernetes** runs apps as containers across several machines: it restarts them if they
 fail, and gives them storage and network addresses. If you've used Docker Compose, it's
@@ -124,16 +124,17 @@ takes a few minutes longer while it downloads.
 
 1. **Make a project for it.** On a member: `lxc project create k8s`. A new project is
    unrestricted and has its own storage volumes, which is what a cluster needs.
-2. **Switch Kubernetes on.** As a cluster admin, open **Settings**, tick **Kubernetes**, and
-   save. **Kubernetes (beta)** appears in the menu at once.
-3. **Give the clusters some addresses.** Open **Kubernetes** in the menu: the page lists
-   the clusters, a form to make one, and at the bottom the uplink's **address pools**. Add
+2. **Switch Kubernetes on.** As a cluster admin, open **Settings → Features (beta)**, tick
+   **Kubernetes**, and save. **Kubernetes (beta)** appears in the menu at once.
+3. **Give the clusters some addresses.** Open **Kubernetes** in the menu, then the
+   **Addresses and DNS** tab: it shows the uplink's **address pools**. Add
    two pools from the block you routed above: one address for *Kubernetes APIs*
    (`192.168.1.240`) and a few for *Services* (`192.168.1.241-192.168.1.247`).
-4. **Make a cluster.** **Make a cluster in** `k8s` → **Continue**. Pick one
+4. **Make a cluster.** Back on the **Clusters** tab, under **Create a cluster**, choose
+   `k8s` → **Continue** (the checklist above it says whether an API address pool is ready). Pick one
    node, the **Small** size, the `default` network, and leave the rest as offered. The page
    shows each step. It's done when it says **ready** and its node is **Ready**.
-5. **Deploy an app.** On the cluster's page, choose **From a template**, then **Use it** on
+5. **Deploy an app.** On the cluster's **Apps** tab, choose **From a template**, then **Use it** on
    **Uptime Kuma**. Leave the host name empty, tick **Or, without a host name, on a
    MicroCloud address**, then **Check it** and **Deploy**. When its page says **Ready**
    (a minute or two, while the image downloads), it shows where it's **Reached at**, e.g.
@@ -143,7 +144,7 @@ takes a few minutes longer while it downloads.
 6. **Use kubectl, if you like,** from your own computer (install it with
    `sudo snap install kubectl --classic`, or see the
    [Kubernetes docs](https://kubernetes.io/docs/tasks/tools/)). Under **kubectl** on the
-   cluster's page, choose **Get my kubeconfig**, then:
+   cluster's **kubectl** tab, choose **Get my kubeconfig**, then:
 
    ```bash
    kubectl --kubeconfig ~/Downloads/k8s-admin-kubeconfig.yaml get pods -A
@@ -193,8 +194,8 @@ lets project users change things only in restricted ones. Details: [access and s
 
 ## Switching it on and off
 
-A cluster admin switches Kubernetes on or off with the **Kubernetes** tick on the
-**Settings** page. No restart is needed.
+A cluster admin switches Kubernetes on or off with the **Kubernetes** tick on
+**Settings → Features (beta)**. No restart is needed.
 
 - **Off** (the default): there's no menu entry, its API answers 404, and nothing of it
   runs in the background. The rest of microcloud-ui works the same either way.

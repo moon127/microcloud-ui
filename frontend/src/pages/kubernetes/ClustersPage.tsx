@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useActions } from "../../actions";
 import { fetchProjects } from "../../api";
 import { useAccess } from "../../access";
@@ -7,15 +7,25 @@ import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
 import { addNetworkPool, addPool, deletePool, fetchClusters, fetchDns, fetchNetworks, fetchUplinks, setDns, STATE, type DnsDefault, type OvnNetwork, type Pool } from "./api";
 
-/** Kubernetes clusters (k3s, beta: D102, D105): one per project. */
+/** Kubernetes clusters (k3s, beta: D102, D105): one per project. Making one comes first,
+ *  then the clusters; the addresses and DNS clusters draw on are their own tab (D115 U2.10). */
 export default function ClustersPage() {
   const access = useAccess();
+  const [params, setParams] = useSearchParams();
+  const setup = access.clusterAdmin && params.get("tab") === "setup";
   const clusters = useApi("k3s:clusters", fetchClusters, 10_000);
   const projects = useApi("projects", fetchProjects);
   const [project, setProject] = useState("");
   const navigate = useNavigate();
   const taken = new Set((clusters.data ?? []).map((c) => c.project));
-  const free = (projects.data ?? []).map((p) => p.name).filter((n) => !taken.has(n) && access.can(n, "manage"));
+  const manageable = (projects.data ?? []).map((p) => p.name).filter((n) => access.can(n, "manage"));
+  const free = manageable.filter((n) => !taken.has(n));
+  const tab = (to: "" | "setup") => {
+    const next = new URLSearchParams(params);
+    if (to) next.set("tab", to);
+    else next.delete("tab");
+    setParams(next);
+  };
   return (
     <>
       <h1>
@@ -25,63 +35,129 @@ export default function ClustersPage() {
         k3s clusters on this MicroCloud: VMs in a project, Ceph volumes through LXD, the API on an OVN load balancer.
         One cluster per project. See the guide, docs/KUBERNETES.md.
       </p>
-      {clusters.error && <p role="alert">{clusters.error}</p>}
-      {clusters.data && clusters.data.length === 0 && <p>No clusters yet.</p>}
-      {!!clusters.data?.length && (
-        <div className="scroll">
-          <table aria-label="Clusters">
-            <thead>
-              <tr>
-                <th>Project</th>
-                <th>Name</th>
-                <th>Nodes</th>
-                <th>Version</th>
-                <th>State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clusters.data.map((c) => (
-                <tr key={c.project}>
-                  <td>
-                    <Link to={`/kubernetes/${encodeURIComponent(c.project)}`}>{c.project}</Link>
-                  </td>
-                  <td>{c.name}</td>
-                  <td>
-                    {c.nodes === 3 ? "3 (HA)" : `${c.nodes}${c.nodes === 1 ? " (development)" : ""}`}
-                    {c.agent_names?.length ? ` + ${c.agent_names.length} worker${c.agent_names.length === 1 ? "" : "s"}` : ""}
-                  </td>
-                  <td>{c.version}</td>
-                  <td>{STATE[c.state]}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {free.length > 0 && (
-        <form
-          className="actions"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (project) navigate(`/kubernetes/${encodeURIComponent(project)}`);
-          }}
-        >
-          <label>
-            Make a cluster in{" "}
-            <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
-              <option value="">a project…</option>
-              {free.map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </label>{" "}
-          <button type="submit" className="primary" disabled={!project}>
-            Continue
+      {access.clusterAdmin && (
+        <nav className="tabs" aria-label="Kubernetes sections">
+          <button type="button" aria-pressed={!setup} onClick={() => tab("")}>
+            Clusters
           </button>
-        </form>
+          <button type="button" aria-pressed={setup} onClick={() => tab("setup")}>
+            Addresses and DNS
+          </button>
+        </nav>
       )}
-      {access.clusterAdmin && <Pools projects={(projects.data ?? []).map((p) => p.name)} />}
-      {access.clusterAdmin && <DnsZone />}
+      {setup ? (
+        <>
+          <Pools projects={(projects.data ?? []).map((p) => p.name)} />
+          <DnsZone />
+        </>
+      ) : (
+        <>
+          <section aria-label="Create a cluster">
+            <h2>Create a cluster</h2>
+            {access.clusterAdmin && <Ready onSetup={() => tab("setup")} />}
+            {projects.error && <p role="alert">Couldn&apos;t list the projects: {projects.error}</p>}
+            {projects.data && manageable.length === 0 ? (
+              <p className="muted">Making a cluster needs the right to manage a project.</p>
+            ) : projects.data && free.length === 0 ? (
+              <p className="muted">Every project you can manage already has a cluster: one per project.</p>
+            ) : (
+              <form
+                className="actions"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (project) navigate(`/kubernetes/${encodeURIComponent(project)}`);
+                }}
+              >
+                <label>
+                  In the project{" "}
+                  <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
+                    <option value="">choose one…</option>
+                    {free.map((n) => (
+                      <option key={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>{" "}
+                <button type="submit" className="primary" disabled={!project}>
+                  Continue
+                </button>{" "}
+                {!project && <span className="muted">Choose a project first: the next page sets the cluster up.</span>}
+              </form>
+            )}
+          </section>
+          <h2>Clusters</h2>
+          {clusters.error && <p role="alert">{clusters.error}</p>}
+          {clusters.data && clusters.data.length === 0 && <p>No clusters yet.</p>}
+          {!!clusters.data?.length && (
+            <div className="scroll">
+              <table aria-label="Clusters">
+                <thead>
+                  <tr>
+                    <th>Project</th>
+                    <th>Name</th>
+                    <th>Nodes</th>
+                    <th>Version</th>
+                    <th>State</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {clusters.data.map((c) => (
+                    <tr key={c.project}>
+                      <td>
+                        <Link to={`/kubernetes/${encodeURIComponent(c.project)}`}>{c.project}</Link>
+                      </td>
+                      <td>{c.name}</td>
+                      <td>
+                        {c.nodes === 3 ? "3 (HA)" : `${c.nodes}${c.nodes === 1 ? " (development)" : ""}`}
+                        {c.agent_names?.length ? ` + ${c.agent_names.length} worker${c.agent_names.length === 1 ? "" : "s"}` : ""}
+                      </td>
+                      <td>{c.version}</td>
+                      <td>{STATE[c.state]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/** What a cluster draws on, ticked off (cluster admins): an address for its API is recommended;
+ *  Services' addresses and DNS for Let's Encrypt are optional. */
+function Ready({ onSetup }: { onSetup: () => void }) {
+  const uplinks = useApi("k3s:uplinks", fetchUplinks);
+  const networks = useApi("k3s:networks", fetchNetworks);
+  const dns = useApi("k3s:dns", fetchDns);
+  const failed = uplinks.error || networks.error;
+  if (failed) return <p className="muted">Couldn&apos;t check the address pools: {failed}</p>;
+  if (!uplinks.data || !networks.data) return null;
+  const pools = [...uplinks.data.flatMap((u) => u.pools ?? []), ...networks.data.flatMap((n) => n.pools ?? [])];
+  const has = (use: Pool["use"]) => pools.some((p) => p.use === use);
+  const items = [
+    { ok: has("api"), text: "An address pool for clusters' APIs", need: "recommended" },
+    { ok: has("services"), text: "An address pool for Services (apps reached from outside)", need: "optional" },
+    { ok: !!dns.data?.dns, text: "DNS for Let's Encrypt certificates", need: "optional" },
+  ];
+  return (
+    <>
+      <ul className="plain checklist" aria-label="Ready for a cluster">
+        {items.map((i) => (
+          <li key={i.text}>
+            <span aria-hidden="true">{i.ok ? "✓" : i.need === "recommended" ? "✗" : "–"}</span> {i.text}{" "}
+            <span className="muted">({i.ok ? "set up" : i.need})</span>
+          </li>
+        ))}
+      </ul>
+      {!items[0].ok && (
+        <p>
+          No pool for clusters&apos; APIs yet: without one, a cluster&apos;s API is reachable only from its own network.{" "}
+          <button type="button" onClick={onSetup}>
+            Set up addresses
+          </button>
+        </p>
+      )}
     </>
   );
 }

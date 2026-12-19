@@ -23,7 +23,7 @@ with a secret value.
 
 ## Your own kubeconfig
 
-Under **kubectl** on the cluster's page, anyone who can see the project can choose **Get
+On the **kubectl** tab of the cluster's page, anyone who can see the project can choose **Get
 my kubeconfig**, valid for 1, 7, 30 or 90 days. It allows what your role here allows:
 
 - **cluster admins:** everything (Kubernetes' `cluster-admin`);

@@ -73,6 +73,6 @@ vi.spyOn(api, "fetchKubernetesSetting").mockReturnValue(new Promise(() => {}));
     await waitFor(() => expect(save).toHaveBeenCalledWith("Home lab"));
     await waitFor(() => expect(document.title).toBe("Home lab · microcloud-ui"));
     expect(screen.getByText(/on the sign-in page, which anyone/)).toBeInTheDocument();
-    expect(screen.getByRole("banner")).toHaveTextContent("Home lab · microcloud-ui");
+    expect(screen.getByRole("complementary")).toHaveTextContent("Home lab · microcloud-ui"); // the sidebar's top
   });
 });

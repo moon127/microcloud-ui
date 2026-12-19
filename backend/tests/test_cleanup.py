@@ -1,5 +1,8 @@
 """Smaller review findings (D89): what project users see of other projects, upload caps."""
 
+import time
+from types import SimpleNamespace
+
 import pytest
 import respx
 from fastapi import HTTPException
@@ -51,12 +54,19 @@ async def test_project_users_see_only_their_own_used_by(pat_app):
     respx.get(f"{EP1}/1.0/networks/n1").mock(return_value=lxd_ok({"name": "n1", "used_by": USED}))
     pools = [{"name": "remote", "driver": "ceph", "config": {"ceph.user.name": "admin"}}]
     respx.get(f"{EP1}/1.0/storage-pools").mock(return_value=lxd_ok(pools))
+    # a project user gets no pool space either (D115 U2.9 review)
+    pat_app.state.services.collector = SimpleNamespace(
+        state_last={
+            "m1": (time.time(), {"storage_pools": {"remote": {"space": {"used": 1, "total": 2}}}})
+        }
+    )
     async with client(pat_app) as c:
         await login(c, "pat", "patpw")
         for url in ("/api/profiles/web/default", "/api/networks/web/n1"):
             assert (await c.get(url)).json()["used_by"] == [USED[0]], url
         assert (await c.get("/api/profiles?project=web")).json()[0]["used_by"] == [USED[0]]
-        assert (await c.get("/api/storage-pools")).json()[0]["config"] == {}
+        got = (await c.get("/api/storage-pools")).json()[0]
+        assert got["config"] == {} and "space" not in got
 
 
 @respx.mock

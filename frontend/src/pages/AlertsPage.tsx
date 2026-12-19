@@ -24,6 +24,19 @@ export default function AlertsPage() {
   return (
     <>
       <h1>Alerts</h1>
+      {/* where they're sent, from here (D115 U2.7): it was found only on Settings */}
+      <p className="muted">
+        {access.clusterAdmin ? (
+          <>
+            Where alerts go: <Link to="/settings#notifications">notification channels</Link> (email, chat, or Telegram
+            and ntfy for a phone) · which alerts and their thresholds: <Link to="/settings#alerts">alert rules</Link>.
+          </>
+        ) : access.cluster ? (
+          "A cluster admin chooses where alerts are sent (Settings, Notifications)."
+        ) : (
+          "Where your projects' alerts are sent: the Notifications section on each project's page."
+        )}
+      </p>
       <nav className="tabs" aria-label="Alert sections">
         {tabs.map((t) => (
           <button

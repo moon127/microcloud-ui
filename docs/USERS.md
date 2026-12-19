@@ -106,7 +106,7 @@ project's restrictions are LXD's, and both apply:
 
 **Hidden folders (the app's check):** a project admin with the right still can't see or
 attach anything in the folders a cluster admin hides, nor a folder that contains one (`/`,
-`/var`), under **Settings** (or
+`/var`), under **Settings → Host devices** (or
 `[host_devices] hidden_paths`). The built-in list covers personal files, host config,
 snap state with LXD's, MicroCeph's and MicroOVN's keys, `/run` with the LXD socket, logs,
 kernel and device folders, programs and libraries, and cron's spool. It covers disks,

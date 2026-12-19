@@ -202,35 +202,55 @@ export default function ProjectActions({ p }: { p: ProjectReplication }) {
   return (
     <>
       {waiting && (
-        <p>
+        // protecting spans both sites: where it's got to (D115 U2.11)
+        // done and current said in words, not only by colour and the ✓ (review)
+        <ol className="steps" aria-label={`Protecting ${p.project}`}>
+          <li className="done">
+            <span className="visually-hidden">Done: </span>Protected here, to copy to {p.link}
+          </li>
           {p.peer?.role === "standby" ? (
-            <>
-              {p.link} holds it as a standby now.{" "}
+            <li className="done">
+              <span className="visually-hidden">Done: </span>Accepted as a standby on {p.link}
+            </li>
+          ) : (
+            <li className="current" aria-current="step">
+              <span className="visually-hidden">Next: </span>On {p.link}: <strong>Accept as a standby</strong>, on its Disaster
+              recovery page under <strong>Waiting to be accepted here</strong>
+            </li>
+          )}
+          {p.peer?.role === "standby" ? (
+            <li className="current" aria-current="step">
+              <span className="visually-hidden">Next: </span>Here:{" "}
               <button type="button" className="primary" onClick={() => void run(`Finish protecting ${p.project}`, () => activateProject(p.project))}>
                 Finish: make this the live copy and copy now
               </button>
-            </>
+            </li>
           ) : (
-            <>Waiting for {p.link} to accept it as a standby, on its Disaster recovery page.</>
+            <li>Here: finish, once it&apos;s accepted</li>
           )}
-        </p>
+        </ol>
       )}
-      <Failover p={p} />
-      <div className="actions" role="toolbar" aria-label={`Protection of ${p.project}`}>
-        {p.role === "leader" && rep && (
-          <>
-            <button type="button" onClick={() => void run(`Copy ${p.project} now`, () => copyProjectNow(p.project))}>
-              Copy now
-            </button>
-            <button type="button" onClick={() => setDialog("schedule")}>
-              Change schedule
-            </button>
-          </>
-        )}
-        <button type="button" className="danger" onClick={() => setDialog("stop")}>
-          {p.role === "standby" ? "Stop being a standby" : "Stop protecting"}
-        </button>
-      </div>
+      <Failover
+        p={p}
+        before={
+          p.role === "leader" &&
+          rep && (
+            <>
+              <button type="button" onClick={() => void run(`Copy ${p.project} now`, () => copyProjectNow(p.project))}>
+                Copy now
+              </button>
+              <button type="button" onClick={() => setDialog("schedule")}>
+                Change schedule
+              </button>
+            </>
+          )
+        }
+        after={
+          <button type="button" className="danger" onClick={() => setDialog("stop")}>
+            {p.role === "standby" ? "Stop being a standby" : "Stop protecting"}
+          </button>
+        }
+      />
       {dialog === "schedule" && rep && (
         <Confirm
           title={`Schedule of ${p.project}'s copies`}

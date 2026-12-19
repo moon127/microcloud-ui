@@ -99,8 +99,9 @@ describe("k3s nodes added and removed (D102, K5g)", () => {
   it("keeps the apps while growing, says its shape, and what HA does without an API address (review)", async () => {
     const f = vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, state: "growing", step: "making dev-3" } });
     let view = renderAt(<ClusterPage />, { ...at, s: session() });
+    expect(await screen.findByText(/one server \(development\) and 1 worker/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apps" })); // still there while it grows
     expect(await screen.findByRole("region", { name: "Apps" })).toBeInTheDocument();
-    expect(screen.getByText(/one server \(development\) and 1 worker/)).toBeInTheDocument();
     view.unmount();
     f.mockResolvedValue({ cluster: { ...CLUSTER, api_address: "", nodes: 2 } });
     view = renderAt(<ClusterPage />, { ...at, s: session() });
@@ -113,7 +114,7 @@ describe("k3s nodes added and removed (D102, K5g)", () => {
     view.unmount();
     // the upgrade says a worker is drained though there's one server
     f.mockResolvedValue({ cluster: { ...CLUSTER, upgrades: ["v1.38.2+k3s1"] } });
-    renderAt(<ClusterPage />, { ...at, s: session() });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=maintenance", path: at.path, s: session() });
     fireEvent.click(await screen.findByRole("button", { name: "Upgrade to v1.38.2+k3s1" }));
     expect(within(screen.getByRole("dialog")).getByText(/drained: its pods move/)).toBeInTheDocument();
   });

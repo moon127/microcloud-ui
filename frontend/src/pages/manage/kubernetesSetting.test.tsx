@@ -23,7 +23,7 @@ describe("Kubernetes on Settings (D105)", () => {
     vi.spyOn(api, "fetchKubernetesSetting").mockResolvedValue({ enabled: false, clusters: [] });
     const put = vi.spyOn(api, "updateKubernetesSetting").mockResolvedValue({ enabled: true, clusters: [] });
     const menu = vi.spyOn(serverInfo, "setKubernetes");
-    renderAt(<SettingsPage />, { s: session() });
+    renderAt(<SettingsPage />, { s: session(), url: "/settings#features" });
     const s = within(await screen.findByRole("region", { name: "Kubernetes" }));
     expect(s.getByRole("heading")).toHaveTextContent("beta");
     // the section's text comes after its setting loads: wait for it (flaky under load)
@@ -37,7 +37,7 @@ describe("Kubernetes on Settings (D105)", () => {
 
   it("can't be switched off while there are clusters", async () => {
     vi.spyOn(api, "fetchKubernetesSetting").mockResolvedValue({ enabled: true, clusters: ["lab", "web"] });
-    renderAt(<SettingsPage />, { s: session() });
+    renderAt(<SettingsPage />, { s: session(), url: "/settings#features" });
     const s = within(await screen.findByRole("region", { name: "Kubernetes" }));
     const box = await s.findByRole("checkbox");
     expect(box).toBeChecked();
@@ -48,7 +48,7 @@ describe("Kubernetes on Settings (D105)", () => {
   it("switches it off when there are none", async () => {
     vi.spyOn(api, "fetchKubernetesSetting").mockResolvedValue({ enabled: true, clusters: [] });
     const put = vi.spyOn(api, "updateKubernetesSetting").mockResolvedValue({ enabled: false, clusters: [] });
-    renderAt(<SettingsPage />, { s: session() });
+    renderAt(<SettingsPage />, { s: session(), url: "/settings#features" });
     const box = await within(await screen.findByRole("region", { name: "Kubernetes" })).findByRole("checkbox");
     expect(box).toBeEnabled();
     fireEvent.click(box);
@@ -59,7 +59,7 @@ describe("Kubernetes on Settings (D105)", () => {
     const get = vi.spyOn(api, "fetchKubernetesSetting").mockResolvedValue({ enabled: true, clusters: [] });
     const put = vi.spyOn(api, "updateKubernetesSetting").mockRejectedValue(new api.ApiError(409, "delete its clusters first (in lab)"));
     const menu = vi.spyOn(serverInfo, "setKubernetes");
-    renderAt(<SettingsPage />, { s: session() });
+    renderAt(<SettingsPage />, { s: session(), url: "/settings#features" });
     const box = await within(await screen.findByRole("region", { name: "Kubernetes" })).findByRole("checkbox");
     expect(box).toHaveAccessibleDescription(/^Beta: supported/);
     get.mockResolvedValue({ enabled: true, clusters: ["lab"] }); // made meanwhile elsewhere

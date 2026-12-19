@@ -39,6 +39,17 @@ afterEach(() => {
 });
 
 describe("Alerts page (D91)", () => {
+  it("says where alerts go, by role (D115 U2.7)", async () => {
+    vi.spyOn(api, "fetchAlerts").mockResolvedValue([]);
+    const admin = renderAt(<AlertsPage />, { url: "/alerts" });
+    expect(await screen.findByRole("link", { name: "notification channels" })).toHaveAttribute("href", "/settings#notifications");
+    expect(screen.getByRole("link", { name: "alert rules" })).toHaveAttribute("href", "/settings#alerts");
+    admin.unmount();
+    renderAt(<AlertsPage />, { url: "/alerts", s: session({ user: { username: "pat", role: "project", grants: { web: "admin" } } }) });
+    expect(await screen.findByText(/the Notifications section on each project's page/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "notification channels" })).toBeNull();
+  });
+
   it("lists active alerts, acknowledges, shows history and LXD's warnings", async () => {
     const list = vi.spyOn(api, "fetchAlerts").mockImplementation((state) =>
       Promise.resolve(
@@ -228,7 +239,7 @@ describe("alert settings (D91)", () => {
   it("switches rules off and changes thresholds, with checks", async () => {
     vi.spyOn(api, "fetchAlertSettings").mockResolvedValue(SETTINGS);
     const upd = vi.spyOn(api, "updateAlertSettings").mockResolvedValue(SETTINGS);
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#alerts" });
     const section = within(await screen.findByRole("region", { name: "Alerts" }));
     expect(section.getByText("Ceph's own health checks").closest("tr")).toHaveTextContent("as reported");
     const save = section.getByRole("button", { name: "Save" });
@@ -266,7 +277,7 @@ describe("alert settings (D91)", () => {
   it("goes back to the config file, and says when alerts are off", async () => {
     vi.spyOn(api, "fetchAlertSettings").mockResolvedValue({ ...SETTINGS, disabled_saved: true, enabled: false, disabled: ["ceph_health"] });
     const upd = vi.spyOn(api, "updateAlertSettings").mockResolvedValue(SETTINGS);
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#alerts" });
     const section = within(await screen.findByRole("region", { name: "Alerts" }));
     expect(section.getByText(/switched off in the config file/)).toBeInTheDocument();
     expect(section.getByLabelText("ceph_health on")).not.toBeChecked();
@@ -276,7 +287,7 @@ describe("alert settings (D91)", () => {
 
   it("an error loading them", async () => {
     vi.spyOn(api, "fetchAlertSettings").mockRejectedValue(new Error("nope"));
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#alerts" });
     expect(await screen.findByText("nope")).toBeInTheDocument();
   });
 });

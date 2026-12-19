@@ -42,7 +42,7 @@ export default function AppPage() {
         {app} <span className="beta-badge" title="Beta: supported, but tested live less than the rest">beta</span>
       </h1>
       <p>
-        <Link to={`/kubernetes/${encodeURIComponent(project)}`}>Kubernetes in {project}</Link> · stack {stack}
+        <Link to={`/kubernetes/${encodeURIComponent(project)}?tab=apps`}>Kubernetes in {project}</Link> · stack {stack}
       </p>
       {detail.error && <p role="alert">{detail.error}</p>}
       {d && <AppView project={project} d={d} />}
@@ -270,7 +270,7 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
           onConfirm={() => {
             setDeleting(false);
             void run(`Delete ${d.name}`, () =>
-              deleteApp(project, d.stack, d.name, keep).then(() => navigate(`/kubernetes/${encodeURIComponent(project)}`)),
+              deleteApp(project, d.stack, d.name, keep).then(() => navigate(`/kubernetes/${encodeURIComponent(project)}?tab=apps`)),
             );
           }}
         >
@@ -302,7 +302,7 @@ function AppView({ project, d }: { project: string; d: AppDetail }) {
               {access.can(project, "manage") && (
                 <>
                   {" "}
-                  <Link to={`/kubernetes/${encodeURIComponent(project)}`}>Retry it on the cluster&apos;s page</Link> once that&apos;s
+                  <Link to={`/kubernetes/${encodeURIComponent(project)}?tab=networking`}>Retry it on the cluster&apos;s Addresses and web tab</Link> once that&apos;s
                   fixed.
                 </>
               )}

@@ -181,7 +181,54 @@ describe("Disaster recovery actions (D114, R2)", () => {
     const shop = await screen.findByRole("article", { name: "Project shop" });
     fireEvent.click(within(shop).getByRole("button", { name: /Finish: make this the live copy/ }));
     await waitFor(() => expect(activate).toHaveBeenCalledWith("shop"));
-    expect(screen.getByRole("article", { name: "Project blog" })).toHaveTextContent("Waiting for site-b to accept it");
+    // the steps across the two sites (D115 U2.11): where it's got to
+    const blog = within(screen.getByRole("list", { name: "Protecting blog" }));
+    const [one, two, three] = blog.getAllByRole("listitem");
+    expect(one).toHaveTextContent("Done: Protected here, to copy to site-b");
+    expect(two).toHaveAttribute("aria-current", "step");
+    expect(two).toHaveTextContent("Next: On site-b: Accept as a standby");
+    expect(three).toHaveTextContent("Here: finish, once it's accepted");
+    // accepted: step two done, Finish is the current step
+    const shopSteps = within(within(shop).getByRole("list", { name: "Protecting shop" })).getAllByRole("listitem");
+    expect(shopSteps[1]).toHaveTextContent("Done: Accepted as a standby on site-b");
+    expect(shopSteps[2]).toHaveAttribute("aria-current", "step");
+    // waiting: only Stop protecting in its row
+    expect(within(screen.getByRole("toolbar", { name: "Actions for blog" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["Stop protecting"]);
+  });
+
+  it("protects a project from the Disaster recovery page too (U2.11)", async () => {
+    vi.spyOn(api, "fetchReplication").mockResolvedValue(VIEW);
+    const own = { "features.profiles": "true", "features.storage.volumes": "true" };
+    vi.spyOn(api, "fetchProjects").mockResolvedValue([
+      { name: "default", config: own }, { name: "web", config: own }, { name: "lab", config: own }, { name: "shared", config: {} },
+    ] as unknown as api.Project[]);
+    vi.spyOn(api, "fetchProject").mockReturnValue(new Promise(() => {}));
+    const links = vi.spyOn(api, "fetchReplicationLinks").mockResolvedValue([{ name: "site-b", type: "bidirectional", pairing: { state: "pending" } }] as api.ReplicationLinkRow[]);
+    const a = renderAt(<ReplicationPage />);
+    expect(await screen.findByText(/Link another MicroCloud \(above\) to protect a project/)).toBeInTheDocument();
+    a.unmount();
+    links.mockResolvedValue([{ name: "site-b", type: "bidirectional", pairing: { state: "active" } }] as api.ReplicationLinkRow[]);
+    renderAt(<ReplicationPage />);
+    const pick = await screen.findByRole("combobox", { name: "Protect a project" });
+    // not default, nor one sharing default's profiles and volumes, nor one protected already
+    expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(["choose one…", "lab"]);
+    fireEvent.change(pick, { target: { value: "lab" } });
+    fireEvent.click(screen.getByRole("button", { name: "Protect…" }));
+    expect(screen.getByRole("dialog", { name: /lab/ })).toBeInTheDocument();
+  });
+
+  it("keeps each project's actions in one row, the dangerous last, with the familiar words", async () => {
+    vi.spyOn(api, "fetchReplication").mockResolvedValue(VIEW);
+    renderAt(<ReplicationPage />);
+    const web = await screen.findByRole("article", { name: "Project web" });
+    const row = within(within(web).getByRole("toolbar", { name: "Actions for web" }));
+    expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual(["Copy now", "Change schedule", "Stand down here", "Stop protecting"]);
+    expect(web).toHaveTextContent("the first step of a planned move or a failback");
+    const db = await screen.findByRole("article", { name: "Project db" });
+    expect(within(within(db).getByRole("toolbar", { name: "Actions for db" })).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Take over here",
+      "Stop being a standby",
+    ]);
   });
 
   it("copies now, changes the schedule and stops protecting", async () => {

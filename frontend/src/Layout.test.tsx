@@ -28,7 +28,7 @@ describe("Layout and range", () => {
     );
     expect(screen.getByText("child")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "alice" })).toHaveAttribute("href", "/account");
-    expect(screen.getByRole("link", { name: "Storage" })).toHaveClass("active");
+    expect(screen.getByRole("link", { name: "Storage pools" })).toHaveClass("active");
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveClass("active");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(session.onLogout).toHaveBeenCalled();
@@ -50,4 +50,17 @@ it("useSession needs a provider", () => {
   }
   vi.spyOn(console, "error").mockImplementation(() => {});
   expect(() => render(<Bare />)).toThrow("useSession outside SessionContext");
+});
+
+it("skips to the page without changing the address (D115 review)", async () => {
+    renderAt(
+      <Routes>
+        <Route element={<Layout />}>
+          <Route path="*" element={<p>the page</p>} />
+        </Route>
+      </Routes>,
+      { url: "/settings#notifications" },
+    );
+    fireEvent.click(await screen.findByRole("link", { name: "Skip to the page" }));
+  expect(document.activeElement).toBe(screen.getByRole("main"));
 });

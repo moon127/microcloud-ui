@@ -36,7 +36,7 @@ export default function HelmPage() {
         Helm charts <span className="beta-badge" title="Beta: supported, but tested live less than the rest">beta</span>
       </h1>
       <p>
-        <Link to={`/kubernetes/${encodeURIComponent(project)}`}>Kubernetes in {project}</Link>
+        <Link to={`/kubernetes/${encodeURIComponent(project)}?tab=apps`}>Kubernetes in {project}</Link>
       </p>
       <p className="muted">
         Releases as Helm keeps them in the cluster, however they were installed. Charts installed here go through k3s&apos;s Helm controller

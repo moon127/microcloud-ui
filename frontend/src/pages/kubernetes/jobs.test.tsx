@@ -308,7 +308,7 @@ describe("k3s jobs and image updates (D102, K5d)", () => {
       },
     });
     const check = vi.spyOn(api, "checkUpdates").mockResolvedValue({ at: 1, apps: {}, error: "" });
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=apps", path: "/kubernetes/:project" });
     const table = within(await screen.findByRole("table", { name: "Apps" }));
     expect(table.getByText("(0 3 * * *)")).toBeInTheDocument();
     expect(table.getByText("succeeded")).toBeInTheDocument();
@@ -324,7 +324,7 @@ describe("k3s jobs and image updates (D102, K5d)", () => {
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: CLUSTER });
     vi.spyOn(api, "fetchApps").mockResolvedValue([CRON]);
     vi.spyOn(api, "fetchUpdates").mockResolvedValue({ at: 0, error: "", apps: {} });
-    renderAt(<ClusterPage />, { url: "/kubernetes/lab", path: "/kubernetes/:project" });
+    renderAt(<ClusterPage />, { url: "/kubernetes/lab?tab=apps", path: "/kubernetes/:project" });
     expect(await screen.findByText(/Images not checked for newer ones yet/)).toBeInTheDocument();
   });
 

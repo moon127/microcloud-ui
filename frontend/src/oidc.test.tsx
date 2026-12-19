@@ -63,7 +63,7 @@ describe("OIDC sign-in (D98)", () => {
     const save = vi.spyOn(api, "saveOidcProvider").mockResolvedValue(GOOGLE);
     const del = vi.spyOn(api, "deleteOidcProvider").mockResolvedValue();
     const upd = vi.spyOn(api, "updateSignInSettings").mockResolvedValue(SIGN_IN);
-    renderAt(<SettingsPage />);
+    renderAt(<SettingsPage />, { url: "/settings#sign-in" });
     expect(await screen.findByText("https://mcui.example.org/api/auth/oidc/callback/abcdefgh1")).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Sign-in providers" });
     expect(list).toHaveTextContent("Example Ltd (Google Workspace; 4 people)");

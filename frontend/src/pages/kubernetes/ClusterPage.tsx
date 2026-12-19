@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import Confirm from "../../Confirm";
@@ -87,6 +87,16 @@ export default function ClusterPage() {
   );
 }
 
+const CLUSTER_TABS = [
+  { id: "overview", label: "Overview" },
+  { id: "apps", label: "Apps" },
+  { id: "capacity", label: "Capacity" },
+  { id: "networking", label: "Addresses and web" },
+  { id: "storage", label: "Storage" },
+  { id: "access", label: "kubectl" },
+  { id: "maintenance", label: "Maintenance" },
+] as const;
+
 function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
   const access = useAccess();
   const { run } = useActions();
@@ -105,8 +115,36 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
   const running = (c.nodes_live ?? []).filter((n) => n.status === "Running").map((n) => n.name);
   const { usage, error: usageError } = useNodeUsage(c.project, live ? running : []);
   const [graphs, setGraphs] = useState(false);
+  // the page in tabs (D115 U2.10): it had grown to one long scroll. ?tab= so alerts can
+  // link to the right one (an upgrade stopped: Maintenance; image updates: Apps)
+  const [params, setParams] = useSearchParams();
+  const tabs = CLUSTER_TABS.filter((t) => live || t.id === "overview" || t.id === "maintenance");
+  const tab = tabs.find((t) => t.id === params.get("tab"))?.id ?? "overview";
+  const show = (id: (typeof CLUSTER_TABS)[number]["id"]) => tab === id;
   return (
     <section aria-label="Cluster">
+      {/* above the tabs: an alert may link to any of them (review) */}
+      {c.error && <p role="alert">{c.error}</p>}
+      {c.note && <p role="status">{c.note}</p>}
+      <nav className="tabs" aria-label="Cluster sections">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            aria-pressed={tab === t.id}
+            onClick={() => {
+              const next = new URLSearchParams(params);
+              if (t.id === "overview") next.delete("tab");
+              else next.set("tab", t.id);
+              setParams(next);
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+      {show("overview") && (
+        <>
       <p>
         <strong>{c.name}</strong>: {shape(c)}, k3s{" "}
         {c.version}, {c.cpu} CPU / {c.memory_gib} GiB / {c.disk_gib} GiB each, on {c.pool} and {c.network}.{" "}
@@ -119,8 +157,6 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
       {c.nodes === 2 && (
         <p role="alert">Two servers: less safe than one (either lost stops the cluster). Add the third: Make it highly available.</p>
       )}
-      {c.error && <p role="alert">{c.error}</p>}
-      {c.note && <p role="status">{c.note}</p>}
       {live && (
         <p>
           API: <code>https://{c.api_address || c.nodes_live?.[0]?.address || "?"}:6443</code>
@@ -233,14 +269,39 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
           )}
         </Confirm>
       )}
-      {live && <Health h={c.health} />}
-      {live && <Capacity project={c.project} />}
-      {live && <HotPods project={c.project} />}
-      {live && <Kubeconfigs project={c.project} adminFile={manage && c.kubeconfig_set} />}
-      {live && <Apps project={c.project} />}
-      {live && <Exposed c={c} />}
-      {live && <Storage c={c} />}
-      {ups.length > 0 && (
+          {ups.length > 0 && (
+            <p>
+              k3s {ups[ups.length - 1]} is available: see <strong>Maintenance</strong>.
+            </p>
+          )}
+          {live && <Health h={c.health} />}
+        </>
+      )}
+      {live && show("capacity") && (
+        <>
+          <Capacity project={c.project} />
+          <HotPods project={c.project} />
+        </>
+      )}
+      {live && show("access") && (
+        <>
+          <p>
+            API: <code>https://{c.api_address || c.nodes_live?.[0]?.address || "?"}:6443</code>
+          </p>
+          <Kubeconfigs project={c.project} adminFile={manage && c.kubeconfig_set} />
+        </>
+      )}
+      {live && show("apps") && <Apps project={c.project} />}
+      {live && show("networking") && <Exposed c={c} />}
+      {live && show("storage") && <Storage c={c} />}
+      {show("maintenance") && busy && (
+        <p role="status">
+          The cluster is {STATE[c.state]}
+          {c.step && <>: {c.step}…</>}
+        </p>
+      )}
+      {show("maintenance") && !busy && ups.length === 0 && !manage && <p className="muted">No upgrade is available.</p>}
+      {show("maintenance") && ups.length > 0 && (
         <section aria-label="Upgrades">
           <p>
             <strong>k3s {ups[ups.length - 1]} available</strong>
@@ -286,8 +347,8 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
           </p>
         </Confirm>
       )}
-      {manage && (c.state === "ready" || c.state === "restoring") && <Snapshots c={c} onRestore={onDeleted} />}
-      {manage && !busy && (
+      {show("maintenance") && manage && (c.state === "ready" || c.state === "restoring") && <Snapshots c={c} onRestore={onDeleted} />}
+      {show("maintenance") && manage && !busy && (
         <p>
           <button type="button" className="danger" onClick={() => setDeleting(true)}>
             Delete the cluster
