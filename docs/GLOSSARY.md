@@ -31,6 +31,8 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **noout** | A Ceph flag that stops Ceph marking disks *out* (and copying their data elsewhere) while they're down. microcloud-ui offers to set it on one member's disks while that member is down for maintenance, and to unset it after |
 | **Profile** | A named set of settings and devices applied to instances |
 | **Image** | The starting point an instance is made from, such as Ubuntu 24.04 |
+| **LXD agent** | A small program inside a VM (containers don't need one) that the terminal, the Files tab and often the VM's addresses go through. VM images from LXD's image servers include it; a Linux VM installed from an ISO needs it installed ([how](WORKFLOWS.md#no-terminal-button-on-a-vm)) |
+| **Console** | An instance's own screen: its boot messages and login prompt (text console), or for a VM, its display (graphical console). Unlike the terminal, you log in as one of the instance's users ([open a shell](WORKFLOWS.md#open-a-shell-in-an-instance)) |
 
 ## Storage
 
@@ -83,7 +85,6 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Beta (a feature)** | Finished and supported, but used on fewer real clusters than the rest; off until an admin switches it on in **Settings → Features (beta)**; its menu entry appears under **Beta** |
 | **Disaster recovery, standby** | Keeping copies of projects on a second MicroCloud so it can take over if the first is lost. The **standby** is the copy waiting to take over; the **leader** is the live one ([disaster recovery](DISASTER-RECOVERY.md)) |
 | **Planned move** | Moving a project's live copy to the other MicroCloud on purpose, with both up, so nothing is lost ([disaster recovery](DISASTER-RECOVERY.md#practise-a-planned-move)) |
-| **LXD agent** | A small program LXD puts inside a VM, through which the terminal, the file browser and the VM's addresses work. It starts with the VM's OS ([open a shell](WORKFLOWS.md#open-a-shell-in-an-instance)) |
 | **Leader, promote, demote** | The live copy of a protected project. `lxc project promote-replica` makes a side's project the leader; `demote-replica` makes it the standby |
 | **Cluster link, replicator** | LXD's trusted connection between two MicroClouds, and its schedule that copies a project's instances across one. A link made from microcloud-ui gives each side's LXD rights only on the projects protected over it; LXD's own guide gives full admin ([disaster recovery](DISASTER-RECOVERY.md#link-the-two-microclouds)) |
 | **Link code** | What one microcloud-ui gives you to paste into the other's to link two MicroClouds: it carries LXD's token and a one-time key, so treat it as a password until it's used |

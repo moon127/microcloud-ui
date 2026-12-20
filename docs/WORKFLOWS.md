@@ -12,24 +12,59 @@ screenshots come from the invented demo cluster.
 
 ## Open a shell in an instance
 
-**Who:** a project operator or above.
+**Who:** a project operator or above. A viewer sees the instance's page and summary,
+but not the **Terminal** button or the **Console** and **Files** tabs.
 
-Open the instance from **Instances**. The line under its name answers the usual
-questions without a tab: its **Addresses** (while it's running), the **Image** it was
-made from, its **Limits** (CPU, memory, root disk) and its **Profiles**.
+Open the instance from **Instances** and choose **Terminal**: you get a root shell in it
+at once (bash, or sh if it has no bash), with no password. The instance must be running;
+choose **Start** first if it isn't.
 
 ![An instance's page: its addresses, image, limits and profiles, and the Terminal button](screenshots/instance.png)
 
-Choose **Terminal** to get a shell in it at once (the **Console** tab, as root).
-The Console tab also has a **Text console** (the instance's own console, where its boot
-messages and a login prompt appear) and, for VMs, a **Graphical console**.
+The line under the instance's name answers the usual questions without a tab:
 
-**A VM just started, or without LXD's agent:** the terminal and the file browser go
-through the agent inside the VM, which starts with its OS. Until it answers, the page
-says so, offers the text and graphical consoles instead, and checks again every few
-seconds: the Terminal button appears once it does. Ubuntu's
-images from LXD include the agent; an OS installed from an ISO needs it installed (see
-LXD's documentation on the `lxd-agent`).
+- **Addresses:** where to reach it, while it's running. Internal bridges, such as
+  Docker's inside the instance, are left out.
+- **Image:** what it was made from.
+- **Limits:** the CPU, memory and root disk it may use. **None set** means it may use
+  whatever its member has.
+- **Profiles:** each links to the profile.
+
+**Terminal or Text console?** The **Console** tab has three ways in:
+
+- **Terminal** (what the button opens): a root shell, no login needed. Use this
+  normally.
+- **Text console:** the instance's own console, where its boot messages and a login
+  prompt appear. Use it to watch a boot or when the terminal isn't available. You log in
+  as a user of the instance, and Ubuntu's cloud images have no password set: set one
+  first from the Terminal with `passwd`.
+- **Graphical console** (VMs only): the VM's screen, for installers and desktops.
+
+To browse, download or upload the instance's files, use the **Files** tab.
+
+### No Terminal button on a VM?
+
+Containers need nothing extra: their terminal works as soon as they run. A VM's terminal,
+its **Files** tab and often its addresses go through the **LXD agent**, a small program
+inside the VM that starts with its OS. Until it answers, the page says so, offers the
+text and graphical consoles instead, and checks again every few seconds; the Terminal
+button appears once the agent is up.
+
+VM images from LXD's image servers (`ubuntu:` and `images:`) already include the agent.
+A Linux VM you installed from an ISO needs it installed once. Open the Graphical console,
+log in, and run as root:
+
+```sh
+modprobe 9pnet_virtio
+mount -t 9p config /mnt -o access=0,transport=virtio || mount -t virtiofs config /mnt
+cd /mnt && ./install.sh
+cd / && umount /mnt
+reboot
+```
+
+The agent needs Linux with systemd, so Windows and other OSes have no Terminal or Files
+tab; use the Graphical console. LXD's guide:
+[install the LXD agent](https://canonical.com/lxd/docs/latest/howto/instances_create/#install-the-lxd-agent-into-virtual-machine-instances).
 
 ## Take a member down for maintenance
 
@@ -161,6 +196,8 @@ message, so keep the tab open until it finishes.
 
 3. Start the VM and open its **Console** tab (graphical) to run the installer.
 4. Afterwards, detach the ISO from the volume's page (**Used by → Detach**), or keep it.
+5. For a Linux VM, install the LXD agent so the **Terminal** and **Files** tab work
+   ([how](#no-terminal-button-on-a-vm)).
 
 **To an existing VM:** open the ISO volume and choose **Attach…**. Only VMs are offered.
 **Boot from it first** sets its `boot.priority`. The VM sees it after a restart.
