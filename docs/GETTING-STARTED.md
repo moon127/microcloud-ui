@@ -216,26 +216,35 @@ the machine you installed microcloud-ui on, and sign in as `admin`.
 Your browser warns that the connection isn't private: microcloud-ui made its own
 certificate, which nothing trusts yet. Choose **Advanced → Continue** (or similar) for
 now, then give it a proper certificate later ([HTTPS](DEPLOY.md#5-https), or [behind a
-reverse
-proxy](DEPLOY.md#10-behind-a-reverse-proxy-nginx-proxy-manager-cosmos-caddy-nginx)).
+reverse proxy](DEPLOY.md#10-behind-a-reverse-proxy-nginx-proxy-manager-cosmos-caddy-nginx)).
 
-Have a look round. The menu on the left is grouped: **Compute**, **Storage**,
-**Networking**, **Beta** (features you switch on) and **Manage**.
+Have a look round. The menu on the left starts with **Overview** and **Alerts**, then
+groups: **Compute**, **Storage**, **Networking** and **Manage**. A **Beta** group appears
+once an admin switches on a beta feature (on **Settings → Features (beta)**).
 
-- **Overview:** a row of health tiles at the top (members, Ceph, OVN, alerts, and
-  Kubernetes or disaster recovery when they're on), each linking to what needs a look;
-  then the members, their load, and the busiest instances.
-- **Alerts:** what's wrong now, and where alerts are sent.
+- **Overview:** a row of health tiles at the top: alerts for everyone; for cluster roles
+  also the members, Ceph and OVN, plus Kubernetes once you have a cluster and disaster
+  recovery once a project is protected. Green is fine; click one that isn't for where it
+  needs a look. Below them, the members, their load, and the busiest instances.
+- **Alerts:** what's wrong now, with links to where alerts are sent and their rules.
 - **Instances** (under Compute): create, start, stop, open a console or terminal, see
   graphs. Graphs fill in over the first few minutes, as history is collected.
 - **Storage pools**, **Custom volumes** and **Ceph** (under Storage): your pools and how
-  full each one is on each member, your volumes, and Ceph's health.
-- **Networks** (under Networking): your networks. OVN's health has no menu entry of its
-  own: open it from **Networks** or from its tile on the Overview.
+  full each one is on each member; custom volumes, the disks you make yourself and
+  attach to instances, and uploaded ISOs; and Ceph's health.
+- **Networks** (under Networking): your networks. OVN's health is on the **OVN
+  overview** page: open it with the link at the top of **Networks**, or from the OVN
+  tile on the Overview.
+- **Projects**, **Users**, **Operations** and **Audit** (under Manage): projects and their
+  limits, who can sign in, LXD's running tasks, and who did what.
 - **Settings** (under Manage, cluster admins), in tabs: **General** (this installation's
   name), **Alerts** (rules and thresholds), **Notifications** (where alerts are sent),
   **Sign-in**, **Features (beta)** (Kubernetes, Ceph maintenance, disaster recovery) and
   **Host devices**.
+
+Click a table's column header to sort by it: **% used** on Ceph's disks, for example,
+puts the fullest first. Sorting and filters stay in the address, so you can bookmark or
+share a filtered list.
 
 Some panels stay empty until you switch on two optional extras: **host metrics**
 (each member's disks, memory and network) and **Ceph's metrics** (latency, the busiest

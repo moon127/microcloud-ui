@@ -14,11 +14,10 @@ Where apps keep their data: Ceph volumes, local disks, and shares on your NAS. B
 ## Storage classes
 
 When an app asks for disk space, Kubernetes makes a *claim* (you'll see it as a volume),
-and the
-[LXD CSI driver](https://github.com/canonical/lxd-csi-driver) turns it into an LXD custom
-volume named `csi-<id>` in the cluster's project. So apps' volumes are ordinary LXD
-volumes: they're on the MicroCloud's Volumes page, count against the project's limits,
-and no Ceph keys ever leave MicroCeph.
+and the [LXD CSI driver](https://github.com/canonical/lxd-csi-driver) turns it into an LXD
+custom volume named `csi-<id>` in the cluster's project. So apps' volumes are ordinary LXD
+volumes: they're on the MicroCloud's **Custom volumes** page, count against the project's
+limits, and no Ceph keys ever leave MicroCeph.
 
 | Class | What it is | Use it for |
 |---|---|---|
@@ -54,7 +53,8 @@ while claims use it.
 
 ## The Volumes page
 
-The cluster page's **Storage** tab links to the cluster's **Volumes** page. It lists every
+The cluster's **Storage** tab links to **Volumes and snapshots**, the cluster's Volumes
+page. It lists every
 claim outside Kubernetes' own namespaces: its stack, size, how full it is
 ([below](#see-how-much-space-an-app-has-left)), class, the apps whose pods use it, and its
 LXD volume.

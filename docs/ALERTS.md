@@ -119,7 +119,7 @@ Alerts can also go to chat (Slack, Mattermost, Discord, Microsoft Teams), Telegr
 phone through ntfy, email (with a password, or OAuth2 for Microsoft 365, Google and
 others), or any URL as JSON.
 
-![Notification channels on Settings](screenshots/notifications.png)
+![Notification channels on Settings → Notifications](screenshots/notifications.png)
 
 **Where:** cluster admins set up the cluster's channels on **Settings → Notifications**;
 a project's admins set up their project's on the project's page (**Projects → the

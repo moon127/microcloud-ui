@@ -258,14 +258,14 @@ them, their image and the project.
 someone browses. It isn't updated in place: once it's a week old (`browse_refresh_days`)
 it's made again the next time it starts, from LXD's copy of the Alpine image (LXD
 refreshes it from the image server every few hours), and the old image is deleted. If the
-image server can't be reached then, it's made from the image it had, and tried again
-next time. Settings lists each helper with the build it was made from and its age.
-**Rebuild helpers** deletes them all and their image now, so each is made from the image
-server's newest build on its next use (which needs the server to be reachable); one in use
-at that moment is made again once it stops. A weekly check in the project's CI scans
-that build for known vulnerabilities and watches Alpine's releases, so a new release of
-microcloud-ui moves the default on when needed. The same settings are in the config file
-([`CONFIGURATION.md`](CONFIGURATION.md)); a value saved in the app wins.
+image server can't be reached then, it's made from the image it had, and tried again next
+time. **Settings → Host devices** lists each helper with the build it was made from and
+its age. **Rebuild helpers** deletes them all and their image now, so each is made from
+the image server's newest build on its next use (which needs the server to be reachable);
+one in use at that moment is made again once it stops. A weekly check in the project's CI
+scans that build for known vulnerabilities and watches Alpine's releases, so a new release
+of microcloud-ui moves the default on when needed. The same settings are in the config
+file ([`CONFIGURATION.md`](CONFIGURATION.md)); a value saved in the app wins.
 
 ![Settings: hidden folders and the folder browser](screenshots/settings.png)
 

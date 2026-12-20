@@ -12,7 +12,8 @@ cluster from [k3s](https://k3s.io), a small, complete Kubernetes, in LXD virtual
 and joins it to the rest of your MicroCloud:
 
 - **Storage:** apps' data goes on Ceph (or local disks) through LXD, so it shows on the
-  Volumes page, counts against the project's limits, and can be snapshotted.
+  MicroCloud's **Custom volumes** page, counts against the project's limits, and can be
+  snapshotted.
 - **Networking:** apps get addresses on your LAN from OVN load balancers, and web apps get
   host names with HTTPS (the cluster's own certificate authority, or Let's Encrypt).
 - **Looking after it:** rolling upgrades with a snapshot first, snapshots of the cluster's
@@ -126,21 +127,19 @@ takes a few minutes longer while it downloads.
 1. **Make a project for it.** On a member: `lxc project create k8s`. A new project is
    unrestricted and has its own storage volumes, which is what a cluster needs.
 2. **Switch Kubernetes on.** As a cluster admin, open **Settings → Features (beta)** and
-   tick **Kubernetes**. There's no Save button: it takes effect at once, and
+   tick **Kubernetes**: it takes effect at once (there's no Save button), and
    **Kubernetes** appears in the menu under **Beta**.
-3. **Give the clusters some addresses.** Open **Kubernetes** in the menu. The page has
-   two tabs: **Clusters**, where you make and list clusters, and **Addresses and DNS**,
-   for the uplink's **address pools**. On the **Clusters** tab, a checklist says what's
-   ready: an address pool for clusters' APIs is recommended, the rest is optional.
-   **Set up addresses** takes you to the **Addresses and DNS** tab. Add two pools from
-   the block you routed above: one address for *Kubernetes APIs* (`192.168.1.240`) and a
-   few for *Services* (`192.168.1.241-192.168.1.247`).
-4. **Make a cluster.** Back on the **Clusters** tab, under **Create a cluster**, choose
-   `k8s` in **In the project**, then **Continue**. Pick one node, the **Small** size, the
-   `default` network, and leave the rest as offered. The page shows each step. It's done
-   when it says **ready** and its node is **Ready**. The cluster's page then has tabs:
-   **Overview**, **Apps**, **Capacity**, **Addresses and web**, **Storage**, **kubectl**
-   and **Maintenance** (only Overview and Maintenance show until it's ready).
+3. **Give the clusters some addresses.** Open **Kubernetes** in the menu. It opens on the
+   **Clusters** tab, where a checklist says what's ready: an address pool for clusters'
+   APIs is recommended, the rest is optional. Choose **Set up addresses** (shown while
+   there's no API pool), or the **Addresses and DNS** tab, and add two pools from the
+   block you routed above: one address for *Kubernetes APIs* (`192.168.1.240`) and a few
+   for *Services* (`192.168.1.241-192.168.1.247`).
+4. **Make a cluster.** Back on the **Clusters** tab, under **Create a cluster**, pick `k8s`
+   from the **In the project** list, then **Continue**. Pick one node, the **Small** size,
+   the `default` network, and leave the rest as offered. Its page opens on **Overview**,
+   which shows each step. It's done when it says **ready** and its node is **Ready**; the
+   other tabs (Apps, kubectl and more) appear then.
 5. **Deploy an app.** On the cluster's **Apps** tab, choose **From a template**, then
    **Use it** on **Uptime Kuma**. Leave the host name empty, tick **Or, without a host
    name, on a MicroCloud address**, then **Check it** and **Deploy**. When its page says

@@ -38,13 +38,14 @@ demote-replica` makes it the standby. A failover is promoting the standby. Copie
 go from the leader to the standby, and a link works both ways: one MicroCloud can be the
 leader for some projects and the standby for others.
 
-On the page (for cluster admins, on the Disaster recovery page and the project's page),
-**Take over here** makes this side's copy the live one: a failover, or the last step of a
-planned move or a failback. **Stand down here** makes it the standby, handing the project
-to the other side: the first step of a planned move or a failback. Failing back, **Stop
-for hand-back** stops the live side's instances so the original side can **Copy back**
-their data. Don't confuse these with **Stop protecting** and **Stop being a standby**,
-which end protection altogether.
+Cluster admins find these buttons on the Disaster recovery page and on the project's page:
+
+| Button | What it does | When you use it |
+|---|---|---|
+| **Take over here** | Makes this side's copy the live one | A [failover](#fail-over), or the last step of a [planned move](#practise-a-planned-move) or a [failback](#fail-back) |
+| **Stand down here** | Makes this side the standby, handing the project to the other side | The first step of a planned move or a failback |
+| **Stop for hand-back**, then **Copy back** | Stops the live side's instances so the original side can copy their data back | Failing back |
+| **Stop protecting**, **Stop being a standby** | End protection altogether | When you no longer want the copies |
 
 ## What's copied, and what isn't
 
@@ -229,10 +230,10 @@ made with LXD's commands has no Unlink here: remove it with `lxc cluster link de
 
 1. On **A**, start in either of two places:
    - the project's page: **Protect this project** in its **Disaster recovery** section;
-   - the Disaster recovery page, under **Projects**: choose the project in **Protect a
-     project**, then **Protect…**. It appears once a MicroCloud is linked, and lists only
-     projects that have their own profiles and volumes and aren't protected yet (not
-     `default`).
+   - the Disaster recovery page, under **Projects**: the **Protect a project** list
+     appears once a MicroCloud is linked from microcloud-ui. It offers projects other
+     than `default` that have their own profiles and volumes and aren't already
+     protected or a standby. Choose the project, then **Protect…**.
 
    Choose the linked MicroCloud and how often to copy (not sure? every hour), then
    **Protect**. If the project isn't restricted, tick **Restrict it first, with its

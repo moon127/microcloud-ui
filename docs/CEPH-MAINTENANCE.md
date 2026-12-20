@@ -476,10 +476,10 @@ run, but it won't stop someone else changing the same thing at the same time.
 Untick **Ceph maintenance** on **Settings → Features (beta)**. The tab goes, and it stops
 reading Ceph and raising its alerts; its history is kept for when you turn it on again.
 
-While actions are allowed, Settings won't switch it off, and says why, if it has turned
-Ceph's balancer off or an action stopped partway: switched off, you'd lose the **Undo**
-for it. Undo that first under **Actions**, or finish a stopped action by hand and
-acknowledge its alert.
+While actions are allowed, **Settings → Features (beta)** won't switch it off, and says
+why, if it has turned Ceph's balancer off or an action stopped partway: switched off,
+you'd lose the **Undo** for it. Undo that first under **Actions**, or finish a stopped
+action by hand and acknowledge its alert.
 
 To take the read-only key away too, on a member: `sudo microceph.ceph auth rm client.mcui`,
 and delete `/etc/mcui/ceph/mcui.keyring` on the server running microcloud-ui.

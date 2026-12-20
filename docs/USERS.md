@@ -297,7 +297,7 @@ save. Each provider has its own, so a code meant for one can't be used at anothe
 `[server] public_url` first: Google takes only https, a name rather than an IP address,
 under a real public domain (not `.lan`, `.local` or `.internal`; a private DNS name under
 your own domain is fine, as it's the browser that goes there); Entra takes https or
-`http://localhost`. Settings warns when the address won't do.
+`http://localhost`. **Settings → Sign-in** warns when the address won't do.
 
 ![Adding a provider](screenshots/sign-in-provider.png)
 
@@ -397,8 +397,10 @@ cluster admin becomes it.
 
 ![An operator's instance page](screenshots/project-user-instance.png)
 
-- **Menu:** Overview, Alerts, Instances, Profiles, Images, Custom volumes, Networks,
-  Projects, Operations and Audit. No Storage pools, Ceph, Users or Settings.
+- **Menu:** Overview and Alerts at the top; Instances, Profiles and Images (Compute);
+  Custom volumes (Storage); Networks (Networking); Projects, Operations and Audit
+  (Manage); and **Kubernetes** under Beta when it's switched on. No Storage pools, Ceph,
+  Disaster recovery, Users or Settings.
 - **Alerts:** only their projects' (instances out of memory or root disk, the project
   near its limits, the project's own networks running out of addresses); a project admin
   can acknowledge them, for everyone ([`ALERTS.md`](ALERTS.md)). A project admin can

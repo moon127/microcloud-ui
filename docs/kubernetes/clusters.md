@@ -13,8 +13,8 @@ How to make a Kubernetes cluster, look after it, and delete it. Back to the
 
 ## Make a cluster
 
-Go to **Kubernetes**, and under **Create a cluster** choose *a project* → **Continue** (or
-open `/kubernetes/<project>`). The form asks for:
+Go to **Kubernetes**, and under **Create a cluster** choose the project in **In the
+project**, then **Continue** (or open `/kubernetes/<project>`). The form asks for:
 
 | Field | What to choose |
 |---|---|
@@ -41,13 +41,13 @@ kubectl --kubeconfig <file> get nodes
 That works from anywhere the API's address can be reached.
 
 > **Address pools:** to use "the next free one", a cluster admin first adds a pool of
-> addresses for *Kubernetes APIs* on the **Kubernetes** page. See
+> addresses for *Kubernetes APIs* on the Kubernetes page's **Addresses and DNS** tab. See
 > [address pools](networking.md#address-pools).
 
 ## The cluster's page
 
-A ready cluster's page is in tabs (until it's ready, only **Overview** and **Maintenance**
-show, with its progress or error above them):
+A ready cluster's page is in tabs. Until it's ready, only **Overview** and **Maintenance**
+show: Overview shows the step it's on, and an error shows above the tabs.
 
 - **Overview:** the cluster's shape and state, the API's address, and its **nodes**: each
   VM's state, the cluster member it runs on, its address, whether Kubernetes says it's
@@ -57,7 +57,8 @@ show, with its progress or error above them):
 - **Capacity:** **Room for pods** and **What pods use** ([monitoring](monitoring.md)).
 - **Addresses and web:** the addresses apps are reached on, the **web address** and
   **certificates** ([networking](networking.md)).
-- **Storage**, linking to the cluster's Volumes page ([storage](storage.md)).
+- **Storage:** local storage, and a link to **Volumes and snapshots**, the cluster's
+  Volumes page ([storage](storage.md)).
 - **kubectl:** the API's address and kubeconfigs ([access](access.md)).
 - **Maintenance:** upgrades, **etcd snapshots** ([below](#etcd-snapshots-and-restoring-one))
   and deleting the cluster.
@@ -97,10 +98,10 @@ microcloud-ui 0.5.5 are different: see
 ## Upgrade k3s
 
 The app checks k3s's release channels every hour. When there's a newer release, the
-cluster's page says so ("k3s v1.38.2+k3s1 is available") and an **info alert** is raised;
-the upgrade itself is on the **Maintenance** tab.
-It offers what Kubernetes allows: the newest release of the cluster's own minor version,
-and the newest of the next minor (never skipping one).
+cluster's **Overview** tab says so ("k3s v1.38.2+k3s1 is available") and an **info alert**
+is raised; the upgrade itself is on the **Maintenance** tab. It offers what Kubernetes
+allows: the newest release of the cluster's own minor version, and the newest of the next
+minor (never skipping one).
 
 **Upgrade to …** (cluster admins) then:
 
@@ -162,11 +163,11 @@ k3s keeps the newest five of each kind, so older ones go as new ones are taken.
 | Apps, Services, claims, secrets made since | Gone |
 | Ones deleted since | Back |
 | Kubeconfigs made since | Stop working: get a new one |
-| Volumes made since | Stay in LXD (the Volumes page), with no claim |
+| Volumes made since | Stay in LXD (on **Custom volumes**), with no claim |
 | A claim deleted since | Back, but without its volume |
 | Network shares | As Kubernetes had them; set an account again if it changed since |
 
-**Your volumes' data isn't in etcd.** Snapshot volumes on the Volumes page
+**Your volumes' data isn't in etcd.** Snapshot volumes on the cluster's Volumes page
 ([storage](storage.md#snapshots)).
 
 Only the first server's snapshots are offered, because the others rejoin it. A restore
@@ -193,7 +194,7 @@ is gone is by hand, from such a copy:
 balancer, its apps' load balancers, and the CSI driver's access to LXD.
 
 - **Keep its volumes** (on by default) leaves the apps' volumes (`csi-…`) in the project,
-  on the Volumes page.
+  on **Custom volumes**.
 - Without it, only the cluster's own volumes are deleted (asked of the cluster before its
   VMs go), never every `csi-…` volume in the project. If the cluster can't be asked
   (broken, or no VM answering), its volumes are kept and the audit log says so.

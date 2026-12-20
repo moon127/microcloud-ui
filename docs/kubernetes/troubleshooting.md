@@ -151,8 +151,8 @@ More in [storage](storage.md#set-up-the-nas).
 The cluster's page names the node that didn't come back (above its tabs), and a warning
 alert stays open. The cluster is still ready, with some nodes on the new version
 (Kubernetes allows that). Look at that node's VM (its console on its instance page), then
-press **Upgrade** again on the cluster's **Maintenance** tab: it carries on, skipping the
-nodes already done.
+press **Upgrade to …** again on the cluster's **Maintenance** tab: it carries on, skipping
+the nodes already done.
 
 If a drain stopped it, a pod no controller manages, or a disruption budget, is in the way:
 delete the pod or relax the budget, then carry on.
