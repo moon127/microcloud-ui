@@ -135,9 +135,18 @@ every channel on **Settings → Notifications**.
 - a reminder of each critical alert nobody has acknowledged, every 4 hours (per channel;
   0 switches it off);
 - a cluster channel can be limited to some projects' alerts, and any channel can leave
-  rules out (by name, as on Settings → Alerts). The filters follow a renamed project; a
-  deleted one is taken out of them, and a channel left with no project is switched off
-  (an empty list would mean every alert).
+  rules out: tick them in the channel's dialog (each rule with what it watches, as on
+  Settings → Alerts). The filters follow a renamed project; a deleted one is taken out
+  of them, and a channel left with no project is switched off (an empty list would mean
+  every alert).
+
+**Which reach a phone:** **ntfy** and **Telegram** push to their phone apps, and suit
+someone on call (ntfy sends critical alerts at its urgent priority). Slack, Mattermost,
+Discord and Teams push through their apps as each channel's notification settings
+allow. Email reaches a phone only as its mail app notifies of new mail, and a webhook
+only as the service receiving it does. The channel's dialog says which for each kind.
+Not sure? ntfy: it needs no account. With your own ntfy server, iPhones get pushes only
+if the server sets `upstream-base-url: "https://ntfy.sh"` (Android phones don't need it).
 
 Everything one check finds goes out as one message per channel, so a member going down
 doesn't send ten. Links in messages lead back to the app if `[server] public_url` is set
@@ -226,11 +235,16 @@ Teams took it: check it appears, and the workflow's run history if it doesn't.
 **ntfy** (push notifications to the ntfy app on a phone or desktop). The default server
 is the public `https://ntfy.sh`; your own ntfy server works too. On a public server
 **anyone who knows a topic's name can read it**, so the app suggests a random topic
-(`mcui-` and 18 hex digits): keep it, and subscribe to it in the ntfy app. With an
+(`mcui-` and 18 hex digits): keep it, and subscribe to it in the ntfy app. The dialog
+shows the topic's address as a link and a QR code: scan it with the phone's camera to
+open it, or type the topic into the app (and, for your own server, add the server
+first). With an
 account on the server, an **access token** (or a username and password) lets you use a
 topic protected by the server's access control (on ntfy.sh, reserved topics). Critical
 alerts are sent at ntfy's top priority (5), warnings at the default (3), info and
 clearings low (2).
+
+![Adding an ntfy channel: the topic's link and QR code for a phone](screenshots/notification-ntfy.png)
 
 **Email (SMTP).**
 

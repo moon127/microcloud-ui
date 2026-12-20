@@ -86,6 +86,8 @@ export interface AlertSettingsChange {
   reset_disabled?: boolean;
 }
 
+/** Every rule's name and what it watches: for anyone signed in (a channel's rule picker, D115 U3.16). */
+export const fetchAlertRules = () => api<{ name: string; description: string }[]>("/api/alerts/rules");
 export const fetchAlertSettings = () => api<AlertSettingsView>("/api/settings/alerts");
 export const updateAlertSettings = (change: AlertSettingsChange) =>
   send<AlertSettingsView>("PUT", "/api/settings/alerts", change);

@@ -2,10 +2,12 @@ import { useState } from "react";
 import {
   addChannel,
   deleteChannel,
+  fetchAlertRules,
   fetchChannels,
   fetchDeliveries,
   fetchNotifyKinds,
   fetchOAuthInfo,
+  fetchProjects,
   findTelegramChats,
   startSignIn,
   testChannel,
@@ -18,6 +20,7 @@ import {
 import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
+import { QrCode } from "../../TwoFactor";
 
 // what each setting is called in the form, with where to find it
 const FIELDS: Record<string, string> = {
@@ -64,6 +67,16 @@ const HINT: Record<NotifyKind, string> = {
   telegram: "Make a bot with @BotFather, write to it (or add it to a group), then Find chat.",
   ntfy: "Anyone who knows a topic on a public server can read it: keep the random topic, or use an access token.",
   smtp: "Your mail server, or a provider's SMTP service (docs/ALERTS.md has the usual settings for Google, Microsoft 365 and others).",
+};
+// what reaches a phone, so a channel for on-call can be chosen by it (D115 U3.16)
+const PHONE: Record<NotifyKind, string> = {
+  slack: "On a phone: a push from the Slack (or Mattermost) app, as its notification settings allow.",
+  discord: "On a phone: a push from the Discord app, as the channel's notification settings allow.",
+  teams: "On a phone: a push from the Teams app, as the channel's notification settings allow.",
+  webhook: "On a phone: only what the receiving service does with it.",
+  telegram: "On a phone: a push from the Telegram app.",
+  ntfy: "On a phone: a push from the ntfy app (Android, iOS); critical alerts are sent at urgent priority.",
+  smtp: "On a phone: only as your mail app notifies of new mail.",
 };
 const WHEN = (c: NotifyChannel) =>
   `${c.min_severity === "critical" ? "critical only" : c.min_severity === "info" ? "everything, info too" : "warnings and critical"}` +
@@ -244,8 +257,11 @@ function ChannelDialog({
     channel ? { ...spec.defaults, ...channel.config } : { ...spec.defaults, ...(kind === "ntfy" ? { topic: randomTopic() } : {}) },
   );
   const [secrets, setSecrets] = useState<Record<string, string>>({});
-  const [projects, setProjects] = useState((channel?.projects ?? []).join(", "));
-  const [exclude, setExclude] = useState((channel?.exclude_rules ?? []).join(", "));
+  const [projects, setProjects] = useState<string[]>(channel?.projects ?? []);
+  const [exclude, setExclude] = useState<string[]>(channel?.exclude_rules ?? []);
+  // picked from lists, not typed (D115 U3.16); a saved name no list has still shows
+  const projectList = useApi(`notify:projects:${!project}`, () => (project ? Promise.resolve([]) : fetchProjects()));
+  const ruleList = useApi("alert-rules", fetchAlertRules);
   const [chats, setChats] = useState<{ id: string; type: string; name: string }[] | string | null>(null);
   const saved = new Set(channel?.secrets_set ?? []);
   const shown = (f: string) => {
@@ -287,11 +303,6 @@ function ChannelDialog({
     ...(Number.isFinite(hours) && hours >= 0 && hours <= 168 ? [] : ["reminder hours from 0 to 168"]),
   ];
   const valid = problems.length === 0;
-  const list = (v: string) =>
-    v
-      .split(",")
-      .map((x) => x.trim())
-      .filter(Boolean);
   const save = () => {
     const body: NotifyChannelIn = {
       name: name.trim(),
@@ -306,8 +317,9 @@ function ChannelDialog({
         Object.entries(secrets).filter(([f, v]) => shown(f) && (v !== "" || saved.has(f))),
       ),
       reminder_hours: hours,
-      exclude_rules: list(exclude),
-      projects: project ? [] : list(projects),
+      // a rule the server no longer has would refuse the save: dropped, as the list says (review)
+      exclude_rules: ruleList.data ? exclude.filter((r) => ruleList.data!.some((x) => x.name === r)) : exclude,
+      projects: project ? [] : projects,
     };
     // the dialog stays open until it's saved, so a refusal ("must use https") doesn't
     // lose what was typed
@@ -338,6 +350,7 @@ function ChannelDialog({
           </select>
         </label>
         <p className="muted">{HINT[kind]}</p>
+        <p className="muted">{PHONE[kind]}</p>
         <label className="field">
           Name
           <input value={name} onChange={(e) => setName(e.target.value)} />
@@ -432,6 +445,7 @@ function ChannelDialog({
             </span>
           </label>
         ))}
+        {kind === "ntfy" && config.server && config.topic && <NtfySubscribe server={config.server} topic={config.topic} />}
         <label className="field">
           Send
           <select value={minSeverity} onChange={(e) => setMinSeverity(e.target.value as "info" | "warning" | "critical")}>
@@ -445,21 +459,97 @@ function ChannelDialog({
           <input type="number" className="narrow" min={0} max={168} value={reminder} onChange={(e) => setReminder(e.target.value)} />
         </label>
         {!project && (
-          <label className="field">
-            Only these projects&apos; alerts (comma-separated; empty for every alert)
-            <input value={projects} onChange={(e) => setProjects(e.target.value)} />
-          </label>
+          <CheckList
+            legend="Only these projects' alerts (none ticked: every alert)"
+            names={(projectList.data ?? []).map((p) => ({ name: p.name, description: p.description }))}
+            value={projects}
+            onChange={setProjects}
+            error={projectList.error}
+          />
         )}
-        <label className="field">
-          Leave out these rules (comma-separated names, as on Settings → Alerts)
-          <input value={exclude} onChange={(e) => setExclude(e.target.value)} />
-        </label>
+        <CheckList
+          legend={project ? "Leave out these rules (it gets only alerts about this project)" : "Leave out these rules"}
+          names={ruleList.data ?? []}
+          value={exclude}
+          onChange={setExclude}
+          error={ruleList.error}
+          stale={ruleList.data ? "no longer a rule: dropped when you save" : undefined}
+        />
         <label>
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> On
         </label>
         {problems.length > 0 && <p className="muted">Needed: {problems.join(", ")}</p>}
       </div>
     </Confirm>
+  );
+}
+
+/** Ticked names from a list, with any saved name the list lacks kept (and shown). */
+function CheckList({
+  legend,
+  names,
+  value,
+  onChange,
+  error,
+  stale,
+}: {
+  legend: string;
+  names: { name: string; description?: string }[];
+  value: string[];
+  onChange: (v: string[]) => void;
+  error: string | null;
+  /** what to say of a saved name the list lacks */
+  stale?: string;
+}) {
+  const all = [
+    ...names,
+    ...[...new Set(value)].filter((v) => !names.some((n) => n.name === v)).map((name) => ({ name, description: stale ?? "" })),
+  ];
+  return (
+    <fieldset className="checklist">
+      <legend>{legend}</legend>
+      {error && <p className="muted">Couldn&apos;t load the list ({error}).</p>}
+      <div className="checklist-items">
+        {all.map((n) => (
+          <label key={n.name}>
+            <input
+              type="checkbox"
+              checked={value.includes(n.name)}
+              onChange={(e) => onChange(e.target.checked ? [...value, n.name] : value.filter((v) => v !== n.name))}
+            />{" "}
+            {n.name}
+            {n.description && <span className="muted"> — {n.description}</span>}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Subscribing a phone to an ntfy topic: the topic's address, as a link and a QR code. */
+function NtfySubscribe({ server, topic }: { server: string; topic: string }) {
+  // only a topic the server would save, and an address a QR code holds (a long one threw: review)
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(topic) || server.length > 2000) return null;
+  let url: string;
+  try {
+    const u = new URL(encodeURIComponent(topic), server.endsWith("/") ? server : `${server}/`);
+    // only a web address, and never a password typed into the server's address
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    u.username = "";
+    u.password = "";
+    url = u.href;
+  } catch {
+    return null;
+  }
+  return (
+    <div className="ntfy-subscribe">
+      <QrCode text={url} size={140} label={`QR code for ${url}`} />
+      <p className="muted">
+        To get these on a phone: install the ntfy app, then subscribe to this topic
+        {server.replace(/\/$/, "") !== "https://ntfy.sh" && " on this server (iPhones get pushes from your own server only if it sets upstream-base-url to https://ntfy.sh)"}. Scan the code with the phone&apos;s camera to
+        open <a href={url} target="_blank" rel="noreferrer">{url}</a>, or type the topic into the app.
+      </p>
+    </div>
   );
 }
 

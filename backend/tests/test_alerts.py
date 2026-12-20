@@ -844,6 +844,19 @@ async def test_api_for_project_users(tmp_path):
             assert (await c.post(f"/api/alerts/{i}/ack", headers=h)).status_code == 404
 
 
+async def test_rule_names_for_anyone_signed_in(app, services):
+    """D115 U3.16: a channel's rule picker, for project admins too."""
+    services.store.add_user("pat", "patpw", "project")
+    async with client(app) as c:
+        assert (await c.get("/api/alerts/rules")).status_code == 401
+        await login(c, "pat", "patpw")
+        rules = {r["name"]: r["description"] for r in (await c.get("/api/alerts/rules")).json()}
+        assert "ceph_health" in rules and rules["ceph_health"]
+        from mcui.alerts.rules import RULES
+
+        assert set(rules) == set(RULES)
+
+
 async def test_alert_settings(app, services):
     async with client(app) as c:
         await login(c, "viewer", "viewerpw")

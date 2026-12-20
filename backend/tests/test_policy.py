@@ -44,6 +44,8 @@ SESSION_ONLY = {
     ("GET", "/api/storage-pools"),
     ("GET", "/api/images/remote/{remote}"),
     ("GET", "/api/image-registries"),
+    # the alert rules' names and descriptions, for a channel's rule picker (D115 U3.16)
+    ("GET", "/api/alerts/rules"),
     # a user's own two-factor and password (D99)
     ("GET", "/api/auth/2fa"),
     ("POST", "/api/auth/2fa/setup"),

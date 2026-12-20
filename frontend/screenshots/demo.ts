@@ -1115,6 +1115,7 @@ export function answer(method: string, url: URL): unknown {
     "/api/users": USERS,
     "/api/settings/host-devices": HOST_SETTINGS,
     "/api/settings/alerts": ALERT_SETTINGS,
+    "/api/alerts/rules": ALERT_SETTINGS.rules.map(({ name, description }) => ({ name, description })),
     "/api/notify/kinds": NOTIFY_KINDS,
     "/api/notify/oauth": { redirect_uri: "https://mcui.example.org/oauth/callback" },
     "/api/notify/channels": NOTIFY_CHANNELS,

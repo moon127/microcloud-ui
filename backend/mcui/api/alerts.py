@@ -129,6 +129,14 @@ def _view(services: ServicesDep) -> dict[str, Any]:
     }
 
 
+@router.get("/alerts/rules")
+async def rule_names(_: SessionDep) -> list[dict[str, str]]:
+    """The rules' names and what each watches, for picking rules a notification channel
+    leaves out (D115 U3.16): anyone signed in, as project admins add channels too. Names
+    and descriptions only; thresholds and settings stay on Settings → Alerts."""
+    return [{"name": n, "description": DESCRIPTIONS.get(n, n)} for n in RULES]
+
+
 @router.get("/settings/alerts")
 async def alert_settings(_: AdminDep, services: ServicesDep) -> dict[str, Any]:
     return _view(services)

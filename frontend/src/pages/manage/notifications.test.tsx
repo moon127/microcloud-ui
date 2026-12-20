@@ -55,6 +55,14 @@ const dialog = () => within(screen.getByRole("dialog"));
 
 beforeEach(() => {
   vi.spyOn(api, "fetchNotifyKinds").mockResolvedValue(KINDS);
+  vi.spyOn(api, "fetchProjects").mockResolvedValue([
+    { name: "web", description: "Production web", config: {}, used_by: [] },
+    { name: "lab", description: "", config: {}, used_by: [] },
+  ]);
+  vi.spyOn(api, "fetchAlertRules").mockResolvedValue([
+    { name: "ceph_health", description: "Ceph's health" },
+    { name: "ceph_raw", description: "Ceph's raw space" },
+  ]);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -114,8 +122,13 @@ describe("Notifications (D94)", () => {
     expect(dialog().getByText(/^Needed: a name/)).toBeInTheDocument(); // it shows in other channels
     fireEvent.change(dialog().getByLabelText("Name"), { target: { value: " ops " } });
     fireEvent.change(dialog().getByLabelText("Webhook URL"), { target: { value: "https://hooks.slack.com/x" } });
-    fireEvent.change(dialog().getByLabelText(/Only these projects/), { target: { value: "web, lab," } });
-    fireEvent.change(dialog().getByLabelText(/Leave out these rules/), { target: { value: "ceph_raw" } });
+    // picked from lists (D115 U3.16)
+    const projects = dialog().getByRole("group", { name: /Only these projects/ });
+    fireEvent.click(await within(projects).findByRole("checkbox", { name: /^web/ }));
+    fireEvent.click(within(projects).getByRole("checkbox", { name: /^lab/ }));
+    expect(within(projects).getByText("— Production web")).toBeInTheDocument();
+    const rules = dialog().getByRole("group", { name: "Leave out these rules" });
+    fireEvent.click(await within(rules).findByRole("checkbox", { name: /^ceph_raw/ }));
     fireEvent.change(dialog().getByLabelText("Send"), { target: { value: "critical" } });
     expect(dialog().queryByText(/^Needed/)).toBeNull();
     expect(dialog().getByLabelText("Webhook URL")).toHaveAttribute("autocomplete", "new-password");
@@ -313,7 +326,8 @@ describe("Notifications (D94)", () => {
     expect(screen.getByText(/Alerts about project web/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add channel" }));
     fireEvent.change(dialog().getByLabelText("Kind"), { target: { value: "telegram" } });
-    expect(dialog().queryByLabelText(/Only these projects/)).toBeNull(); // a project's: its own alerts
+    expect(dialog().queryByRole("group", { name: /Only these projects/ })).toBeNull();
+    expect(dialog().getByRole("group", { name: /it gets only alerts about this project/ })).toBeInTheDocument(); // a project's: its own alerts
     const findBtn = dialog().getByRole("button", { name: "Find chat" });
     expect(findBtn).toBeDisabled();
     fireEvent.change(dialog().getByLabelText("Bot token (from @BotFather)"), { target: { value: "1:abc" } });
@@ -344,5 +358,70 @@ describe("Notifications (D94)", () => {
     fireEvent.click(dialog().getByRole("button", { name: "Find chat" }));
     expect(await dialog().findByRole("button", { name: "Use 5" })).toBeInTheDocument();
     expect(find).toHaveBeenCalledWith(undefined, { channel_id: 1 });
+  });
+
+  it("keeps saved names no list has, says when a list fails, and offers a phone link for ntfy (D115 U3.16)", async () => {
+    vi.spyOn(api, "fetchChannels").mockResolvedValue([chan({ projects: ["gone"], exclude_rules: ["old_rule"] })]);
+    vi.spyOn(api, "fetchAlertRules").mockRejectedValue(new Error("offline"));
+    const upd = vi.spyOn(api, "updateChannel").mockResolvedValue(chan());
+    renderAt(<Notifications />);
+    fireEvent.click(within((await screen.findByText("ops")).closest("tr")!).getByRole("button", { name: "Edit" }));
+    const projects = dialog().getByRole("group", { name: /Only these projects/ });
+    expect(await within(projects).findByRole("checkbox", { name: /^web/ })).not.toBeChecked();
+    expect(within(projects).getByRole("checkbox", { name: "gone" })).toBeChecked();
+    const rules = dialog().getByRole("group", { name: "Leave out these rules" });
+    expect(await within(rules).findByText(/Couldn't load the list \(offline\)/)).toBeInTheDocument();
+    expect(within(rules).getByRole("checkbox", { name: "old_rule" })).toBeChecked();
+    fireEvent.click(within(projects).getByRole("checkbox", { name: "gone" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(undefined, 1, expect.objectContaining({ projects: [], exclude_rules: ["old_rule"] })));
+  });
+
+  it("drops a saved rule the server no longer has, saying so (review)", async () => {
+    vi.spyOn(api, "fetchChannels").mockResolvedValue([chan({ exclude_rules: ["old_rule", "ceph_raw"] })]);
+    const upd = vi.spyOn(api, "updateChannel").mockResolvedValue(chan());
+    renderAt(<Notifications />);
+    fireEvent.click(within((await screen.findByText("ops")).closest("tr")!).getByRole("button", { name: "Edit" }));
+    const rules = dialog().getByRole("group", { name: "Leave out these rules" });
+    expect(await within(rules).findByText("— no longer a rule: dropped when you save")).toBeInTheDocument();
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(undefined, 1, expect.objectContaining({ exclude_rules: ["ceph_raw"] })));
+  });
+
+  it("says what reaches a phone, and shows an ntfy topic's link and QR code", async () => {
+    vi.spyOn(api, "fetchChannels").mockResolvedValue([]);
+    renderAt(<Notifications />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add channel" }));
+    expect(dialog().getByText(/On a phone: a push from the Slack/)).toBeInTheDocument();
+    fireEvent.change(dialog().getByLabelText("Kind"), { target: { value: "ntfy" } });
+    expect(dialog().getByText(/critical alerts are sent at urgent priority/)).toBeInTheDocument();
+    fireEvent.change(dialog().getByLabelText("Topic"), { target: { value: "mcui-alerts" } });
+    const link = dialog().getByRole("link", { name: "https://ntfy.sh/mcui-alerts" });
+    expect(link).toHaveAttribute("href", "https://ntfy.sh/mcui-alerts");
+    expect(dialog().getByRole("img", { name: "QR code for https://ntfy.sh/mcui-alerts" })).toBeInTheDocument();
+    expect(dialog().queryByText(/on this server/)).toBeNull();
+    // a server of your own: said so; one that isn't http(s), or no topic: nothing to scan
+    fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "https://ntfy.example.org/" } });
+    expect(dialog().getByRole("link", { name: "https://ntfy.example.org/mcui-alerts" })).toBeInTheDocument();
+    expect(dialog().getByText(/on this server \(iPhones get pushes/)).toBeInTheDocument();
+    fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "https://me:secret@ntfy.example.org/base" } });
+    expect(dialog().getByRole("link", { name: "https://ntfy.example.org/base/mcui-alerts" })).toBeInTheDocument();
+    expect(dialog().queryByText(/secret/)).toBeNull();
+    fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "javascript:alert(1)//" } });
+    expect(dialog().queryByRole("link", { name: /alert/ })).toBeNull();
+    fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "ftp://x" } });
+    expect(dialog().queryByRole("img")).toBeNull();
+    fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "not a url" } });
+    expect(dialog().queryByRole("img")).toBeNull();
+    fireEvent.change(dialog().getByLabelText("Topic"), { target: { value: "" } });
+    expect(dialog().queryByRole("img")).toBeNull();
+    // a topic the server refuses, or an address too long for a QR code: none, and no crash (review)
+    fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "https://ntfy.sh" } });
+    fireEvent.change(dialog().getByLabelText("Topic"), { target: { value: "é".repeat(400) } });
+    expect(dialog().queryByRole("img")).toBeNull();
+    fireEvent.change(dialog().getByLabelText("Topic"), { target: { value: "ok" } });
+    fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "https://" + "a".repeat(2500) } });
+    expect(dialog().queryByRole("img")).toBeNull();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });

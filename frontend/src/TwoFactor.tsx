@@ -4,7 +4,7 @@ import { ApiError, confirmTwoFactor, keyAssertOptions, setupTwoFactor } from "./
 import { getKey, keyError, keysSupported } from "./webauthn";
 
 /** The otpauth:// URI as a QR code, drawn as SVG squares (no HTML from the library). */
-export function QrCode({ text, size = 200 }: { text: string; size?: number }) {
+export function QrCode({ text, size = 200, label = "QR code for an authenticator app" }: { text: string; size?: number; label?: string }) {
   const qr = qrcode(0, "M");
   qr.addData(text);
   qr.make();
@@ -12,7 +12,7 @@ export function QrCode({ text, size = 200 }: { text: string; size?: number }) {
   const cells: string[] = [];
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) cells.push(`M${c + 4} ${r + 4}h1v1h-1z`);
   return (
-    <svg role="img" aria-label="QR code for an authenticator app" width={size} height={size} viewBox={`0 0 ${n + 8} ${n + 8}`} className="qr">
+    <svg role="img" aria-label={label} width={size} height={size} viewBox={`0 0 ${n + 8} ${n + 8}`} className="qr">
       <rect width={n + 8} height={n + 8} fill="#fff" />
       <path d={cells.join("")} fill="#000" />
     </svg>

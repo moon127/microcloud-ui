@@ -74,7 +74,7 @@ any change. Tick items off here as they land.
   cluster group, or LXD chooses); profiles in a visible order; a warning on Privileged.
 - [x] U3.15 **Users:** create and grant in one dialog; role names that don't clash; "Who has
   access" on each project's page.
-- [ ] U3.16 **Notification channels:** projects and rules picked from lists; which kinds
+- [x] U3.16 **Notification channels:** projects and rules picked from lists; which kinds
   reach a phone; an ntfy subscribe link and QR code.
 - [ ] U3.17 **Toasts:** successes go after a few seconds, each links to what it changed; the
   header counts what's running.

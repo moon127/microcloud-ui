@@ -158,6 +158,22 @@ export const PAGES: {
       await d.getByLabel("Bot token (from @BotFather)").fill("1234567890:demo");
     },
   },
+  // ntfy: the topic's link and QR code for a phone, and rules picked from a list (D115 U3.16)
+  {
+    file: "notification-ntfy.png",
+    path: "/settings#notifications",
+    wait: "on-call phone",
+    prepare: async (p) => {
+      await p.getByRole("button", { name: "Add channel" }).click();
+      const d = p.getByRole("dialog");
+      await d.getByLabel("Kind").selectOption("ntfy");
+      await d.getByLabel("Name", { exact: true }).fill("ops-phone");
+      await d.getByLabel("Topic").fill("mcui-3f9a1c7e5b2d8a6c4e");
+      const qr = d.getByRole("img", { name: /QR code/ });
+      await qr.waitFor();
+      await qr.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    },
+  },
   {
     file: "notification-email.png",
     path: "/settings#notifications",
