@@ -4,11 +4,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import Confirm from "./Confirm";
-import { instanceLevel } from "./instanceStatus";
+import { instanceLevel, memberLevel, resourceLevel } from "./statusLevel";
 import { InstanceLink } from "./links";
 import ProjectScope from "./ProjectScope";
 import { StateBadge } from "./pages/replication/ProjectStatus";
 import type { ProjectReplication } from "./api";
+import SeeAlso from "./SeeAlso";
 import Status from "./Status";
 import { renderAt, session } from "./test/render";
 
@@ -26,6 +27,20 @@ describe("one look for things that mean the same (D115 U4.23)", () => {
       "warning",
       "warning",
       "warning",
+      "off",
+    ]);
+  });
+
+  it("maps members', networks' and pools' states the same way (D115, deferred)", () => {
+    // Blocked: waiting on a rolling upgrade, and Unknown: LXD couldn't tell; both worth a look, not red (review)
+    expect(["Online", "Evacuated", "Blocked", "Unknown", "Offline", "Joining"].map(memberLevel)).toEqual(["ok", "warning", "warning", "warning", "critical", "off"]);
+    expect(["Created", "Pending", "Unknown", "Errored", "Unavailable", undefined, ""].map(resourceLevel)).toEqual([
+      "ok",
+      "warning",
+      "warning",
+      "critical",
+      "critical",
+      "off",
       "off",
     ]);
   });
@@ -92,5 +107,16 @@ describe("one look for things that mean the same (D115 U4.23)", () => {
       </Confirm>,
     );
     expect(screen.getByRole("textbox", { name: "Link code" })).toHaveFocus();
+  });
+
+  it("puts pages that go with this one on a See also line, not among the buttons", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <SeeAlso links={[{ to: "/a", label: "A" }, { to: "/b", label: "B" }]} />
+        <SeeAlso links={[]} />
+      </MemoryRouter>,
+    );
+    expect(container.querySelectorAll(".see-also")).toHaveLength(1);
+    expect(container.querySelector(".see-also")).toHaveTextContent("See also: A · B");
   });
 });

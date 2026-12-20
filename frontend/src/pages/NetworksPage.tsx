@@ -1,4 +1,7 @@
 import { useState } from "react";
+import SeeAlso from "../SeeAlso";
+import { resourceLevel } from "../statusLevel";
+import Status from "../Status";
 import { useAccess } from "../access";
 import ProjectScope from "../ProjectScope";
 import { useCanWrite } from "../shared";
@@ -95,15 +98,19 @@ function NetworkList() {
   return (
     <>
       <h2>LXD networks</h2>
-      <p className="actions">
-        {write.can && (
+      {write.can && (
+        <p className="actions">
           <Link className="button primary" to="/networks/new">
             Create network
           </Link>
-        )}
-        <Link to="/network-acls">Network ACLs</Link>
-        <Link to="/ovn">OVN overview</Link>
-      </p>
+        </p>
+      )}
+      <SeeAlso
+        links={[
+          { to: "/network-acls", label: "Network ACLs" },
+          { to: "/ovn", label: "OVN overview" },
+        ]}
+      />
       {write.shared && <SharedNote project={project} kind="networks" />}
       {nets.error && <p role="alert">{nets.error}</p>}
       {!nets.data && !nets.error && <p role="status">Loading…</p>}
@@ -128,7 +135,7 @@ function NetworkList() {
                     <Link to={networkPath(project, n.name)}>{n.name}</Link>
                   </td>
                   <td>{n.type}</td>
-                  <td>{n.status}</td>
+                  <td>{n.status ? <Status level={resourceLevel(n.status)}>{n.status}</Status> : "–"}</td>
                   <td>{summary(n) || "–"}</td>
                   <td className="num">{n.used_by ?? 0}</td>
                   <td>{n.description}</td>

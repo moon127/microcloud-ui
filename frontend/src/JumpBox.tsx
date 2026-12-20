@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { fetchInstances, fetchMembers, type Project } from "./api";
 import { instancePath } from "./paths";
@@ -76,7 +77,8 @@ function Box({ pages, projects, members, onClose }: { pages: Target[]; projects:
     onClose();
     navigate(t.to);
   };
-  return (
+  // outside #root, which is inert while it's open (D115)
+  return createPortal(
     // Escape from anywhere, Tab kept inside, focus given back: useModal (D115 U4.20)
     <div className="backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={box} role="dialog" aria-modal="true" aria-label="Go to" className="dialog jump">
@@ -130,6 +132,7 @@ function Box({ pages, projects, members, onClose }: { pages: Target[]; projects:
           {(instances.error || memberList.error) && ` Some names couldn't be loaded: ${instances.error ?? memberList.error}`}
         </p>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

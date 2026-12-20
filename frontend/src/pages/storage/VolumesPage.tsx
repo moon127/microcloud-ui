@@ -1,4 +1,5 @@
 import { useParam, useSort } from "../../sortable";
+import SeeAlso from "../../SeeAlso";
 import ProjectScope from "../../ProjectScope";
 import { useState } from "react";
 import { useCanWrite } from "../../shared";
@@ -44,9 +45,8 @@ export default function VolumesPage() {
       <h1>Custom volumes in {project}</h1>
       <ProjectScope />
       {write.shared && <SharedNote project={project} kind="storage.volumes" />}
-      <p className="actions">
-        {write.can && (
-          <>
+      {write.can && (
+        <p className="actions">
             <button type="button" className="primary" onClick={() => setCreating(true)}>
               Create volume
             </button>
@@ -56,10 +56,9 @@ export default function VolumesPage() {
             <button type="button" onClick={() => setUploading("iso")}>
               Upload ISO
             </button>
-          </>
-        )}
-        {cluster && <Link to="/storage">Storage pools</Link>}
-      </p>
+        </p>
+      )}
+      <SeeAlso links={cluster ? [{ to: "/storage", label: "Storage pools" }] : []} />
       {pools.length > 1 && (
         <label className="field">
           Pool

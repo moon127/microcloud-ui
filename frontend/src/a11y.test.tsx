@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router";
 import * as api from "./api";
 import Confirm from "./Confirm";
 import JumpBox from "./JumpBox";
+import ActionsProvider from "./ActionsProvider";
+import { useActions } from "./actions";
 import Tabs from "./Tabs";
 import { tabPanel } from "./tabPanel";
 
@@ -292,5 +294,84 @@ describe("modal dialogs, the review's cases (D115 U4.20)", () => {
     fireEvent.click(start);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("main")).toHaveFocus();
+  });
+
+  it("make the page behind inert while open, outside it themselves, one dialog over another included (D115, deferred)", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    document.body.append(root);
+    function Two() {
+      const [n, setN] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => setN(1)}>
+            open
+          </button>
+          {n >= 1 && <Confirm title="A" confirmLabel="Next" onCancel={() => setN(0)} onConfirm={() => setN(2)} />}
+          {n >= 2 && <Confirm title="B" confirmLabel="Done" onCancel={() => setN(1)} onConfirm={() => setN(0)} />}
+        </>
+      );
+    }
+    render(<Two />, { container: root });
+    expect(root).not.toHaveAttribute("inert");
+    fireEvent.click(screen.getByRole("button", { name: "open" }));
+    expect(root).toHaveAttribute("inert");
+    expect(root).not.toContainElement(screen.getByRole("dialog", { name: "A" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getAllByRole("dialog")).toHaveLength(2);
+    fireEvent.keyDown(document, { key: "Escape" }); // B closes; A is still open
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(root).toHaveAttribute("inert");
+    // the focus goes into A, not to the inert page behind (review)
+    expect(screen.getByRole("dialog", { name: "A" })).toContainElement(document.activeElement as HTMLElement);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(root).not.toHaveAttribute("inert");
+    root.remove();
+  });
+
+  it("leave #root alone after StrictMode's rehearsal, and keep the toasts outside it, live and closeable (review)", async () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    document.body.append(root);
+    function Page() {
+      const { run } = useActions();
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            open
+          </button>
+          {open && (
+            <Confirm
+              title="Save"
+              confirmLabel="Save"
+              onCancel={() => setOpen(false)}
+              onConfirm={() => void run("Save it", () => Promise.reject(new Error("must use https")))}
+            />
+          )}
+        </>
+      );
+    }
+    render(
+      <StrictMode>
+        <MemoryRouter>
+          <ActionsProvider>
+            <Page />
+          </ActionsProvider>
+        </MemoryRouter>
+      </StrictMode>,
+      { container: root },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "open" }));
+    expect(root).toHaveAttribute("inert");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    // the dialog stays; its failure is in a toast outside the inert page
+    const toasts = await screen.findByRole("list", { name: "Actions" });
+    expect(root).not.toContainElement(toasts);
+    expect(await screen.findByText(/Save it: must use https/)).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(root).not.toHaveAttribute("inert");
+    root.remove();
   });
 });

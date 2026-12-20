@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useModal } from "./modal";
 
 interface Base {
@@ -31,7 +32,8 @@ export default function Confirm({ title, children, confirmLabel, danger, confirm
   useEffect(() => {
     if (!box.current?.contains(document.activeElement)) cancel.current?.focus();
   }, []);
-  return (
+  // outside #root, which is inert while a dialog is open (D115)
+  return createPortal(
     <div className="backdrop">
       <div ref={box} role="dialog" aria-modal="true" aria-label={title} className="dialog">
         <h2>{title}</h2>
@@ -71,6 +73,7 @@ export default function Confirm({ title, children, confirmLabel, danger, confirm
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

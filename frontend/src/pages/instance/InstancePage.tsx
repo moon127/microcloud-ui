@@ -1,6 +1,6 @@
 import { useState } from "react";
 import Status from "../../Status";
-import { instanceLevel } from "../../instanceStatus";
+import { instanceLevel } from "../../statusLevel";
 import Tabs from "../../Tabs";
 import { tabPanel } from "../../tabPanel";
 import { useParams, useSearchParams } from "react-router";

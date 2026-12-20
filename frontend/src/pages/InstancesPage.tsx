@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
+import SeeAlso from "../SeeAlso";
 import Status from "../Status";
-import { instanceLevel } from "../instanceStatus";
+import { instanceLevel } from "../statusLevel";
 import { Link } from "react-router";
 import { changeState, deleteInstance, fetchInstances, fetchLiveMetrics, type Instance, type InstanceLive, type Started, type StateAction } from "../api";
 import { formatMemory, formatPercent } from "../format";
@@ -112,8 +113,9 @@ export default function InstancesPage() {
   return (
     <>
       <h1>Instances{project ? ` in ${project}` : ""}</h1>
+      {/* only when there's something to do: an empty row read as missing buttons (review) */}
+      {admin && (
       <p>
-        {admin && (
           <>
             <Link className="button primary" to="/instances/new">
               Create instance
@@ -127,9 +129,9 @@ export default function InstancesPage() {
               </>
             )}
           </>
-        )}
-        <Link to="/placement-groups">Placement groups</Link>
       </p>
+      )}
+      <SeeAlso links={[{ to: "/placement-groups", label: "Placement groups" }]} />
       {error && <p role="alert">{error}</p>}
       <div className="filters">
         <label className="field">

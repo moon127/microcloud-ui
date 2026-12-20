@@ -100,6 +100,14 @@ async def sign_in_providers(services: ServicesDep) -> list[dict[str, Any]]:
     ]
 
 
+@router.get("/auth/setup")
+async def setup_state(services: ServicesDep) -> dict[str, bool]:
+    """Whether this is a fresh install with no account yet, so the sign-in page can say how
+    the first admin is made (D115 review). No sign-in needed; it says only that, and only
+    until the first account exists, which nobody can make from the web anyway."""
+    return {"first_run": not services.store.has_users()}
+
+
 @router.get("/auth/oidc/{provider_id}/start")
 async def start_sign_in(
     provider_id: ProviderId, services: ServicesDep, request: Request

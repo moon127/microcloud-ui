@@ -24,6 +24,9 @@ class InstanceInfo:
     profiles: list[str] = field(default_factory=list)
     # guest interface name (as in lxd_network_* metrics) -> LXD network
     nics: dict[str, str] = field(default_factory=dict)
+    # the interfaces of those on a host interface or bridge by ``parent``, not on a managed
+    # network by ``network``: never a project's own network (D115 review)
+    on_parent: list[str] = field(default_factory=list)
     # for evacuations: migration.stateful (VMs then live-migrate), cluster.evacuate
     # ("" = auto), and the member it was evacuated from (volatile.evacuate.origin)
     stateful: bool = False
@@ -46,27 +49,34 @@ class InstanceInfo:
         }
 
 
-def guest_nics(inst: dict[str, Any]) -> dict[str, str]:
-    """Map guest interfaces to networks via MAC address.
-
-    VM guests name interfaces themselves (``enp5s0``), so the LXD device name
-    (``eth0``) can't be used; ``volatile.<dev>.hwaddr`` matches the guest's MAC.
-    """
+def _nics(inst: dict[str, Any]) -> tuple[dict[str, str], list[str]]:
     config = inst.get("expanded_config") or {}
-    by_mac: dict[str, str] = {}
+    by_mac: dict[str, tuple[str, bool]] = {}
     for dev, d in (inst.get("expanded_devices") or {}).items():
         if d.get("type") != "nic":
             continue
         net = d.get("network") or d.get("parent")
         mac = d.get("hwaddr") or config.get(f"volatile.{dev}.hwaddr")
         if net and mac:
-            by_mac[str(mac).lower()] = str(net)
-    out = {}
+            by_mac[str(mac).lower()] = (str(net), not d.get("network"))
+    out: dict[str, str] = {}
+    parents: list[str] = []
     for iface, st in (((inst.get("state") or {}).get("network")) or {}).items():
-        net = by_mac.get(str(st.get("hwaddr") or "").lower())
-        if net:
-            out[iface] = net
-    return out
+        hit = by_mac.get(str(st.get("hwaddr") or "").lower())
+        if hit:
+            out[iface] = hit[0]
+            if hit[1]:
+                parents.append(iface)
+    return out, parents
+
+
+def guest_nics(inst: dict[str, Any]) -> dict[str, str]:
+    """Map guest interfaces to networks via MAC address.
+
+    VM guests name interfaces themselves (``enp5s0``), so the LXD device name
+    (``eth0``) can't be used; ``volatile.<dev>.hwaddr`` matches the guest's MAC.
+    """
+    return _nics(inst)[0]
 
 
 def summarize(inst: dict[str, Any]) -> InstanceInfo:
@@ -79,7 +89,8 @@ def summarize(inst: dict[str, Any]) -> InstanceInfo:
         location=inst.get("location", ""),
         description=inst.get("description", ""),
         profiles=list(inst.get("profiles") or []),
-        nics=guest_nics(inst),
+        nics=_nics(inst)[0],
+        on_parent=_nics(inst)[1],
         stateful=config.get("migration.stateful") == "true",
         evacuate=str(config.get("cluster.evacuate") or ""),
         evacuated_from=str(config.get("volatile.evacuate.origin") or ""),
@@ -117,9 +128,11 @@ class InstanceIndex:
         """Forget the cached list (after a change made through the UI)."""
         self._items = None
 
-    async def nic_networks(self) -> dict[tuple[str, str, str], str]:
+    async def nic_networks(self) -> dict[tuple[str, str, str], tuple[str, bool]]:
+        """(project, instance, guest interface) -> (its network, whether it's a managed
+        network by ``network``, which a project may own, rather than a ``parent``)."""
         return {
-            (i.project, i.name, iface): net
+            (i.project, i.name, iface): (net, iface not in i.on_parent)
             for i in await self.get()
             for iface, net in i.nics.items()
         }

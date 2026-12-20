@@ -1,4 +1,6 @@
 import { Link } from "react-router";
+import { resourceLevel } from "../statusLevel";
+import Status from "../Status";
 import { fetchStoragePools, queryMetric } from "../api";
 import { useActions } from "../actions";
 import MetricPanel from "../chart/MetricPanel";
@@ -86,7 +88,9 @@ function PoolList() {
                     <Link to={poolPath(p.name)}>{p.name}</Link>
                   </td>
                   <td>{p.driver}</td>
-                  <td>{p.status}</td>
+                  <td>
+                    <Status level={resourceLevel(p.status)}>{p.status}</Status>
+                  </td>
                   <td>{p.config?.source || p.config?.["ceph.osd.pool_name"] || "–"}</td>
                   <td>
                     <Space space={p.space} />

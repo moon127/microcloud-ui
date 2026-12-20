@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { memberLevel } from "../statusLevel";
+import Status from "../Status";
 import { Link } from "react-router";
 import {
   fetchInstances,
@@ -213,7 +215,7 @@ function MembersTable({ members }: { members: MemberLive[] }) {
                 <Link to={`/members/${encodeURIComponent(m.name)}`}>{m.name}</Link>
               </td>
               <td>
-                {m.status}
+                <Status level={memberLevel(m.status)}>{m.status}</Status>
                 {/* the metrics' port and LXD's goroutines are on the member's page (D115 U4.22); a
                     failing scrape stays here, as it empties the figures */}
                 {!m.scrape.ok && <strong> · no metrics: {m.scrape.error}</strong>}

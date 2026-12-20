@@ -20,6 +20,18 @@ function reachable(el: HTMLElement, box: HTMLElement): boolean {
 // where each open dialog came from, so one opened from another goes back to the first's (review)
 const origins = new WeakMap<Element, HTMLElement | null>();
 
+// the page behind open dialogs is inert: not reachable by a screen reader's browse mode,
+// clicks or Tab (D115, deferred from U4.20). Dialogs render outside #root (a portal), so
+// marking #root leaves them reachable; counted, as one dialog can open over another.
+let dialogs = 0;
+function behind(on: boolean) {
+  const root = document.getElementById("root");
+  dialogs += on ? 1 : -1;
+  if (!root) return;
+  if (dialogs > 0) root.setAttribute("inert", "");
+  else root.removeAttribute("inert");
+}
+
 /** A modal dialog's keyboard behaviour (D115 U4.20): Tab and Shift+Tab stay inside it,
  *  Escape closes it wherever the focus is, and focus goes back to where it was when the
  *  dialog closes. Only the topmost dialog answers, when one opens over another. */
@@ -71,13 +83,22 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
     document.addEventListener("keydown", onKey);
     const node = ref.current;
     if (node) origins.set(node, from);
+    behind(true);
     return () => {
       document.removeEventListener("keydown", onKey);
+      behind(false); // before the focus goes back into the page
       // StrictMode's rehearsal runs this with the dialog still there: not a close (review)
       if (node?.isConnected) return;
       // not if something else took the focus as it closed (an autoFocus it revealed) (review)
       const now = document.activeElement;
       if (now && now !== document.body) return;
+      // one closed over another still open: into that one, as the page behind is inert (review)
+      const still = document.querySelectorAll<HTMLElement>('[aria-modal="true"]');
+      const top = still[still.length - 1];
+      if (top) {
+        Array.from(top.querySelectorAll<HTMLElement>(FOCUSABLE)).find((el) => reachable(el, top))?.focus();
+        return;
+      }
       // back where it was; if that's gone (its row was deleted), or there was none, to the page
       if (from?.isConnected) from.focus();
       else document.getElementById("main")?.focus();

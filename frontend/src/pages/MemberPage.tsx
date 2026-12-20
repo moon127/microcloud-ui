@@ -1,4 +1,6 @@
 import { useParams } from "react-router";
+import { memberLevel } from "../statusLevel";
+import Status from "../Status";
 import { useState } from "react";
 import {
   evacuateMember,
@@ -403,7 +405,10 @@ function MemberActions({ name }: { name: string }) {
   return (
     <>
     <p>
-      Status: <strong>{member.status}</strong>
+      Status:{" "}
+      <strong>
+        <Status level={memberLevel(member.status)}>{member.status}</Status>
+      </strong>
       {member.message ? ` (${member.message})` : ""} · roles: {member.roles.join(", ") || "none"}
       {admin && !progress && (
         <>

@@ -410,6 +410,10 @@ class Store:
         ).fetchone()
         return self._user(row) if row else None
 
+    def has_users(self) -> bool:
+        """Whether anyone can sign in yet (the sign-in page's first-run hint, D115)."""
+        return self.db.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
+
     def list_users(self) -> list[User]:
         rows = self.db.execute(
             "SELECT id, username, role, break_glass FROM users ORDER BY username"

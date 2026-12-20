@@ -699,3 +699,16 @@ def test_redirect_warnings():
     assert "IP address" in redirect_warning("https://192.0.2.10:8443/x")
     assert "public domain" in redirect_warning("https://mcui.lan/x")
     assert "public domain" in redirect_warning("https://mcui/x")
+
+
+async def test_setup_says_only_whether_its_a_first_run(app, services):  # noqa: F811
+    """The sign-in page's first-run hint (D115): a boolean, no sign-in, true until there's
+    an account."""
+    store = services.store
+    async with client(app) as c:
+        assert (await c.get("/api/auth/setup")).json() == {"first_run": False}  # admin exists
+        store.db.execute("DELETE FROM users")  # a fresh install (the break-glass one included)
+        assert not store.has_users()
+        assert (await c.get("/api/auth/setup")).json() == {"first_run": True}
+        store.add_user("first", "pw", "admin")
+        assert (await c.get("/api/auth/setup")).json() == {"first_run": False}

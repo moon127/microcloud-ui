@@ -48,7 +48,7 @@ export const PAGES: {
     prepare: async (p) => {
       await p.keyboard.press("ControlOrMeta+k");
       await p.getByRole("combobox", { name: /^Go to:/ }).fill("db");
-      await p.getByRole("option").first().waitFor();
+      await p.getByRole("listbox").getByRole("option").first().waitFor();
     },
   },
   { file: "instance.png", path: "/instances/web/db-primary?range=86400", wait: "CPU (% of its CPUs)", full: true },

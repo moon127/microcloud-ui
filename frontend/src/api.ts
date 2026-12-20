@@ -638,6 +638,8 @@ export const updateSignInSettings = (
 
 export type ProviderKind = "google" | "entra" | "generic";
 export const fetchSignInProviders = () => api<{ id: number; name: string; kind: ProviderKind }[]>("/api/auth/providers");
+/** Whether no account exists yet: the sign-in page then says how the first admin is made (D115). */
+export const fetchSetup = () => api<{ first_run: boolean }>("/api/auth/setup");
 export interface OidcProvider {
   id: number;
   name: string;

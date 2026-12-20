@@ -865,7 +865,8 @@ export const OVN: { networks: OvnNetwork[]; uplinks: OvnUplink[] } = {
 
 export function traffic(range: number): NetworkTraffic {
   const series = (dir: string, scale: number): Series[] =>
-    ["default", "web-net"].map((network) => ({ labels: { network }, points: points(`${dir}:${network}`, (network === "default" ? 3e6 : 4.5e6) * scale, 0.5, range) }));
+    // web has its own networks: its network is labelled with the project, as the server does (D115)
+    ["default", "web/web-net"].map((network) => ({ labels: { network }, points: points(`${dir}:${network}`, (network === "default" ? 3e6 : 4.5e6) * scale, 0.5, range) }));
   return { start: NOW - range, end: NOW, resolution: 0, rx: series("rx", 1), tx: series("tx", 0.6) };
 }
 
@@ -1086,6 +1087,8 @@ export function answer(method: string, url: URL): unknown {
       password_signin: "off",
       password_users: ["auditor"],
     },
+    // set up already: no first-run hint on the sign-in page (D115)
+    "/api/auth/setup": { first_run: false },
     // single sign-on (D98): a Workspace and an Entra tenant
     "/api/auth/providers": [
       { id: 1, name: "Example Ltd (Google)", kind: "google" },

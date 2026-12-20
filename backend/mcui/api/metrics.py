@@ -5,9 +5,10 @@ from __future__ import annotations
 import time
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from mcui.api.deps import ClusterReadDep, ScopeDep, ServicesDep
+from mcui.api.deps import ClusterReadDep, LXDDep, ScopeDep, ServicesDep, project_feature
+from mcui.lxd.client import LXDError
 from mcui.metrics.store import RESOLUTIONS, Fn, MetricStore, SeriesData, aggregate
 from mcui.metrics.top import TopMetric, top
 
@@ -127,18 +128,37 @@ async def status(_: ClusterReadDep, services: ServicesDep, store: StoreDep) -> d
 
 @router.get("/network-traffic")
 async def network_traffic(
+    request: Request,
     scope: ScopeDep,
     services: ServicesDep,
     store: StoreDep,
+    lxd: LXDDep,
     range: Annotated[int, Query(ge=60)] = 3600,  # noqa: A002
     res: int | None = None,
 ) -> dict[str, Any]:
-    """Bytes/s per LXD network, summed from the NICs of instances on it (MO-8)."""
+    """Bytes/s per LXD network, summed from the NICs of instances on it (MO-8). A network
+    is its owner's: the instance's project when it has its own networks
+    (``features.networks``), otherwise ``default``, whose networks such projects share. A
+    project's own network is labelled ``project/network``, so two projects' networks of the
+    same name aren't summed into one (D115 review)."""
     if services.instances is None:  # pragma: no cover - store implies LXD is configured
         raise HTTPException(status_code=503, detail="LXD is not configured")
     if res is not None and res not in RESOLUTIONS:
         raise HTTPException(status_code=400, detail=f"res must be one of {RESOLUTIONS}")
     nics = await services.instances.nic_networks()
+    owners: dict[str, str] = {}
+
+    async def owner(project: str) -> str:
+        if project not in owners:
+            try:
+                own = project != "default" and await project_feature(
+                    request, lxd, project, "features.networks"
+                )
+            except LXDError:  # can't tell: as default's, as before
+                own = False
+            owners[project] = project if own else "default"
+        return owners[project]
+
     s, e = time_range(None, None, range)
     out: dict[str, Any] = {"start": s, "end": e}
     for key, name in (
@@ -151,9 +171,14 @@ async def network_traffic(
             lab = series.labels
             if not scope.sees(lab.get("project", "")):
                 continue
-            net = nics.get((lab.get("project", ""), lab.get("name", ""), lab.get("device", "")))
-            if net is not None:
-                mapped.append(SeriesData({"network": net}, series.points))
+            project = lab.get("project", "")
+            hit = nics.get((project, lab.get("name", ""), lab.get("device", "")))
+            if hit is not None:
+                net, managed = hit
+                # a parent (host interface, default's bridge) is nobody's own network (review)
+                own = await owner(project) if managed else "default"
+                label = net if own == "default" else f"{own}/{net}"
+                mapped.append(SeriesData({"network": label}, series.points))
         step = result.resolution or services.settings.metrics.interval_seconds
         out["resolution"] = result.resolution
         out[key] = [

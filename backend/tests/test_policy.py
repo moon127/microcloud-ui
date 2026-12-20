@@ -24,6 +24,7 @@ PUBLIC = {
     ("POST", "/api/auth/login/key"),
     # OIDC sign-in (D98): the buttons, and the flow's two ends (bound to the browser)
     ("GET", "/api/auth/providers"),
+    ("GET", "/api/auth/setup"),  # first run: no account yet (D115), a boolean
     ("GET", "/api/auth/oidc/{provider_id}/start"),
     ("GET", "/api/auth/oidc/callback/{slug}"),
     ("GET", "/api/health"),
@@ -368,7 +369,10 @@ async def test_metrics_are_filtered(scoped, monkeypatch):
         return SimpleNamespace(series=series, resolution=15, as_dict=lambda: {"series": []})
 
     async def fake_nics():
-        return {("web", "a", "eth0"): "net-web", ("other", "x", "eth0"): "net-other"}
+        return {
+            ("web", "a", "eth0"): ("net-web", True),
+            ("other", "x", "eth0"): ("net-other", True),
+        }
 
     monkeypatch.setattr(services.metrics, "query", fake_query)
     monkeypatch.setattr(services.instances, "nic_networks", fake_nics)

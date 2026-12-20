@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { createPortal } from "react-dom";
 import type { AlertCenter } from "./alertCenter";
 
 const SEVERITY = { critical: "Critical", warning: "Warning", info: "Info" } as const;
@@ -32,7 +33,9 @@ export function AlertNotices({ center }: { center: AlertCenter }) {
           <Link to="/alerts">View</Link>
         </div>
       )}
-      {/* always there, so screen readers announce the first toast too */}
+      {/* always there, so screen readers announce the first toast too; outside #root, so an
+          alert that fires while a dialog is open is still heard (D115 review) */}
+      {createPortal(
       <ul className="alert-toasts" aria-label="New alerts" aria-live="polite">
         {toasts.map((a) => (
             <li key={a.id} className={`toast alert-${a.severity}`}>
@@ -44,7 +47,9 @@ export function AlertNotices({ center }: { center: AlertCenter }) {
               </button>
             </li>
           ))}
-      </ul>
+      </ul>,
+        document.body,
+      )}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import Login from "./Login";
@@ -12,8 +12,9 @@ function fill() {
 }
 
 describe("Login", () => {
-  it("says where the first admin comes from, for the bundle and the container, but not where single sign-on is set up (D115 U4.24)", async () => {
-    const providers = vi.spyOn(api, "fetchSignInProviders").mockResolvedValue([]);
+  it("says where the first admin comes from on a fresh install only, for the bundle and the container (D115 U4.24)", async () => {
+    vi.spyOn(api, "fetchSignInProviders").mockResolvedValue([]);
+    const setup = vi.spyOn(api, "fetchSetup").mockResolvedValue({ first_run: true });
     const a = render(<Login onLogin={() => {}} />);
     const hint = await screen.findByText(/Setting up microcloud-ui\?/);
     expect(hint).toHaveTextContent("sudo mcui user add admin --role admin");
@@ -21,9 +22,17 @@ describe("Login", () => {
     expect(hint).toHaveTextContent("Everyone else gets an account from an admin.");
     expect(screen.getByRole("link", { name: "Getting started" })).toHaveAttribute("href", expect.stringMatching(/docs\/GETTING-STARTED\.md$/));
     a.unmount();
-    providers.mockResolvedValue([{ id: 1, name: "Example Ltd", kind: "google" }]);
+    // once there's an account, it's for nobody signing in here; an older server: no hint
+    setup.mockResolvedValue({ first_run: false });
+    const b = render(<Login onLogin={() => {}} />);
+    await waitFor(() => expect(setup).toHaveBeenCalledTimes(2));
+    await act(async () => {}); // its answer settled before checking (review)
+    expect(screen.queryByText(/Setting up microcloud-ui\?/)).toBeNull();
+    b.unmount();
+    setup.mockRejectedValue(new Error("404"));
     render(<Login onLogin={() => {}} />);
-    expect(await screen.findByRole("button", { name: "Sign in with Example Ltd" })).toBeInTheDocument();
+    await waitFor(() => expect(setup).toHaveBeenCalledTimes(3));
+    await act(async () => {});
     expect(screen.queryByText(/Setting up microcloud-ui\?/)).toBeNull();
   });
 

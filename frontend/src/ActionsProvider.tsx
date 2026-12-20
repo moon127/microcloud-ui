@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { ActionsContext, type Item, type RunOptions } from "./actions";
 import { waitOperation, type Operation, type Started } from "./api";
@@ -139,6 +140,9 @@ export default function ActionsProvider({ children }: { children: ReactNode }) {
   return (
     <ActionsContext.Provider value={value}>
       {children}
+      {/* outside #root, like the dialogs: a dialog makes #root inert, and a change it starts
+          must still be heard and its toast closed (D115 review) */}
+      {createPortal(
       <ul
         className="toasts"
         aria-live="polite"
@@ -166,7 +170,9 @@ export default function ActionsProvider({ children }: { children: ReactNode }) {
             )}
           </li>
         ))}
-      </ul>
+      </ul>,
+        document.body,
+      )}
     </ActionsContext.Provider>
   );
 }

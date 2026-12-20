@@ -47,6 +47,9 @@ def test_guest_nics_edge_cases():
     }
     assert guest_nics(inst) == {"eth0": "br0", "eth1": "ovn1"}
     assert guest_nics({}) == {}
+    # br0 is a parent (a host bridge), ovn1 a managed network: only the latter can be a
+    # project's own (D115 review)
+    assert summarize({**inst, "name": "x"}).on_parent == ["eth0"]
 
 
 def test_summarize():
@@ -75,7 +78,7 @@ async def test_index_caches(lxd):
     assert [i.name for i in items][:2] == ["CosmosCloud", "UmbrelOS"]
     assert route.calls.last.request.url.params["all-projects"] == "true"
     nics = await idx.nic_networks()
-    assert nics[("default", "podman-1", "enp5s0")] == "legacy-infra"
+    assert nics[("default", "podman-1", "enp5s0")] == ("legacy-infra", True)
     assert route.call_count == 1
     now[0] = 61
     await idx.get()

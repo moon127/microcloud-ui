@@ -212,3 +212,83 @@ async def test_network_traffic(app, services):
         assert r.status_code == 400
         body = (await c.get("/api/metrics/network-traffic", params={"res": 60})).json()
         assert body["rx"][0]["points"] == [[T - T % 60, 1500 / 60]]  # one 1500 B increase
+
+
+async def test_network_traffic_keeps_projects_networks_apart(app, services, monkeypatch):
+    """Two projects' own networks of one name are two series; a project without its own
+    networks shares default's, so it's summed with default's (D115 review)."""
+    from mcui.api import metrics as metrics_api
+    from mcui.lxd.client import LXDError
+    from mcui.lxd.instances import InstanceInfo
+
+    ms = services.metrics
+    for i, t in enumerate((T - 15, T)):
+        await ms.write(
+            t,
+            [
+                inst(
+                    "w",
+                    600 * i,
+                    project="web",
+                    metric="lxd_network_receive_bytes_total",
+                    device="eth0",
+                ),
+                inst(
+                    "l",
+                    300 * i,
+                    project="lab",
+                    metric="lxd_network_receive_bytes_total",
+                    device="eth0",
+                ),
+                inst(
+                    "x",
+                    150 * i,
+                    project="broken",
+                    metric="lxd_network_receive_bytes_total",
+                    device="eth0",
+                ),
+                inst(
+                    "p",
+                    75 * i,
+                    project="web",
+                    metric="lxd_network_receive_bytes_total",
+                    device="eth0",
+                ),
+            ],
+        )
+
+    async def fake_get():
+        return [
+            InstanceInfo(
+                "default", "busy", "container", "Running", "m1", "", nics={"eth0": "net1"}
+            ),
+            InstanceInfo("web", "w", "container", "Running", "m1", "", nics={"eth0": "net1"}),
+            InstanceInfo("lab", "l", "container", "Running", "m1", "", nics={"eth0": "net1"}),
+            InstanceInfo("broken", "x", "container", "Running", "m1", "", nics={"eth0": "net1"}),
+            # web's, but on a host bridge by parent: not web's own network (review)
+            InstanceInfo(
+                "web",
+                "p",
+                "container",
+                "Running",
+                "m1",
+                "",
+                nics={"eth0": "br0"},
+                on_parent=["eth0"],
+            ),
+        ]
+
+    async def feature(_request, _lxd, project, key):
+        assert key == "features.networks"
+        if project == "broken":
+            raise LXDError("down")
+        return project == "web"  # web has its own networks; lab and broken use default's
+
+    services.instances.get = fake_get
+    monkeypatch.setattr(metrics_api, "project_feature", feature)
+    async with client(app) as c:
+        await login(c, "viewer", "viewerpw")
+        body = (await c.get("/api/metrics/network-traffic", params={"range": 600})).json()
+    rx = {x["labels"]["network"]: x["points"][-1][1] for x in body["rx"]}
+    # default's net1: busy 100 + lab 20 + broken 10 (taken as default's when LXD can't say)
+    assert rx == {"net1": 130.0, "web/net1": 40.0, "br0": 5.0}
