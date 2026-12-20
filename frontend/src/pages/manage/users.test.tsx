@@ -1,3 +1,4 @@
+import { sortEach } from "../../test/sort";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
@@ -30,6 +31,7 @@ describe("UsersPage (D81)", () => {
     // no Projects button for a global role; no deleting yourself
     expect(within(row("vic")).queryByRole("button", { name: "Projects" })).toBeNull();
     expect(within(row("alice")).queryByRole("button", { name: "Delete" })).toBeNull();
+    sortEach(screen.getByRole("table"));
   });
 
   it("refuses anyone but a cluster admin", () => {

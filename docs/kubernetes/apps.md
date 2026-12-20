@@ -9,7 +9,8 @@ or a Helm chart, then change, update and remove them. Back to the
 - [An app's page](#an-apps-page)
 - [Open a shell in a pod](#open-a-shell-in-a-pod)
 - [Change an app](#change-an-app)
-- [Databases and other replicated apps (StatefulSets)](#databases-and-other-replicated-apps-statefulsets)
+- [Databases and other replicated apps
+  (StatefulSets)](#databases-and-other-replicated-apps-statefulsets)
 - [Jobs and scheduled jobs](#jobs-and-scheduled-jobs)
 - [Image updates](#image-updates)
 - [Import a Docker Compose file](#import-a-docker-compose-file)
@@ -48,8 +49,8 @@ web app, its database and its cache, say. In Kubernetes it's a namespace.
   Most apps never notice. microcloud-ui deploys only into stacks it made, never into
   `default` or a namespace made some other way.
 
-**Delete a stack…** on the cluster's **Apps** tab deletes one, with its stack secrets. Delete stays
-off until you've ticked what goes with it:
+**Delete a stack…** on the cluster's **Apps** tab deletes one, with its stack secrets.
+Delete stays off until you've ticked what goes with it:
 - **Delete its apps too**, if it has apps (it names them, including any made some other
   way). Everything in its namespace goes.
 - **Delete its volumes too**, if it has claims (it names them). Their LXD volumes go too.
@@ -226,7 +227,7 @@ server ends shows *Session ended: …*.
   cluster's API isn't answering microcloud-ui
   ([troubleshooting](troubleshooting.md#the-clusters-api-cant-be-reached)).
 - ***Session ended: no longer allowed***: you signed out, your role changed, or Kubernetes
-  was switched off on **Settings**, while the shell was open.
+  was switched off on **Settings → Features (beta)**, while the shell was open.
 - ***Session ended: Kubernetes is switched off***: it was switched off after you chose
   **Open shell**.
 - **The shell closed on its own:** the pod was replaced (a restart, an update, scaling
@@ -274,9 +275,9 @@ Both use the cluster's admin credentials ([access](access.md)).
 
 ## Databases and other replicated apps (StatefulSets)
 
-*Advanced: most home setups won't need this.* Some software keeps its own copies of its data across replicas: PostgreSQL with
-replication, MariaDB Galera, MinIO, Elasticsearch, etcd. For these, tick **A volume for
-each replica (a StatefulSet)** under a new volume:
+*Advanced: most home setups won't need this.* Some software keeps its own copies of its
+data across replicas: PostgreSQL with replication, MariaDB Galera, MinIO, Elasticsearch,
+etcd. For these, tick **A volume for each replica (a StatefulSet)** under a new volume:
 
 - each replica gets its own claim (`data-<app>-0`, `data-<app>-1`…) and its own name in the
   stack, `<app>-0.<app>-peers`, so replicas can find each other;
@@ -351,8 +352,8 @@ nothing changes until you choose.
   is only mentioned: it often needs an upgrade step (a database's data, Nextcloud one
   major at a time), so read its release notes and use **Update image** yourself. Tags with
   a suffix compare with the same suffix (`16-alpine` → `17-alpine`).
-- The cluster's **Apps** tab marks each app's image ("a new build", "1.29.0 out"), and an **info
-  alert** names the apps with updates.
+- The cluster's **Apps** tab marks each app's image ("a new build", "1.29.0 out"), and an
+  **info alert** names the apps with updates.
 
 Registries: Docker Hub, GitHub (GHCR), Quay and any registry that speaks the standard
 registry API, anonymously or with the app's private registry login. The login is only
@@ -384,10 +385,10 @@ edit.
 
 ## Helm charts
 
-**Helm charts**, under the cluster's apps, lists the cluster's Helm releases: name,
-namespace, chart and version, app version, status, revision and when. It includes
-releases installed with the `helm` command, and the ones k3s and microcloud-ui installed
-(Traefik, cert-manager, the storage drivers), which are shown but never changed here. A failed
+**Helm charts**, on the cluster's **Apps** tab, lists the cluster's Helm releases: name,
+namespace, chart and version, app version, status, revision and when. It includes releases
+installed with the `helm` command, and the ones k3s and microcloud-ui installed (Traefik,
+cert-manager, the storage drivers), which are shown but never changed here. A failed
 release shows Helm's reason. Values are never shown: they may hold passwords.
 
 ![Helm charts](../screenshots/k3s-helm.png)
@@ -422,14 +423,15 @@ What to know when you bring your own manifests or charts (with a
   `cert-manager.io/cluster-issuer` annotation. The default certificate Traefik serves is
   the Secret `mcui-wildcard` in `kube-system`.
 - **LoadBalancer Services** get an OVN load balancer from microcloud-ui: k3s's own
-  ServiceLB is switched off ([MicroCloud addresses](networking.md#put-an-app-on-a-microcloud-address)).
+  ServiceLB is switched off ([MicroCloud
+  addresses](networking.md#put-an-app-on-a-microcloud-address)).
 - **Storage classes:** `ceph` (default), `cephfs`, and `local` if set up; VolumeSnapshots
   use the class `lxd` ([storage](storage.md)).
 - **Your own workloads** (Deployments, StatefulSets, jobs) in any namespace outside the
-  system ones are listed on the cluster's page, read-only. microcloud-ui deploys nothing
-  into namespaces you make yourself, and doesn't set Pod Security baseline on them: that's
-  only on the stacks it makes (labelled `app.kubernetes.io/managed-by: microcloud-ui`).
-  Read-only users' kubeconfigs don't reach them.
+  system ones are listed on the cluster's **Apps** tab, read-only. microcloud-ui deploys
+  nothing into namespaces you make yourself, and doesn't set Pod Security baseline on
+  them: that's only on the stacks it makes (labelled `app.kubernetes.io/managed-by:
+  microcloud-ui`). Read-only users' kubeconfigs don't reach them.
 
 ## Limits
 

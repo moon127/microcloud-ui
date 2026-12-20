@@ -30,6 +30,7 @@ describe("Layout and range", () => {
     expect(screen.getByRole("link", { name: "alice" })).toHaveAttribute("href", "/account");
     expect(screen.getByRole("link", { name: "Storage pools" })).toHaveClass("active");
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveClass("active");
+    expect(screen.getByRole("link", { name: "Custom volumes" })).not.toHaveClass("active");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(session.onLogout).toHaveBeenCalled();
   });
@@ -63,4 +64,30 @@ it("skips to the page without changing the address (D115 review)", async () => {
     );
     fireEvent.click(await screen.findByRole("link", { name: "Skip to the page" }));
   expect(document.activeElement).toBe(screen.getByRole("main"));
+});
+
+it("custom volumes are their own entry, not Storage pools' (D115 docs review)", () => {
+  renderAt(
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="*" element={<p>child</p>} />
+      </Route>
+    </Routes>,
+    { url: "/storage/volumes" },
+  );
+  expect(screen.getByRole("link", { name: "Custom volumes" })).toHaveClass("active");
+  expect(screen.getByRole("link", { name: "Storage pools" })).not.toHaveClass("active");
+});
+
+it("keeps Storage pools lit on a pool's page (D115 review)", () => {
+  renderAt(
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="*" element={<p>child</p>} />
+      </Route>
+    </Routes>,
+    { url: "/storage/pools/local" },
+  );
+  expect(screen.getByRole("link", { name: "Storage pools" })).toHaveClass("active");
+  expect(screen.getByRole("link", { name: "Custom volumes" })).not.toHaveClass("active");
 });

@@ -124,8 +124,9 @@ message, so keep the tab open until it finishes.
 
 **Who:** a project admin.
 
-1. **Storage → Volumes → Upload ISO**: choose the ISO file and a pool. The volume is named
-   after the file unless you give a name, and lists with content type `iso`.
+1. **Custom volumes** (under Storage in the menu) **→ Upload ISO**: choose the ISO file
+   and a pool. The volume is named after the file unless you give a name, and lists with
+   content type `iso`.
 
    ![Volumes, with an ISO](screenshots/volumes.png)
 
@@ -174,9 +175,9 @@ weren't tested.
 **Who:** a project operator or above for backups; a project admin to copy, move or
 import. To or from another project, an admin of both.
 
-Open the volume (**Storage → Volumes**):
-- **Backups**: as for instances. Restore from **Volumes → Import backup**. Volume imports
-  aren't affected by the restricted-project refusal above.
+Open the volume from **Custom volumes** (under Storage in the menu):
+- **Backups**: as for instances. Restore from **Custom volumes → Import backup**. Volume
+  imports aren't affected by the restricted-project refusal above.
 - **Copy…**: to any pool or project, under a new name. On a local pool you can choose
   the member. **Leave out its snapshots** copies the volume only.
 - **Move…**: to another pool or project, renaming it on the way if you like. A volume in
@@ -230,9 +231,9 @@ You don't need to know the member's folders:
 - **Or a filesystem mounted on the member** lists its mounts (NFS shares, SAN volumes,
   extra disks), from the member's node_exporter. Members without node_exporter show none.
 - **Browse the member…** (when a cluster admin has switched the folder browser on, under
-  **Settings → Host devices**) opens the member's folders. Click a folder to go in, a file to choose it,
-  or **Use** for the folder shown. The first listing on a member takes a few seconds: it
-  starts that member's helper.
+  **Settings → Host devices**) opens the member's folders. Click a folder to go in, a file
+  to choose it, or **Use** for the folder shown. The first listing on a member takes a few
+  seconds: it starts that member's helper.
 
 ![Browsing a member's folders](screenshots/host-browse.png)
 
@@ -246,11 +247,11 @@ What the browser shows:
 - Other filesystems mounted on the member (an NFS share, `/boot`) appear once you open
   them: the helper mounts each on the way, read-only.
 
-**Setting it up (cluster admin):** **Settings → Host devices → Folder browser → Switch on**. The app
-creates an LXD project (`mcui-server` by default) and, on first use on each member, a
-small Alpine container there (64 MiB, no network, the member's `/` mounted read-only).
-They stop after 10 idle minutes. **Switch off and remove the helpers** deletes them, their
-image and the project.
+**Setting it up (cluster admin):** **Settings → Host devices → Folder browser → Switch
+on**. The app creates an LXD project (`mcui-server` by default) and, on first use on each
+member, a small Alpine container there (64 MiB, no network, the member's `/` mounted
+read-only). They stop after 10 idle minutes. **Switch off and remove the helpers** deletes
+them, their image and the project.
 
 **Keeping the helpers current:** a helper runs nothing but `find`, `stat` and `realpath`
 (busybox) on the member's file names, unprivileged, without network, and only while
@@ -297,8 +298,9 @@ Both kinds are added and removed at once, even while the instance runs (checked 
 - The **Move** dialog names the instance's host devices when you choose another member.
 
 **Hidden folders:** project admins can't attach a path inside the folders a cluster admin
-hides, or a folder containing one, such as `/` or `/var` (**Settings → Host devices**; by default `/home`, `/etc`, `/var/snap`, `/run` and other system
-folders). The app refuses it on every route, the YAML editor included.
+hides, or a folder containing one, such as `/` or `/var` (**Settings → Host devices**; by
+default `/home`, `/etc`, `/var/snap`, `/run` and other system folders). The app refuses it
+on every route, the YAML editor included.
 
 **What LXD insists on in a restricted project** (as every project with project users is):
 - Host paths need `restricted.devices.disk=allow` (project page → **Restrictions** → Disk

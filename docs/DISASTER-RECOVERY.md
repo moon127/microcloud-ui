@@ -39,10 +39,12 @@ go from the leader to the standby, and a link works both ways: one MicroCloud ca
 leader for some projects and the standby for others.
 
 On the page (for cluster admins, on the Disaster recovery page and the project's page),
-**Take over here** makes this side's copy the live one and **Stand down here** makes it
-the standby. Failing back, **Stop for hand-back** stops the live side's instances so the
-original side can **Copy back** their data. Don't confuse these with **Stop protecting**
-and **Stop being a standby**, which end protection altogether.
+**Take over here** makes this side's copy the live one: a failover, or the last step of a
+planned move or a failback. **Stand down here** makes it the standby, handing the project
+to the other side: the first step of a planned move or a failback. Failing back, **Stop
+for hand-back** stops the live side's instances so the original side can **Copy back**
+their data. Don't confuse these with **Stop protecting** and **Stop being a standby**,
+which end protection altogether.
 
 ## What's copied, and what isn't
 
@@ -77,8 +79,8 @@ that's up to an hour.
   snap list lxd
   ```
 
-  The version must be 6.10 or later. On older versions the switch on Settings says it
-  isn't available.
+  The version must be 6.10 or later. On older versions the switch on **Settings → Features
+  (beta)** says it isn't available.
 - **microcloud-ui on each MicroCloud**, each managing its own, with a cluster admin
   account on each ([users](USERS.md)). [Linking](#link-the-two-microclouds) says what
   each needs set up.
@@ -113,10 +115,9 @@ that's up to an hour.
 ## Turn it on
 
 On **each** MicroCloud's microcloud-ui, a cluster admin opens **Settings → Features
-(beta)** and ticks **Disaster recovery**. The
-menu gets a **Disaster recovery** entry, and each project's page a **Disaster recovery**
-section. Untick it to switch it off: LXD keeps copying, and the app stops watching and
-alerting.
+(beta)** and ticks **Disaster recovery**. The menu gets a **Disaster recovery** entry
+under **Beta**, and each project's page a **Disaster recovery** section. Untick it to
+switch it off: LXD keeps copying, and the app stops watching and alerting.
 
 ## Link the two MicroClouds
 
@@ -144,9 +145,10 @@ B can later protect projects towards A over the same link.
   curl -si https://<other public_url>/api/replication/peer/whoami
   ```
 
-  Success is an `HTTP 401` saying "not a signed request from a linked microcloud-ui":
-  that proves its name, firewall, certificate and proxy path. A certificate error, a
-  redirect or a sign-in page: see [Advanced: proxies and certificates](#advanced-proxies-and-certificates).
+  Success is an `HTTP 401` saying "not a signed request from a linked microcloud-ui": that
+  proves its name, firewall, certificate and proxy path. A certificate error, a redirect
+  or a sign-in page: see [Advanced: proxies and
+  certificates](#advanced-proxies-and-certificates).
 
 **Then:**
 
@@ -174,19 +176,19 @@ If a code may have leaked, Unlink it on A the same way: that cancels it.
 
 **What a link allows.** Linking alone gives the other side nothing: its LXD gets an
 identity here, in a group of its own with **no rights**. Protecting a project gives each
-side, on that project only, the right to see it and to create, change and run commands
-in its instances (LXD's `operator`): that's what copying needs, and it applies both ways,
-so the standby's MicroCloud can act on the live project too. If the project isn't
-restricted, an instance in it can be given access to the host it runs on, so whoever runs
-the other MicroCloud can, in effect, reach this one's hosts through that project. **Link
-only MicroClouds run by the same people with the same care**, or protect restricted
-projects: by default their instances can't be privileged or use host devices or host
-paths, so the other side's rights stay inside the project (keep it so: allowing any of
-those under **Restrictions**, which marks them "reaches the host", opens the way again). A restricted project needs its snapshots allowed
-(**Restrictions**, or `restricted.snapshots=allow`): a copy snapshots each
-instance first, and with snapshots blocked every copy fails (Protect offers to allow
-them, and the page says so). Protect warns when a project isn't confined and offers to
-restrict it.
+side, on that project only, the right to see it and to create, change and run commands in
+its instances (LXD's `operator`): that's what copying needs, and it applies both ways, so
+the standby's MicroCloud can act on the live project too. If the project isn't restricted,
+an instance in it can be given access to the host it runs on, so whoever runs the other
+MicroCloud can, in effect, reach this one's hosts through that project. **Link only
+MicroClouds run by the same people with the same care**, or protect restricted projects:
+by default their instances can't be privileged or use host devices or host paths, so the
+other side's rights stay inside the project (keep it so: allowing any of those under
+**Restrictions**, which marks them "reaches the host", opens the way again). A restricted
+project needs its snapshots allowed (**Restrictions**, or `restricted.snapshots=allow`): a
+copy snapshots each instance first, and with snapshots blocked every copy fails (Protect
+offers to allow them, and the page says so). Protect warns when a project isn't confined
+and offers to restrict it.
 
 **The standby stays unrestricted** (Accept warns): LXD can't keep a restricted standby up
 to date. Its first copy of an instance works, but every later one fails unless the
@@ -217,27 +219,30 @@ protecting, unlink on both sides and link again.
 
 On the Disaster recovery page, **Unlink** removes this side's half of a link made from
 microcloud-ui, with its group. You type the link's name to confirm (**Stop protecting**
-and **Stop being a standby** likewise ask for the project's name). It's refused while a project is still protected over it.
-To take everything down: **Stop protecting** each project on the live side, **Stop being
-a standby** on the other, then **Unlink** on both sides. The other MicroCloud's requests
-are refused as soon as this side unlinks. A link made with LXD's commands has no Unlink
-here: remove it with `lxc cluster link delete`.
+and **Stop being a standby** likewise ask for the project's name). It's refused while a
+project is still protected over it. To take everything down: **Stop protecting** each
+project on the live side, **Stop being a standby** on the other, then **Unlink** on both
+sides. The other MicroCloud's requests are refused as soon as this side unlinks. A link
+made with LXD's commands has no Unlink here: remove it with `lxc cluster link delete`.
 
 ## Protect a project
 
-1. On **A**, open the project's page and choose **Protect this project** in its
-   **Disaster recovery** section. Or, once a MicroCloud is linked, on the Disaster
-   recovery page under **Projects**: choose it in **Protect a project**, then
-   **Protect…**. Choose the linked MicroCloud and how often to copy (not
-   sure? every hour), then **Protect**. If the project isn't restricted, tick **Restrict
-   it first, with its snapshots allowed** to keep the other side's rights inside it (LXD
-   refuses, and says why, while its instances use privilege, nesting or host devices or
-   paths: protect it without restricting, or change them). If its Restrictions allow
-   anything marked "reaches the host", Protect refuses to restrict it: block those first.
-   A project that's already restricted with its snapshots blocked gets **Allow its
-   snapshots** instead. If it says the project uses the default project's
-   profiles or volumes, see [Before you start](#before-you-start): protect a new project
-   with its own instead.
+1. On **A**, start in either of two places:
+   - the project's page: **Protect this project** in its **Disaster recovery** section;
+   - the Disaster recovery page, under **Projects**: choose the project in **Protect a
+     project**, then **Protect…**. It appears once a MicroCloud is linked, and lists only
+     projects that have their own profiles and volumes and aren't protected yet (not
+     `default`).
+
+   Choose the linked MicroCloud and how often to copy (not sure? every hour), then
+   **Protect**. If the project isn't restricted, tick **Restrict it first, with its
+   snapshots allowed** to keep the other side's rights inside it (LXD refuses, and says
+   why, while its instances use privilege, nesting or host devices or paths: protect it
+   without restricting, or change them). If its Restrictions allow anything marked
+   "reaches the host", Protect refuses to restrict it: block those first. A project that's
+   already restricted with its snapshots blocked gets **Allow its snapshots** instead. If
+   it says the project uses the default project's profiles or volumes, see [Before you
+   start](#before-you-start): protect a new project with its own instead.
 
    ![Protecting a project: the linked MicroCloud and how often to copy](screenshots/dr-protect.png)
 2. On **B**, the Disaster recovery page lists the project under **Waiting to be accepted
@@ -258,8 +263,9 @@ couldn't be copied, A's page names it and says why: see
 [When copies fail](#when-copies-fail).
 
 From then on, A's page offers **Copy now**, **Change schedule**, **Stand down here** and
-**Stop protecting** for the project, in one row with **Stop protecting** last. Stopping takes away B's rights on it and stops the copies; the copies on
-B stay until removed there (**Stop being a standby** on B makes it an ordinary project).
+**Stop protecting** for the project, in one row with **Stop protecting** last. Stopping
+takes away B's rights on it and stops the copies; the copies on B stay until removed there
+(**Stop being a standby** on B makes it an ordinary project).
 
 ## Read the page
 
@@ -555,10 +561,10 @@ and B's on any member of B.
    lxc replicator run web-hourly --project web
    ```
 
-   The last line makes the first copy now, instead of waiting for the hour. (The commands under
-   [Fail back](#the-same-with-lxds-commands) use `to-site-b`: use `web-hourly`, or yours.) The schedule
-   takes `@hourly`, `@daily` or a cron line such as `0 */6 * * *`. Not sure? Use
-   `@hourly`.
+   The last line makes the first copy now, instead of waiting for the hour. (The commands
+   under [Fail back](#the-same-with-lxds-commands) use `to-site-b`: use `web-hourly`, or
+   yours.) The schedule takes `@hourly`, `@daily` or a cron line such as `0 */6 * * *`.
+   Not sure? Use `@hourly`.
 
    Check: the `lxc replicator run` line finishes without an error ("One or more child
    operations failed" means some instances weren't copied: see

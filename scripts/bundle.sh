@@ -45,7 +45,7 @@ mkdir -p "$out/container"
 cp deploy/container/mcui.container deploy/container/compose.yaml "$out/container/"
 echo "$PYVER" >"$out/PYTHON"
 # no macOS metadata (GNU tar warns about every file) and root-owned entries
-if tar --version | grep -q bsdtar; then
+if grep -q bsdtar <<<"$(tar --version)"; then
     COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --no-fflags --uid 0 --gid 0 --uname root --gname root \
         -C dist -czf "$out.tar.gz" "$name"
 else

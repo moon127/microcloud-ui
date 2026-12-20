@@ -20,6 +20,7 @@ import { useApi } from "../useApi";
 import { InstanceLink } from "../links";
 import HostsSection from "./Hosts";
 import HealthStrip from "./HealthStrip";
+import { useParam, useSort } from "../sortable";
 import { useAccess } from "../access";
 
 const DEFAULT_INTERVAL_S = 15;
@@ -34,7 +35,7 @@ export default function Overview() {
   const [server, setServer] = useState<ServerInfo | null>(null);
   const [live, setLive] = useState<LiveMetrics | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useParam("q"); // in the address (D115 U3.12)
 
   useEffect(() => {
     let active = true;
@@ -237,28 +238,43 @@ function memory(i: InstanceLive): string {
 }
 
 function InstancesTable({ rows }: { rows: InstanceLive[] }) {
+  // busiest CPU first until a header is clicked (D115 U3.12)
+  const { sorted, th } = useSort(rows, {
+    name: (i) => i.name,
+    project: (i) => i.project,
+    member: (i) => i.member,
+    type: (i) => i.type,
+    cpu: (i) => i.cpu_percent,
+    memory: (i) => i.memory_used,
+    rootfs: (i) => i.rootfs_used,
+    read: (i) => i.disk_read_bps,
+    write: (i) => i.disk_write_bps,
+    rx: (i) => i.net_rx_bps,
+    tx: (i) => i.net_tx_bps,
+    procs: (i) => i.procs,
+  });
   if (rows.length === 0) return <p>No instances.</p>;
   return (
     <div className="scroll">
       <table>
         <thead>
           <tr>
-            <th>Name</th>
-            <th>Project</th>
-            <th>Member</th>
-            <th>Type</th>
-            <th className="num">CPU</th>
-            <th className="num">Memory</th>
-            <th className="num">Root FS</th>
-            <th className="num">Disk read</th>
-            <th className="num">Disk write</th>
-            <th className="num">Net rx</th>
-            <th className="num">Net tx</th>
-            <th className="num">Procs</th>
+            {th("name", "Name")}
+            {th("project", "Project")}
+            {th("member", "Member")}
+            {th("type", "Type")}
+            {th("cpu", "CPU", "num")}
+            {th("memory", "Memory", "num")}
+            {th("rootfs", "Root FS", "num")}
+            {th("read", "Disk read", "num")}
+            {th("write", "Disk write", "num")}
+            {th("rx", "Net rx", "num")}
+            {th("tx", "Net tx", "num")}
+            {th("procs", "Procs", "num")}
           </tr>
         </thead>
         <tbody>
-          {rows.map((i) => (
+          {sorted.map((i) => (
             <tr key={`${i.member}/${i.project}/${i.name}`}>
               <td>
                 <InstanceLink project={i.project} name={i.name} />

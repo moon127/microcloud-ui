@@ -7,6 +7,7 @@ import { InstanceLink, MemberLink } from "../links";
 import { useCurrentProject, useProject } from "../project";
 import { useApi } from "../useApi";
 import { manageable, useAccess } from "../access";
+import { useParam, useSort } from "../sortable";
 import ImportBackup from "./instance/ImportBackup";
 
 const key = (i: Instance) => `${i.project}/${i.name}`;
@@ -24,11 +25,12 @@ export default function InstancesPage() {
   const { runAll, version } = useActions();
   const { project } = useProject();
   const { data, error } = useApi(`instances:${version}`, fetchInstances, 30_000);
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState("");
-  const [type, setType] = useState("");
-  const [member, setMember] = useState("");
-  const [profile, setProfile] = useState("");
+  // in the address, so a filtered list can be linked to and survives Back (D115 U3.12)
+  const [text, setText] = useParam("q");
+  const [statusParam, setStatus] = useParam("status");
+  const [typeParam, setType] = useParam("type");
+  const [memberParam, setMember] = useParam("member");
+  const [profileParam, setProfile] = useParam("profile");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmState, setConfirmState] = useState<(typeof BULK)[number] | null>(null);
@@ -37,6 +39,18 @@ export default function InstancesPage() {
   const admin = access.canManageSomewhere(project || undefined);
 
   const all = useMemo(() => (data ?? []).filter((i) => !project || i.project === project), [data, project]);
+  const options = {
+    status: uniq(all.map((i) => i.status)),
+    type: uniq(all.map((i) => i.type)),
+    member: uniq(all.map((i) => i.location)),
+    profile: uniq(all.flatMap((i) => i.profiles ?? [])),
+  };
+  // a value from an old link that no instance has filters nothing, as its select shows (review)
+  const known = (v: string, opts: string[]) => (opts.includes(v) ? v : "");
+  const status = known(statusParam, options.status);
+  const type = known(typeParam, options.type);
+  const member = known(memberParam, options.member);
+  const profile = known(profileParam, options.profile);
   const rows = useMemo(() => {
     const q = text.trim().toLowerCase();
     return all.filter(
@@ -48,6 +62,13 @@ export default function InstancesPage() {
         (!profile || (i.profiles ?? []).includes(profile)),
     );
   }, [all, text, status, type, member, profile]);
+  const { sorted, th } = useSort(rows, {
+    name: (i) => i.name,
+    project: (i) => i.project,
+    type: (i) => i.type,
+    status: (i) => i.status,
+    member: (i) => i.location,
+  });
   const chosen = rows.filter((i) => selected.has(key(i)));
 
   const toggle = (k: string) =>
@@ -110,10 +131,10 @@ export default function InstancesPage() {
             onChange={(e) => setText(e.target.value)}
           />
         </label>
-        {select("Status", status, setStatus, uniq(all.map((i) => i.status)))}
-        {select("Type", type, setType, uniq(all.map((i) => i.type)))}
-        {select("Member", member, setMember, uniq(all.map((i) => i.location)))}
-        {select("Profile", profile, setProfile, uniq(all.flatMap((i) => i.profiles ?? [])))}
+        {select("Status", status, setStatus, options.status)}
+        {select("Type", type, setType, options.type)}
+        {select("Member", member, setMember, options.member)}
+        {select("Profile", profile, setProfile, options.profile)}
       </div>
       {admin && (
         <div className="actions" role="toolbar" aria-label="Bulk actions">
@@ -149,18 +170,18 @@ export default function InstancesPage() {
                     />
                   </th>
                 )}
-                <th>Name</th>
-                <th>Project</th>
-                <th>Type</th>
-                <th>Status</th>
-                <th>Member</th>
+                {th("name", "Name")}
+                {th("project", "Project")}
+                {th("type", "Type")}
+                {th("status", "Status")}
+                {th("member", "Member")}
                 <th>Profiles</th>
                 <th>Networks</th>
                 <th>Description</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((i) => (
+              {sorted.map((i) => (
                 <tr key={key(i)}>
                   {admin && (
                     <td>

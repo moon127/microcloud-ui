@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSort } from "../../sortable";
 import { Link } from "react-router";
 import {
   createUser,
@@ -51,6 +52,7 @@ export default function UsersPage() {
   const access = useAccess();
   const { version } = useActions();
   const users = useApi(`users:${version}`, fetchUsers);
+  const { sorted, th } = useSort(users.data ?? [], { user: (u) => u.username, role: (u) => ROLE_LABELS[u.role] }); // D115 U3.12
   const [dialog, setDialog] = useState<Dialog>(null);
   if (!access.clusterAdmin) return <p role="alert">Managing users needs the cluster admin role.</p>;
   const find = (name: string) => users.data?.find((u) => u.username === name);
@@ -75,15 +77,15 @@ export default function UsersPage() {
           <table>
             <thead>
               <tr>
-                <th>User</th>
-                <th>Role</th>
+                {th("user", "User")}
+                {th("role", "Role")}
                 <th>Projects</th>
                 <th>Two-factor</th>
                 <th />
               </tr>
             </thead>
             <tbody>
-              {users.data.map((u) => (
+              {sorted.map((u) => (
                 <tr key={u.username}>
                   <td>
                     {u.username}

@@ -8,7 +8,8 @@ of your MicroCloud's machines. For more detail at any step, see
 ## What you need
 
 - **A working MicroCloud,** version 3.4 LTS or 2.x. If you haven't one yet, follow
-  [MicroCloud's tutorial](https://documentation.ubuntu.com/microcloud/latest/microcloud/tutorial/get_started/)
+  [MicroCloud's
+  tutorial](https://documentation.ubuntu.com/microcloud/latest/microcloud/tutorial/get_started/)
   first.
 - **SSH access to one of its machines (a *member*)**, where you can run `lxc` with `sudo`
   (or as a member of the `lxd` group). You'll run a few commands there once.
@@ -213,19 +214,26 @@ Open `https://<machine>:8843/` in your browser, where `<machine>` is the address
 the machine you installed microcloud-ui on, and sign in as `admin`.
 
 Your browser warns that the connection isn't private: microcloud-ui made its own
-certificate, which nothing trusts yet. Choose **Advanced → Continue** (or similar) for now,
-then give it a proper certificate later ([HTTPS](DEPLOY.md#5-https), or
-[behind a reverse proxy](DEPLOY.md#10-behind-a-reverse-proxy-nginx-proxy-manager-cosmos-caddy-nginx)).
+certificate, which nothing trusts yet. Choose **Advanced → Continue** (or similar) for
+now, then give it a proper certificate later ([HTTPS](DEPLOY.md#5-https), or [behind a
+reverse
+proxy](DEPLOY.md#10-behind-a-reverse-proxy-nginx-proxy-manager-cosmos-caddy-nginx)).
 
-Have a look round:
+Have a look round. The menu on the left is grouped: **Compute**, **Storage**,
+**Networking**, **Beta** (features you switch on) and **Manage**.
 
-- **Overview:** the members, their load, and the busiest instances.
-- **Instances:** create, start, stop, open a console or terminal, see graphs. Graphs fill
-  in over the first few minutes, as history is collected.
-- **Storage**, **Networks**, **Ceph** and **OVN:** your pools, volumes and networks, with
-  their health.
-- **Settings** (cluster admins), in tabs: **General** (this installation's name),
-  **Alerts** (rules and thresholds), **Notifications** (where alerts are sent),
+- **Overview:** a row of health tiles at the top (members, Ceph, OVN, alerts, and
+  Kubernetes or disaster recovery when they're on), each linking to what needs a look;
+  then the members, their load, and the busiest instances.
+- **Alerts:** what's wrong now, and where alerts are sent.
+- **Instances** (under Compute): create, start, stop, open a console or terminal, see
+  graphs. Graphs fill in over the first few minutes, as history is collected.
+- **Storage pools**, **Custom volumes** and **Ceph** (under Storage): your pools and how
+  full each one is on each member, your volumes, and Ceph's health.
+- **Networks** (under Networking): your networks. OVN's health has no menu entry of its
+  own: open it from **Networks** or from its tile on the Overview.
+- **Settings** (under Manage, cluster admins), in tabs: **General** (this installation's
+  name), **Alerts** (rules and thresholds), **Notifications** (where alerts are sent),
   **Sign-in**, **Features (beta)** (Kubernetes, Ceph maintenance, disaster recovery) and
   **Host devices**.
 

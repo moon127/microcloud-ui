@@ -208,3 +208,8 @@ ul.codes {
 .steps li.done { color: var(--fg); }
 .steps li.done::marker { content: "✓  "; color: var(--ok); }
 .steps li.current { color: var(--fg); font-weight: 600; }
+/* sortable headers (D115 U3.12): a plain-looking button */
+th button.sort { all: unset; cursor: pointer; font: inherit; color: inherit; }
+th button.sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+th button.sort .sort-hint { opacity: 0.35; }
+th button.sort:hover .sort-hint, th button.sort:focus-visible .sort-hint { opacity: 0.8; }

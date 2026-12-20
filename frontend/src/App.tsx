@@ -198,7 +198,9 @@ export default function App() {
         <SessionContext.Provider value={session}>
           <ProjectProvider>
             <ActionsProvider>
-              <BrowserRouter>
+              {/* the address updates at once, not in a transition: filters typed into a search box
+                  live there, and React can't control a text input from a transition (D115 review) */}
+              <BrowserRouter useTransitions={false}>
                 <AppRoutes />
               </BrowserRouter>
             </ActionsProvider>

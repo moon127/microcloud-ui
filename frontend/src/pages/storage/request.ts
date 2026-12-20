@@ -115,3 +115,9 @@ export const isoName = (file: string) =>
     .replace(/[^A-Za-z0-9._-]/g, "-")
     .replace(/^[^A-Za-z0-9]+/, "")
     .slice(0, 63);
+
+/** The members a local volume can go on: the cluster's, or, for a project user who can't
+ *  read them, the pool's own locations (D115 review). */
+export function memberNames(members: { name: string }[] | null | undefined, pool: { locations?: string[] } | undefined): string[] {
+  return members ? members.map((m) => m.name) : [...(pool?.locations ?? [])].sort();
+}

@@ -3,9 +3,10 @@
 microcloud-ui shows these on its **Ceph** page (`/ceph`): health, monitors, OSDs, pools,
 latency history and the busiest instance disks/volumes (from the per-RBD-image stats below).
 
-That's the page's **Status** tab. Its **Health & space** tab (beta, switched on by an admin
-on Settings) asks Ceph itself for the reasons, explains its warnings and why one disk
-fills first, and suggests what to do. See [Ceph maintenance](CEPH-MAINTENANCE.md).
+That's the page's **Status** tab. Its **Health & space** tab (beta, switched on by an
+admin on **Settings → Features (beta)**) asks Ceph itself for the reasons, explains its
+warnings and why one disk fills first, and suggests what to do. See [Ceph
+maintenance](CEPH-MAINTENANCE.md).
 
 **Monitors** lists each monitor with its host, rank, address and whether it's in quorum,
 from the mgr. Its free disk space comes from node_exporter on its host (see
@@ -15,18 +16,18 @@ available over size, in whole percent). By default Ceph raises `MON_DISK_LOW` at
 or less and `MON_DISK_CRIT` at 5% or less (`mon_data_avail_warn`, `mon_data_avail_crit`);
 the page flags the same, as the mgr doesn't export the cluster's own values. A monitor's
 host is matched to an LXD member by the host's own name as node_exporter reports it
-(`uname -n`), else by the member's name, ignoring case and, failing that, the domain. In a bigger cluster a
-monitor can run on a host that isn't an LXD member, or has no node_exporter: it shows
-"not monitored". The mgr's health metric names only the check, so this is where to see
-*which* monitor is low.
+(`uname -n`), else by the member's name, ignoring case and, failing that, the domain. In a
+bigger cluster a monitor can run on a host that isn't an LXD member, or has no
+node_exporter: it shows "not monitored". The mgr's health metric names only the check, so
+this is where to see *which* monitor is low.
 
 ### Balance and capacity
 
 The OSD table helps answer "why is this OSD nearly full when the cluster isn't?":
 
-- **VAR** is an OSD's % used over the cluster's average, as `ceph osd df` shows it;
-  1.2 or more is in bold. OSDs that are out are left out of the average and the hosts. Hover it for the OSD's placement groups against an even spread
-  by size across its host's OSDs.
+- **VAR** is an OSD's % used over the cluster's average, as `ceph osd df` shows it; 1.2 or
+  more is in bold. OSDs that are out are left out of the average and the hosts. Hover it
+  for the OSD's placement groups against an even spread by size across its host's OSDs.
 - **Reweight** appears only when an OSD that's in has a reweight other than 1.
 - **By host**, under the table: each host's OSDs added up. With as many hosts as the
   pool holding the most data has copies
@@ -100,7 +101,8 @@ to check yours). The standby mgrs answer with nothing, which is expected.
 | `scrape_interval 15` | Default; keep it equal to microcloud-ui's interval. |
 | `server_addr <mgmt IP>` (optional, per host) | Binds to the management network instead of all addresses (`::`), since the endpoint is unauthenticated. |
 
-Find the Ceph pool(s) LXD uses (MicroCloud usually names them `lxd_remote` for RBD and `lxd_cephfs` for CephFS; check yours):
+Find the Ceph pool(s) LXD uses (MicroCloud usually names them `lxd_remote` for RBD and
+`lxd_cephfs` for CephFS; check yours):
 ```bash
 lxc storage list
 lxc storage get remote ceph.osd.pool_name
@@ -140,10 +142,11 @@ MicroCeph Tentacle 20.2.1:
 
 Without them, the Ceph page hides OSD used/size and the per-op latency graphs and shows
 these two commands. The setting is kept in Ceph's configuration database, so a cluster
-that had it on Squid (step 2) keeps it through the upgrade (the series were there with no change); check with
-`sudo microceph.ceph config get mgr mgr/prometheus/exclude_perf_counters`. Changing it
-needs the mgr daemon restarted (`sudo snap restart microceph.mgr`): disabling and
-re-enabling the module wasn't enough in the test.
+that had it on Squid (step 2) keeps it through the upgrade (the series were there with no
+change); check with `sudo microceph.ceph config get mgr
+mgr/prometheus/exclude_perf_counters`. Changing it needs the mgr daemon restarted (`sudo
+snap restart microceph.mgr`): disabling and re-enabling the module wasn't enough in the
+test.
 
 ## 3. Test from the machine running microcloud-ui
 ```bash

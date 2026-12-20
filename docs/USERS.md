@@ -154,13 +154,13 @@ devices, the app additionally limits them to cluster admins and admins with the
 [host-devices right](#the-host-devices-right). Other keys (networks, idmaps) are in the
 YAML editor.
 
-**Importing a backup into a restricted project doesn't work** on LXD 6.10. LXD counts the backup's own `volatile.*` keys as low-level options and
-refuses them in any project with `restricted` or `limits.*` set. Only
-`restricted.containers.lowlevel=allow` lets the import through. Don't set that on a
-restricted project: it also lets the project's users set `raw.lxc` and similar, which
-reach the host. LXD still refused a backup edited to be privileged, with low-level
-options allowed (CVE-2026-34178, fixed in 6.8, was a bypass of exactly that check). The
-import dialog warns when a project is affected.
+**Importing a backup into a restricted project doesn't work** on LXD 6.10. LXD counts the
+backup's own `volatile.*` keys as low-level options and refuses them in any project with
+`restricted` or `limits.*` set. Only `restricted.containers.lowlevel=allow` lets the
+import through. Don't set that on a restricted project: it also lets the project's users
+set `raw.lxc` and similar, which reach the host. LXD still refused a backup edited to be
+privileged, with low-level options allowed (CVE-2026-34178, fixed in 6.8, was a bypass of
+exactly that check). The import dialog warns when a project is affected.
 
 **The way round:** a cluster admin imports the backup into an unrestricted project without
 `limits.*` (one kept for the purpose, for example), then moves the instance into the
@@ -169,8 +169,8 @@ restrictions without the `volatile.*` keys, and still refuses a privileged insta
 
 **Moving between projects:** a project admin can move a stopped instance to another
 project where they're also an admin. Its snapshots go with it only if the target allows
-snapshots; otherwise leave them behind, which deletes them with the original. Volume backups aren't affected: they
-import into a restricted project.
+snapshots; otherwise leave them behind, which deletes them with the original. Volume
+backups aren't affected: they import into a restricted project.
 
 Keep **own storage volumes** (`features.storage.volumes=true`, LXD's default for new
 projects). LXD answers queries on a project without them with `default`'s volumes, so
@@ -237,26 +237,27 @@ passkeys (a YubiKey, Windows Hello, Touch ID, a phone), with recovery codes as t
 signing in takes any one of them. **Your account** lists them (**Your sign-in methods**),
 each with what can be done with it.
 
-**Your account** also has: **Use a new app instead** (a new phone: it takes a code
-from the old app, or a recovery code, as well; the old app stops working once the new one
-is confirmed), **New recovery codes** (the old ones stop working), **Turn two-factor off (all methods)**
-(with a current code; not when it's required), and changing your own password (with the current
-one; it signs you out everywhere). **Copy them** needs the page on https (or localhost);
-otherwise write the codes down.
+**Your account** also has: **Use a new app instead** (a new phone: it takes a code from
+the old app, or a recovery code, as well; the old app stops working once the new one is
+confirmed), **New recovery codes** (the old ones stop working), **Turn two-factor off (all
+methods)** (with a current code; not when it's required), and changing your own password
+(with the current one; it signs you out everywhere). **Copy them** needs the page on https
+(or localhost); otherwise write the codes down.
 
-**Security keys and passkeys:** a YubiKey or other FIDO2 key, Windows Hello,
-Touch ID, or a passkey on your phone, instead of (or as well as) an authenticator app.
-On **Your account → Security keys and passkeys → Add a security key or passkey**, give it
-a name and touch the key (or unlock) when the browser asks. If it's your first second
-factor you get recovery codes then; if you have two-factor already, adding a key asks for
-your password and a current code (or a key you already have), so neither someone at your
-unlocked browser nor someone who knows your password can add theirs. Signing in, **Use
-your security key** after the password. Removing a key asks for the same; removing your
-only second factor turns two-factor off (the page says so), and while it's required for
-you the last one doesn't come off until you add an app or another key. Wherever a
-current code is asked for (new recovery codes, turning it off, an admin's confirmation)
-**Use my security key** works too. With both an app and keys, **Remove** on the app's row drops just the app (with the app as your only method, it
-turns two-factor off, so it isn't offered when two-factor is required); **Turn two-factor off (all methods)** removes the app, every key
+**Security keys and passkeys:** a YubiKey or other FIDO2 key, Windows Hello, Touch ID, or
+a passkey on your phone, instead of (or as well as) an authenticator app. On **Your
+account → Security keys and passkeys → Add a security key or passkey**, give it a name and
+touch the key (or unlock) when the browser asks. If it's your first second factor you get
+recovery codes then; if you have two-factor already, adding a key asks for your password
+and a current code (or a key you already have), so neither someone at your unlocked
+browser nor someone who knows your password can add theirs. Signing in, **Use your
+security key** after the password. Removing a key asks for the same; removing your only
+second factor turns two-factor off (the page says so), and while it's required for you the
+last one doesn't come off until you add an app or another key. Wherever a current code is
+asked for (new recovery codes, turning it off, an admin's confirmation) **Use my security
+key** works too. With both an app and keys, **Remove** on the app's row drops just the app
+(with the app as your only method, it turns two-factor off, so it isn't offered when
+two-factor is required); **Turn two-factor off (all methods)** removes the app, every key
 and the recovery codes.
 
 ![Security keys on Your account](screenshots/security-keys.png)
@@ -265,15 +266,15 @@ Keys need the app at a **name**, not an IP address, on **https with a certificat
 browser trusts** (a self-signed one you've clicked past won't do), or at
 `http://localhost`. They're tied to that name: `[server] public_url`'s host, or the
 address the browser used if that isn't set. Set `public_url` before adding keys: a key
-added under one name isn't offered or accepted under another. A key keeps a count each time it's used,
-and one whose count goes backwards (a copy of the key) is refused. The app doesn't ask
-which make of key it is.
+added under one name isn't offered or accepted under another. A key keeps a count each
+time it's used, and one whose count goes backwards (a copy of the key) is refused. The app
+doesn't ask which make of key it is.
 
 **Requiring it:** **Settings → Sign-in → Must sign in with two-factor**: nobody (each user
 chooses), cluster admins, or every local account. Someone who must and hasn't set it up is
 asked to before they can do anything else: at their next sign-in, and at once in sessions
 already open (the admin changing the setting carries on until they sign in again).
-Settings lists who hasn't set it up yet.
+**Settings → Sign-in** lists who hasn't set it up yet.
 
 **Lost phone:** a cluster admin opens **Users** → **Reset two-factor** on that user. They're
 signed out and sign in with their password alone until they set it up again (at once, if
@@ -302,13 +303,14 @@ your own domain is fine, as it's the browser that goes there); Entra takes https
 
 - **Google Workspace** (as SSO into other apps at work): in the Google Cloud console, a
   project in your Workspace organisation → **Google Auth Platform → Audience: Internal**
-  (only your organisation's accounts get past Google; no review, no warning) →
-  **Clients → Create client → Web application**, with the redirect URI. In the app: kind
-  Google Workspace, the client ID and secret, and your **Workspace's primary domain**: the
-  app checks the hosted domain (`hd`) Google puts in each sign-in, which is the primary
-  domain even for people whose address is on an alias or secondary domain, so a personal
-  Gmail account is refused even if the audience were set wrongly. For a personal setup, list addresses
-  instead of domains (the audience then has to be External, with you as a test user).
+  (only your organisation's accounts get past Google; no review, no warning) → **Clients →
+  Create client → Web application**, with the redirect URI. In the app: kind Google
+  Workspace, the client ID and secret, and your **Workspace's primary domain**: the app
+  checks the hosted domain (`hd`) Google puts in each sign-in, which is the primary domain
+  even for people whose address is on an alias or secondary domain, so a personal Gmail
+  account is refused even if the audience were set wrongly. For a personal setup, list
+  addresses instead of domains (the audience then has to be External, with you as a test
+  user).
 - **Microsoft Entra ID:** Entra admin center → **App registrations → New registration**,
   single tenant, redirect URI (Web) as above → **Certificates & secrets → New client
   secret**. In the app: kind Microsoft Entra ID, the **tenant** (directory ID, or its
@@ -329,12 +331,12 @@ your own domain is fine, as it's the browser that goes there); Entra takes https
 
 **Signing in:** the sign-in page shows a button per provider. The browser goes to the
 provider and back; a new person gets an account named by their (verified) email address,
-or by the provider and a code when it gives none, with **no access**, until a cluster admin gives them a role or project grants on **Users** (shown
-"via" their provider). Their password and two-factor are the provider's; the app's
-two-factor requirement doesn't apply to them. A person is known by the provider's
-permanent ID for them, not by email address, so a changed or reused address doesn't
-move an account. If a sign-in comes back without a session, the page says why in plain
-words; the audit log has the detail.
+or by the provider and a code when it gives none, with **no access**, until a cluster
+admin gives them a role or project grants on **Users** (shown "via" their provider). Their
+password and two-factor are the provider's; the app's two-factor requirement doesn't apply
+to them. A person is known by the provider's permanent ID for them, not by email address,
+so a changed or reused address doesn't move an account. If a sign-in comes back without a
+session, the page says why in plain words; the audit log has the detail.
 
 **Passwords:** local accounts stay, and a cluster admin can still add them. With a
 provider set up, **Settings → Sign-in → Switch password sign-in off** leaves only the
@@ -395,8 +397,8 @@ cluster admin becomes it.
 
 ![An operator's instance page](screenshots/project-user-instance.png)
 
-- **Menu:** Overview, Instances, Profiles, Images, Projects, Networks, Operations and
-  Alerts. No Storage, Ceph, LXD's warnings or Users.
+- **Menu:** Overview, Alerts, Instances, Profiles, Images, Custom volumes, Networks,
+  Projects, Operations and Audit. No Storage pools, Ceph, Users or Settings.
 - **Alerts:** only their projects' (instances out of memory or root disk, the project
   near its limits, the project's own networks running out of addresses); a project admin
   can acknowledge them, for everyone ([`ALERTS.md`](ALERTS.md)). A project admin can
@@ -482,9 +484,9 @@ with `{"ticket", "code"}` signs in.
 
 ## Upgrading from 0.1.x
 
-The user store is migrated automatically the first time 0.2.0 or later starts: existing `admin`
-and `viewer` users become cluster admins and cluster viewers, so nothing changes for them.
-Two things do change:
+The user store is migrated automatically the first time 0.2.0 or later starts: existing
+`admin` and `viewer` users become cluster admins and cluster viewers, so nothing changes
+for them. Two things do change:
 - **Files and the console log** now need operate, so cluster viewers no longer see an
   instance's Console and Files tabs.
 - **Grants in a backup:** a backup of `data_dir` taken before the upgrade lacks the new

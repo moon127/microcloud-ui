@@ -30,8 +30,8 @@ Not sure? Use `ceph`. `ceph` and `cephfs` exist when the MicroCloud has those po
 
 ## Local storage
 
-A cluster admin can give a cluster a **local** class: on the cluster's **Storage** tab, **Storage →
-Set up local storage**, and pick a local LXD pool (Ceph pools are refused: they're
+A cluster admin can give a cluster a **local** class: on the cluster's **Storage** tab,
+**Set up local storage**, and pick a local LXD pool (Ceph pools are refused: they're
 replicated already).
 
 A local volume keeps **one copy, on the member running the pod's node**. There's no
@@ -54,9 +54,10 @@ while claims use it.
 
 ## The Volumes page
 
-The cluster page's **Storage** section links to the cluster's **Volumes** page. It lists
-every claim outside Kubernetes' own namespaces: its stack, size, how full it is
-([below](#see-how-much-space-an-app-has-left)), class, the apps whose pods use it, and its LXD volume.
+The cluster page's **Storage** tab links to the cluster's **Volumes** page. It lists every
+claim outside Kubernetes' own namespaces: its stack, size, how full it is
+([below](#see-how-much-space-an-app-has-left)), class, the apps whose pods use it, and its
+LXD volume.
 
 ![Volumes and snapshots](../screenshots/k3s-storage.png)
 
@@ -69,7 +70,7 @@ Cluster admins can, in stacks microcloud-ui made:
 - **Delete** a claim no app uses that has no snapshots, with its LXD volume. An app scaled
   to none still counts as using its claims.
 
-Each claim's LXD volume (`csi-…`) is also on the MicroCloud's own **Storage → Volumes**
+Each claim's LXD volume (`csi-…`) is also on the MicroCloud's own **Custom volumes**
 page, in the cluster's project. There it names its claim and the app using it, with links
 back.
 
@@ -153,7 +154,7 @@ in time, but both live on the same MicroCloud. A fire, a mistake that deletes th
 or Ceph itself failing would take them all. Keep a copy somewhere else too:
 
 - **Back up the volume to a file.** Each claim is an LXD volume (`csi-…`) in the project.
-  Open it on the MicroCloud's **Storage → Volumes** page and make a backup under
+  Open it on the MicroCloud's **Custom volumes** page and make a backup under
   **Backups**, then download it ([how](../WORKFLOWS.md#back-up-copy-and-move-volumes)).
   Stop or flush a database first. The file is your copy of the data: getting it back into
   the cluster means importing it as a volume (**Volumes → Import backup**) and pointing a
@@ -203,8 +204,8 @@ its files alone.
   server sees the nodes' own addresses; on a **NAT'd** one (MicroCloud's default), the
   network's single address on the uplink. Both are on the network's page (**Networks** →
   the network → its configuration): `ipv4.nat: true` means NAT'd, and
-  `volatile.network.ipv4.address` (e.g. `192.168.1.200`) is the address the NAS will see. Allow TCP 2049 through
-  any firewall in between.
+  `volatile.network.ipv4.address` (e.g. `192.168.1.200`) is the address the NAS will see.
+  Allow TCP 2049 through any firewall in between.
 - NFS has no user mapping: the user the app runs as must be allowed on the export.
   `root_squash` turns an app running as root into `nobody`.
 - Linux NFS servers expect a privileged source port by default (`secure`). If mounts are

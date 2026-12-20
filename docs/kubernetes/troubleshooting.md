@@ -36,10 +36,12 @@ If it stops part-way:
   small; `lxc project info <project>` shows them. Also check the pool has room.
 - **Waiting for the VM's address or agent:** open the VM's console on its instance page
   (`<cluster>-0` in the project). A VM on OVN with no address may be the MicroOVN reboot
-  problem in [DEPLOY.md](../DEPLOY.md#after-a-reboot-instances-on-ovn-get-no-network-microovn-2603).
+  problem in
+  [DEPLOY.md](../DEPLOY.md#after-a-reboot-instances-on-ovn-get-no-network-microovn-2603).
 - **Installing k3s, or waiting for it to be Ready:** the node fetches k3s from GitHub and
-  its images from the registries ([what needs to reach the internet](../KUBERNETES.md#what-needs-to-reach-the-internet)).
-  k3s's own log says more, from a member:
+  its images from the registries ([what needs to reach the
+  internet](../KUBERNETES.md#what-needs-to-reach-the-internet)). k3s's own log says more,
+  from a member:
 
   ```bash
   lxc exec --project <project> <cluster>-0 -- journalctl -u k3s --no-pager | tail -50
@@ -89,9 +91,9 @@ Pods stuck in `ImagePullBackOff` or `ErrImagePull`:
 
 ## A chart keeps failing
 
-**Health** on the cluster's **Overview** tab lists the chart, and a warning says how long and how many
-times Helm has tried. The reason is on the cluster's **Helm charts** list (click a chart you
-installed for its job's log).
+**Health** on the cluster's **Overview** tab lists the chart, and a warning says how long
+and how many times Helm has tried. The reason is on the **Helm charts** list, on the
+cluster's **Apps** tab (click a chart you installed for its job's log).
 
 - **One of k3s's own charts** (`traefik`, `traefik-crd`, `gateway-api-crd`): often a bug
   in that k3s release. microcloud-ui works round the ones it knows
@@ -106,8 +108,8 @@ also show as [running hot](monitoring.md#alerts).
 
 ## A certificate is stuck
 
-The cluster's **Addresses and web** tab lists its **Certificates**: each one's names, where it comes from, and,
-when it isn't ready, the most telling reason, with a hint.
+The cluster's **Addresses and web** tab lists its **Certificates**: each one's names,
+where it comes from, and, when it isn't ready, the most telling reason, with a hint.
 
 | It says | Check |
 |---|---|
@@ -146,10 +148,11 @@ More in [storage](storage.md#set-up-the-nas).
 
 ## An upgrade stopped part-way
 
-The cluster's page names the node that didn't come back (above its tabs), and a warning alert stays open.
-The cluster is still ready, with some nodes on the new version (Kubernetes allows that).
-Look at that node's VM (its console on its instance page), then press **Upgrade** again:
-it carries on, skipping the nodes already done.
+The cluster's page names the node that didn't come back (above its tabs), and a warning
+alert stays open. The cluster is still ready, with some nodes on the new version
+(Kubernetes allows that). Look at that node's VM (its console on its instance page), then
+press **Upgrade** again on the cluster's **Maintenance** tab: it carries on, skipping the
+nodes already done.
 
 If a drain stopped it, a pod no controller manages, or a disruption budget, is in the way:
 delete the pod or relax the budget, then carry on.

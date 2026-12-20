@@ -6,10 +6,10 @@ Everything microcloud-ui reads from its config file, and the settings kept on th
 Config is TOML. An installed microcloud-ui (the bundle or the container) reads
 `/etc/mcui/config.toml`, and `sudo mcui …` commands use the same file. (In general `mcui`
 reads `--config <file>`, else `MCUI_CONFIG`, else `~/.config/mcui/config.toml` for
-development, else nothing: built-in defaults, no cluster, data in `./data`.) `mcui serve` logs which on start. Any key
-can be overridden with an env var `MCUI_<SECTION>__<KEY>`, e.g.
-`MCUI_METRICS__PORT=8444`. Env vars win over the file. Unknown keys are errors.
-`~` is expanded in paths.
+development, else nothing: built-in defaults, no cluster, data in `./data`.) `mcui serve`
+logs which on start. Any key can be overridden with an env var `MCUI_<SECTION>__<KEY>`,
+e.g. `MCUI_METRICS__PORT=8444`. Env vars win over the file. Unknown keys are errors. `~`
+is expanded in paths.
 
 ## Example
 
@@ -97,16 +97,15 @@ Rules and their defaults are in [`ALERTS.md`](ALERTS.md). Thresholds, as `[warni
 critical]` in percent: `ceph_raw` (75, 85), `ceph_pool` (80, 90), `local_pool` (80, 90),
 `host_fs` (85, 95), `host_memory` (90, 95), `instance_rootfs` (90, 95), `project_limits`
 (90, 98), `ovn_uplink` (80, 95), `network_addresses` (80, 95), `kubernetes_nodes` (85,
-95), `kubernetes_claims` (85, 95); `cert_days` is days left (30, 7); `replication` is
-in times a project's copy schedule, not percent (2, 4: `replication = [2, 4]`). Rule names for
-`disabled`: `ceph_health`, `ceph_raw`, `ceph_pool`, `local_pool`, `host_fs`,
+95), `kubernetes_claims` (85, 95); `cert_days` is days left (30, 7); `replication` is in
+times a project's copy schedule, not percent (2, 4: `replication = [2, 4]`). Rule names
+for `disabled`: `ceph_health`, `ceph_raw`, `ceph_pool`, `local_pool`, `host_fs`,
 `host_memory`, `host_clock`, `member_status`, `lxd_security`, `instance_oom`,
 `instance_rootfs`, `project_limits`, `ovn_uplink`, `network_addresses`, `cert_expiry`,
 `collection`, `notify_failing`, `wrong_codes`, `experimental`, `kubernetes`,
-`kubernetes_nodes`, `kubernetes_claims`, `ceph_maintenance`, `replication` (`break_glass` can't be
-switched off).
-A cluster admin can change both on **Settings → Alerts**; values saved there
-win.
+`kubernetes_nodes`, `kubernetes_claims`, `ceph_maintenance`, `replication` (`break_glass`
+can't be switched off). A cluster admin can change both on **Settings → Alerts**; values
+saved there win.
 
 ### `[experimental]`: features still being tried
 
@@ -122,18 +121,20 @@ since removed is skipped with a warning. Kubernetes and Ceph maintenance (`k3s` 
 ([upgrading](DEPLOY.md#upgrading-from-older-releases)). There are no experimental
 features at the moment.
 
-### Set only on Settings: this installation's name
+### Set only on Settings → General: this installation's name
 
-**Settings → General → Name of this instance** (the name of this microcloud-ui installation, not an LXD instance) (cluster admins): one line, up to 60
-characters, e.g. `London DC`. It starts every alert sent out, and shows in the header,
-on the sign-in page (so anyone who can reach the sign-in page sees it), in the browser
-tab and in new authenticator-app entries. Empty goes back to `microcloud-ui`. It's kept in
-the app's database, not the config file; see [`ALERTS.md`](ALERTS.md).
+**Settings → General → Name of this instance** (the name of this microcloud-ui
+installation, not an LXD instance) (cluster admins): one line, up to 60 characters, e.g.
+`London DC`. It starts every alert sent out, and shows in the header, on the sign-in page
+(so anyone who can reach the sign-in page sees it), in the browser tab and in new
+authenticator-app entries. Empty goes back to `microcloud-ui`. It's kept in the app's
+database, not the config file; see [`ALERTS.md`](ALERTS.md).
 
 ### `[host_devices]`: what project admins can find and attach
 
-A cluster admin can set both of these in the app too, on **Settings → Host devices**. A value saved there
-wins over the file, and **Use the config file** goes back to it, so either way works.
+A cluster admin can set both of these in the app too, on **Settings → Host devices**. A
+value saved there wins over the file, and **Use the config file** goes back to it, so
+either way works.
 
 - **`hidden_paths`**: folders that project admins with the host-devices right can't
   see in the folder browser or the mounted-filesystem list, and can't attach a path inside.
@@ -217,7 +218,8 @@ certificate matched, and whether the metrics cert was accepted.
 
 ### Switching from 8443 to 8444
 1. Enable `core.metrics_address` on every member (LXD-CREDENTIALS §5).
-2. Run `curl … --resolve "member-1:8444:<ip>" https://member-1:8444/1.0/metrics` for each member.
+2. Run `curl … --resolve "member-1:8444:<ip>" https://member-1:8444/1.0/metrics` for each
+   member.
 3. Set `port = 8444` (or `MCUI_METRICS__PORT=8444`) and restart microcloud-ui.
 4. Run `mcui check`; all members should show `metrics: ok (8444)`.
 

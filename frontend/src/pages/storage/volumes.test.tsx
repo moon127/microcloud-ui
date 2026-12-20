@@ -1,3 +1,4 @@
+import { sortEach } from "../../test/sort";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +38,46 @@ const volume = (over: Partial<api.Volume> = {}): api.Volume => ({
   used_by: ["/1.0/instances/web"],
   pool: "local",
   ...over,
+});
+
+describe("custom volumes sorted (D115 U3.12)", () => {
+  it("sorts by size, reading the units, and filters by pool from the address", async () => {
+    vi.spyOn(api, "fetchVolumes").mockResolvedValue([
+      volume({ name: "big", config: { size: "40GiB" } }),
+      volume({ name: "iso", content_type: "iso", config: { size: "3268411392" } }),
+      volume({ name: "small", config: { size: "500MB" } }),
+      volume({ name: "other", pool: "remote", config: {} }),
+    ]);
+    routes("/storage/volumes?sort=size&pool=local");
+    await screen.findByRole("link", { name: "big" });
+    const names = screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td a")?.textContent);
+    expect(names).toEqual(["small", "iso", "big"]);
+    sortEach(screen.getByRole("table"));
+  });
+
+  it("a project admin picks a local pool's member from its locations, and gets no Storage pools link (review)", async () => {
+    localStorage.setItem("mcui.project", "web");
+    vi.spyOn(api, "fetchVolumes").mockResolvedValue([volume()]);
+    vi.spyOn(api, "fetchProject").mockResolvedValue({ name: "web", config: { "features.storage.volumes": "true" } } as unknown as api.Project);
+    vi.spyOn(api, "fetchStoragePools").mockResolvedValue([{ name: "local", driver: "zfs", status: "Created", description: "", locations: ["m2", "m1"] }]);
+    vi.spyOn(api, "fetchMembers").mockRejectedValue(new api.ApiError(403, "needs a global role"));
+    const create = vi.spyOn(api, "createVolume").mockResolvedValue(ok);
+    routes("/storage/volumes", session({ user: { username: "pat", role: "project", grants: { web: "admin" } } }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create volume" }));
+    expect(screen.queryByRole("link", { name: "Storage pools" })).toBeNull();
+    fireEvent.change(dialog().getByLabelText("Name"), { target: { value: "iso-store" } });
+    const m = await dialog().findByLabelText("Member");
+    expect(within(m).getAllByRole("option").map((o) => o.textContent)).toEqual(["The one answering the request", "m1", "m2"]);
+    fireEvent.change(m, { target: { value: "m2" } });
+    fireEvent.click(dialog().getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ pool: "local", project: "web", target: "m2" })));
+  });
+
+  it("lists everything for a pool this project has no volumes on (review)", async () => {
+    vi.spyOn(api, "fetchVolumes").mockResolvedValue([volume({ name: "big" })]);
+    routes("/storage/volumes?pool=gone");
+    expect(await screen.findByRole("link", { name: "big" })).toBeInTheDocument();
+  });
 });
 
 describe("VolumesPage", () => {

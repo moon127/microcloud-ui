@@ -6,7 +6,7 @@ import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
 import { volumePath } from "./paths";
-import { LOCAL } from "./request";
+import { LOCAL, memberNames } from "./request";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -42,8 +42,10 @@ export default function CopyMoveVolume({
   const [volumeOnly, setVolumeOnly] = useState(false);
   const [problem, setProblem] = useState("");
   const usable = (pools.data ?? []).filter((p) => p.driver !== "cephobject");
-  const local = LOCAL.has(usable.find((p) => p.name === toPool)?.driver as PoolDriver);
-  const many = (members.data ?? []).length > 1;
+  const to = usable.find((p) => p.name === toPool);
+  const local = LOCAL.has(to?.driver as PoolDriver);
+  const names = memberNames(members.data, to);
+  const many = names.length > 1;
   const choices = (projects.data ?? [{ name: project }]).filter((p) => access.can(p.name, "manage"));
   const inUse = (v.used_by ?? []).length > 0;
   return (
@@ -100,8 +102,8 @@ export default function CopyMoveVolume({
           Member
           <select value={member} onChange={(e) => setMember(e.target.value)}>
             <option value="">The one answering the request</option>
-            {(members.data ?? []).map((m) => (
-              <option key={m.name}>{m.name}</option>
+            {names.map((m) => (
+              <option key={m}>{m}</option>
             ))}
           </select>
         </label>

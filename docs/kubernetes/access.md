@@ -39,7 +39,7 @@ Then use it with `kubectl`. The file is named after the project and you
 # cluster admins: everything
 kubectl --kubeconfig ~/Downloads/k8s-admin-kubeconfig.yaml get pods -A
 
-# everyone else: one stack at a time (the stacks are listed on the cluster's page)
+# everyone else: one stack at a time (the stacks are listed on the cluster's Apps tab)
 kubectl --kubeconfig ~/Downloads/k8s-pat-kubeconfig.yaml -n media get pods
 ```
 
@@ -82,9 +82,10 @@ admins, for emergencies. It can't be revoked, so prefer your own.
   set up, in the cluster's project.
 - **microcloud-ui holds each cluster's admin credentials,** stored write-only like its
   other secrets, and checks each person's rights itself, as it does for LXD. Its host is
-  as sensitive as the clusters' admin access
-  ([read this before deploying](../USERS.md#read-this-before-deploying-one-admin-connection-to-lxd)).
+  as sensitive as the clusters' admin access ([read this before
+  deploying](../USERS.md#read-this-before-deploying-one-admin-connection-to-lxd)).
 
 ---
 
-Next: [Troubleshooting](troubleshooting.md) · Back to [the Kubernetes guide](../KUBERNETES.md)
+Next: [Troubleshooting](troubleshooting.md) · Back to [the Kubernetes
+guide](../KUBERNETES.md)

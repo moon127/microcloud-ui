@@ -22,6 +22,7 @@ import {
   volumeBackupExportUrl,
   type VolumeDetail,
 } from "../../api";
+import { useAccess } from "../../access";
 import { useActions } from "../../actions";
 import Backups from "../../Backups";
 import CopyMoveVolume from "./CopyMoveVolume";
@@ -55,6 +56,7 @@ export default function VolumePage() {
   const target = params.get("member") ?? undefined;
   const { run, version } = useActions();
   const navigate = useNavigate();
+  const cluster = useAccess().cluster; // the pool's page is global roles' (D115 review)
   const vol = useApi(`volume:${project}/${pool}/${name}:${target}:${version}`, () => fetchVolume(project, pool, name, target));
   const snaps = useApi(`volume-snaps:${project}/${pool}/${name}:${target}:${version}`, () =>
     fetchVolumeSnapshots(project, pool, name, target),
@@ -91,7 +93,7 @@ export default function VolumePage() {
       <h1>
         Volume {name}{" "}
         <span className="muted">
-          in {project} · <Link to={poolPath(pool)}>{pool}</Link>
+          in {project} · {cluster ? <Link to={poolPath(pool)}>{pool}</Link> : pool}
         </span>
       </h1>
       {vol.error && <p role="alert">{vol.error}</p>}

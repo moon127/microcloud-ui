@@ -92,11 +92,12 @@ sudo install -o mcui -g mcui -m 600 mcui.keyring /etc/mcui/ceph/mcui.keyring
 rm mcui.keyring
 ```
 
-**In the container** ([Podman Quadlet or Compose](DEPLOY.md#9-containers-podman-quadlet-docker-compose)),
-the app runs as uid 8843 and the host has no `mcui` user, so the key's folder and file
-belong to that uid instead (as the LXD certificates do). With the Quadlet, the host's
-`/etc/mcui` is the container's, so the commands are as below; with Compose, use
-`etc-mcui/ceph` (beside `compose.yaml`) instead of `/etc/mcui/ceph`:
+**In the container** ([Podman Quadlet or
+Compose](DEPLOY.md#9-containers-podman-quadlet-docker-compose)), the app runs as uid 8843
+and the host has no `mcui` user, so the key's folder and file belong to that uid instead
+(as the LXD certificates do). With the Quadlet, the host's `/etc/mcui` is the container's,
+so the commands are as below; with Compose, use `etc-mcui/ceph` (beside `compose.yaml`)
+instead of `/etc/mcui/ceph`:
 
 ```
 sudo install -d -o 8843 -g 8843 -m 700 /etc/mcui/ceph
@@ -115,8 +116,8 @@ Who else can read it: anyone with root on that server. If that server is a Micro
 member, that includes anyone who can give an instance access to the member's own files
 (the same is true of the app's LXD certificate kept there).
 
-**What success looks like:** the **Connection** section at the bottom of the Maintenance
-tab shows four ticks: the command and its version, the key, the monitors, and the
+**What success looks like:** the **Connection** section at the bottom of the **Health &
+space** tab shows four ticks: the command and its version, the key, the monitors, and the
 cluster's health and version. Until it does, that section is all the tab shows, with the
 steps to set it up.
 
@@ -472,8 +473,8 @@ run, but it won't stop someone else changing the same thing at the same time.
 
 ### Turn it off completely
 
-Untick **Ceph maintenance** on **Settings → Features (beta)**. The tab goes, and it stops reading Ceph and
-raising its alerts; its history is kept for when you turn it on again.
+Untick **Ceph maintenance** on **Settings → Features (beta)**. The tab goes, and it stops
+reading Ceph and raising its alerts; its history is kept for when you turn it on again.
 
 While actions are allowed, Settings won't switch it off, and says why, if it has turned
 Ceph's balancer off or an action stopped partway: switched off, you'd lose the **Undo**

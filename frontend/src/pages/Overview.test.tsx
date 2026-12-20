@@ -1,3 +1,4 @@
+import { sortEach } from "../test/sort";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
@@ -127,7 +128,7 @@ describe("Overview", () => {
     expect(members.getAllByText("1d 1h")).toHaveLength(2);
 
     const rows = within(screen.getByRole("region", { name: "Instances" })).getAllByRole("row");
-    expect(rows.map((r) => r.firstChild?.textContent)).toEqual(["Name", "web/busy", "nototal", "idle"]);
+    expect(rows.map((r) => r.firstChild?.textContent)).toEqual(["Name ↕", "web/busy", "nototal", "idle"]) // ↕: sortable, aria-hidden;
     expect(rows[1]).toHaveTextContent("VM");
     expect(rows[1]).toHaveTextContent("23.3%");
     expect(rows[1]).toHaveTextContent("512 MiB / 2.0 GiB");
@@ -144,6 +145,7 @@ describe("Overview", () => {
     expect(await top.findByRole("link", { name: "web/busy" })).toBeInTheDocument();
     expect(top.getByText("23.3%")).toBeInTheDocument();
     expect(within(screen.getByRole("figure", { name: "Top Memory" })).getByText("No data yet.")).toBeInTheDocument();
+    sortEach(within(screen.getByRole("region", { name: "Instances" })).getByRole("table"));
   });
 
   it("shows top-N errors", async () => {

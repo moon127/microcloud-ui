@@ -1,15 +1,17 @@
+import { useParam, useSort } from "../../sortable";
 import { useState } from "react";
 import { useCanWrite } from "../../shared";
 import SharedNote from "../../SharedNote";
 import { Link, useNavigate } from "react-router";
 import { createVolume, fetchMembers, fetchStoragePools, fetchVolumes, volumeTarget, type NewVolume, type PoolDriver } from "../../api";
+import { useAccess } from "../../access";
 import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import { formatBytes } from "../../format";
 import { useCurrentProject } from "../../project";
 import { useApi } from "../../useApi";
 import { volumePath } from "./paths";
-import { LOCAL } from "./request";
+import { LOCAL, memberNames } from "./request";
 import KubeClaim from "./KubeClaim";
 import UploadVolume from "./UploadVolume";
 
@@ -17,12 +19,25 @@ export default function VolumesPage() {
   const { version } = useActions();
   const project = useCurrentProject();
   const { data, error } = useApi(`volumes:${project}:${version}`, () => fetchVolumes(project), 60_000);
-  const [pool, setPool] = useState("");
+  const [poolParam, setPool] = useParam("pool"); // in the address (D115 U3.12)
   const [creating, setCreating] = useState(false);
   const [uploading, setUploading] = useState<"backup" | "iso" | null>(null);
   const pools = [...new Set((data ?? []).map((v) => v.pool))];
-  const shown = (data ?? []).filter((v) => !pool || v.pool === pool);
+  // a pool this project has no volumes on (an old link, another project) filters nothing (review)
+  const pool = pools.length > 1 && pools.includes(poolParam) ? poolParam : "";
+  const { sorted: shown, th } = useSort(
+    (data ?? []).filter((v) => !pool || v.pool === pool),
+    {
+      name: (v) => v.name,
+      pool: (v) => v.pool,
+      content: (v) => v.content_type,
+      size: (v) => bytes(v.config.size),
+      member: (v) => volumeTarget(v) ?? "",
+      used: (v) => (v.used_by ?? []).length,
+    },
+  );
   const write = useCanWrite(project, "manage", "storage.volumes");
+  const cluster = useAccess().cluster; // Storage pools is global roles' (D115 review)
   return (
     <>
       <h1>Custom volumes in {project}</h1>
@@ -41,7 +56,7 @@ export default function VolumesPage() {
             </button>
           </>
         )}
-        <Link to="/storage">Storage pools</Link>
+        {cluster && <Link to="/storage">Storage pools</Link>}
       </p>
       {pools.length > 1 && (
         <label className="field">
@@ -62,12 +77,12 @@ export default function VolumesPage() {
           <table>
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Pool</th>
-                <th>Content</th>
-                <th>Size</th>
-                <th>Member</th>
-                <th className="num">Used by</th>
+                {th("name", "Name")}
+                {th("pool", "Pool")}
+                {th("content", "Content")}
+                {th("size", "Size")}
+                {th("member", "Member")}
+                {th("used", "Used by", "num")}
                 <th>Description</th>
               </tr>
             </thead>
@@ -112,7 +127,8 @@ function CreateVolumeDialog({ project, onClose }: { project: string; onClose: ()
   const chosen = usable.find((p) => p.name === (pool || usable[0]?.name));
   const local = !!chosen && LOCAL.has(chosen.driver as PoolDriver);
   const cephfs = chosen?.driver === "cephfs";
-  const many = (members.data ?? []).length > 1;
+  const names = memberNames(members.data, chosen);
+  const many = names.length > 1;
   return (
     <Confirm
       title={`New volume in ${project}`}
@@ -155,8 +171,8 @@ function CreateVolumeDialog({ project, onClose }: { project: string; onClose: ()
           Member
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">The one answering the request</option>
-            {(members.data ?? []).map((m) => (
-              <option key={m.name}>{m.name}</option>
+            {names.map((m) => (
+              <option key={m}>{m}</option>
             ))}
           </select>
         </label>
@@ -182,4 +198,12 @@ function CreateVolumeDialog({ project, onClose }: { project: string; onClose: ()
       {problem && <p role="alert">{problem}</p>}
     </Confirm>
   );
+}
+
+/** A volume's size setting as bytes, for sorting: "40GiB", "500MB" or plain bytes. */
+function bytes(size?: string): number | null {
+  const m = /^(\d+(?:\.\d+)?)\s*([KMGTP]?)(i?)B?$/i.exec(size ?? "");
+  if (!m) return null;
+  const power = " KMGTP".indexOf(m[2].toUpperCase() || " ");
+  return Number(m[1]) * (m[3] ? 1024 : 1000) ** power;
 }

@@ -45,7 +45,7 @@ describe("navigation by role", () => {
   it("project users see only project pages", () => {
     // Alerts for everyone: a project user's shows their projects' (D91)
     // in the sidebar's groups (D115 U2.6)
-    expect(nav(pat)).toEqual(["Overview", "Alerts", "Instances", "Profiles", "Images", "Networks", "Projects", "Operations", "Audit"]);
+    expect(nav(pat)).toEqual(["Overview", "Alerts", "Instances", "Profiles", "Images", "Custom volumes", "Networks", "Projects", "Operations", "Audit"]);
     expect(screen.getByRole("link", { name: "pat" })).toHaveAttribute("href", "/account");
   });
 });

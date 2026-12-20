@@ -19,10 +19,11 @@ and joins it to the rest of your MicroCloud:
   database you can restore, worker nodes added and removed, graphs of what the nodes and
   apps use, alerts when a node runs hot, and known k3s bugs worked round for you.
 
-Then run apps on it from a form, one of twelve ready-made [templates](kubernetes/templates.md)
-(Nextcloud, Immich, Jellyfin, Plex, Paperless-ngx and others), a Docker Compose file, or a
-Helm chart. Anyone you give access to the project can see the apps and their logs, and get
-a `kubectl` login of their own, limited to what their role allows.
+Then run apps on it from a form, one of twelve ready-made
+[templates](kubernetes/templates.md) (Nextcloud, Immich, Jellyfin, Plex, Paperless-ngx and
+others), a Docker Compose file, or a Helm chart. Anyone you give access to the project can
+see the apps and their logs, and get a `kubectl` login of their own, limited to what their
+role allows.
 
 New to the words? See the [glossary](GLOSSARY.md#kubernetes). In these pages a
 *Kubernetes cluster* is the k3s installation; the *MicroCloud* is what it runs on.
@@ -36,9 +37,9 @@ less use on real clusters than the MicroCloud pages, and the app templates less 
 release.
 
 If something goes wrong, [open an issue](https://github.com/moon127/microcloud-ui/issues)
-with microcloud-ui's version (`sudo mcui --version`, or `sudo podman exec mcui mcui --version`
-with the container), the k3s version from the cluster's page,
-and the message the page showed.
+with microcloud-ui's version (`sudo mcui --version`, or `sudo podman exec mcui mcui
+--version` with the container), the k3s version from the cluster's page, and the message
+the page showed.
 
 ## Before you start
 
@@ -124,27 +125,33 @@ takes a few minutes longer while it downloads.
 
 1. **Make a project for it.** On a member: `lxc project create k8s`. A new project is
    unrestricted and has its own storage volumes, which is what a cluster needs.
-2. **Switch Kubernetes on.** As a cluster admin, open **Settings → Features (beta)**, tick
-   **Kubernetes**, and save. **Kubernetes (beta)** appears in the menu at once.
-3. **Give the clusters some addresses.** Open **Kubernetes** in the menu, then the
-   **Addresses and DNS** tab: it shows the uplink's **address pools**. Add
-   two pools from the block you routed above: one address for *Kubernetes APIs*
-   (`192.168.1.240`) and a few for *Services* (`192.168.1.241-192.168.1.247`).
+2. **Switch Kubernetes on.** As a cluster admin, open **Settings → Features (beta)** and
+   tick **Kubernetes**. There's no Save button: it takes effect at once, and
+   **Kubernetes** appears in the menu under **Beta**.
+3. **Give the clusters some addresses.** Open **Kubernetes** in the menu. The page has
+   two tabs: **Clusters**, where you make and list clusters, and **Addresses and DNS**,
+   for the uplink's **address pools**. On the **Clusters** tab, a checklist says what's
+   ready: an address pool for clusters' APIs is recommended, the rest is optional.
+   **Set up addresses** takes you to the **Addresses and DNS** tab. Add two pools from
+   the block you routed above: one address for *Kubernetes APIs* (`192.168.1.240`) and a
+   few for *Services* (`192.168.1.241-192.168.1.247`).
 4. **Make a cluster.** Back on the **Clusters** tab, under **Create a cluster**, choose
-   `k8s` → **Continue** (the checklist above it says whether an API address pool is ready). Pick one
-   node, the **Small** size, the `default` network, and leave the rest as offered. The page
-   shows each step. It's done when it says **ready** and its node is **Ready**.
-5. **Deploy an app.** On the cluster's **Apps** tab, choose **From a template**, then **Use it** on
-   **Uptime Kuma**. Leave the host name empty, tick **Or, without a host name, on a
-   MicroCloud address**, then **Check it** and **Deploy**. When its page says **Ready**
-   (a minute or two, while the image downloads), it shows where it's **Reached at**, e.g.
-   `192.168.1.241:3001`: open `http://192.168.1.241:3001` in your browser. If it doesn't
-   get there, the app's page shows its events: see
+   `k8s` in **In the project**, then **Continue**. Pick one node, the **Small** size, the
+   `default` network, and leave the rest as offered. The page shows each step. It's done
+   when it says **ready** and its node is **Ready**. The cluster's page then has tabs:
+   **Overview**, **Apps**, **Capacity**, **Addresses and web**, **Storage**, **kubectl**
+   and **Maintenance** (only Overview and Maintenance show until it's ready).
+5. **Deploy an app.** On the cluster's **Apps** tab, choose **From a template**, then
+   **Use it** on **Uptime Kuma**. Leave the host name empty, tick **Or, without a host
+   name, on a MicroCloud address**, then **Check it** and **Deploy**. When its page says
+   **Ready** (a minute or two, while the image downloads), it shows where it's **Reached
+   at**, e.g. `192.168.1.241:3001`: open `http://192.168.1.241:3001` in your browser. If
+   it doesn't get there, the app's page shows its events: see
    [troubleshooting](kubernetes/troubleshooting.md#a-pod-wont-start-or-cant-be-placed).
 6. **Use kubectl, if you like,** from your own computer (install it with
    `sudo snap install kubectl --classic`, or see the
-   [Kubernetes docs](https://kubernetes.io/docs/tasks/tools/)). Under **kubectl** on the
-   cluster's **kubectl** tab, choose **Get my kubeconfig**, then:
+   [Kubernetes docs](https://kubernetes.io/docs/tasks/tools/)). On the cluster's
+   **kubectl** tab, choose **Get my kubeconfig**, then:
 
    ```bash
    kubectl --kubeconfig ~/Downloads/k8s-admin-kubeconfig.yaml get pods -A
@@ -153,10 +160,11 @@ takes a few minutes longer while it downloads.
    (The file is named after the project and you: here `k8s` and `admin`. Copy it to
    `~/.kube/config` and plain `kubectl get pods -A` works.) Your computer must reach the
    cluster's API address (`192.168.1.240` here). As a cluster admin you see everything;
-   others see only the apps' stacks ([their kubeconfig](kubernetes/access.md#your-own-kubeconfig)).
+   others see only the apps' stacks ([their
+   kubeconfig](kubernetes/access.md#your-own-kubeconfig)).
 
-When you're done, **Delete the cluster** on its page removes its VMs and load balancers.
-Your apps' volumes are kept unless you untick **Keep its volumes**.
+When you're done, **Delete the cluster** on its **Maintenance** tab removes its VMs and
+load balancers. Your apps' volumes are kept unless you untick **Keep its volumes**.
 
 ## Under the hood
 
@@ -174,10 +182,11 @@ Your apps' volumes are kept unless you untick **Keep its volumes**.
 ## Who can do what
 
 **Today, only cluster admins can make and change clusters and their apps.** Anyone else
-who can see the project (a project viewer, operator or admin, or a cluster viewer) can look
-at the cluster and its apps, read the logs in microcloud-ui's stacks, and get a read-only
-`kubectl` login. That's because clusters need unrestricted projects, and microcloud-ui
-lets project users change things only in restricted ones. Details: [access and security](kubernetes/access.md).
+who can see the project (a project viewer, operator or admin, or a cluster viewer) can
+look at the cluster and its apps, read the logs in microcloud-ui's stacks, and get a
+read-only `kubectl` login. That's because clusters need unrestricted projects, and
+microcloud-ui lets project users change things only in restricted ones. Details: [access
+and security](kubernetes/access.md).
 
 ## The guide
 

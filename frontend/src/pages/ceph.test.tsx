@@ -1,3 +1,4 @@
+import { sortEach } from "../test/sort";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
@@ -137,6 +138,19 @@ describe("CephPage", () => {
     expect(meter).toHaveAttribute("low", "75");
     expect(meter).toHaveAttribute("high", "90");
     expect(meter).toHaveAttribute("optimum", "0");
+  });
+
+  it("sorts the OSDs, fullest first, from the address (D115 U3.12)", async () => {
+    const osd = (id: number, used: number, host: string): api.CephOsd => ({ id, up: true, in: true, size: 100, used, host });
+    vi.spyOn(api, "fetchCeph").mockResolvedValue({ ...state, osds: [osd(1, 60, "m2"), osd(2, 80, "m1"), osd(3, 93, "m3")] });
+    renderAt(<CephPage />, { url: "/ceph?sort=pct&dir=desc" });
+    await screen.findByText("osd.3");
+    const ids = () => screen.getAllByText(/^osd\.\d$/).map((e) => e.textContent);
+    expect(ids()).toEqual(["osd.3", "osd.2", "osd.1"]);
+    expect(screen.getByRole("columnheader", { name: /% used/ })).toHaveAttribute("aria-sort", "descending");
+    fireEvent.click(screen.getByRole("button", { name: "Host" }));
+    expect(ids()).toEqual(["osd.2", "osd.1", "osd.3"]);
+    sortEach(screen.getByRole("button", { name: "Host" }).closest("table")!);
   });
 
   it("lists monitors with their hosts and free space, and scrolls to an alert's section", async () => {

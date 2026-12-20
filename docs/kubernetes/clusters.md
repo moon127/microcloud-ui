@@ -13,8 +13,8 @@ How to make a Kubernetes cluster, look after it, and delete it. Back to the
 
 ## Make a cluster
 
-Go to **Kubernetes**, and under **Create a cluster** choose *a project* → **Continue** (or open
-`/kubernetes/<project>`). The form asks for:
+Go to **Kubernetes**, and under **Create a cluster** choose *a project* → **Continue** (or
+open `/kubernetes/<project>`). The form asks for:
 
 | Field | What to choose |
 |---|---|
@@ -46,7 +46,8 @@ That works from anywhere the API's address can be reached.
 
 ## The cluster's page
 
-A ready cluster's page is in tabs:
+A ready cluster's page is in tabs (until it's ready, only **Overview** and **Maintenance**
+show, with its progress or error above them):
 
 - **Overview:** the cluster's shape and state, the API's address, and its **nodes**: each
   VM's state, the cluster member it runs on, its address, whether Kubernetes says it's
@@ -57,7 +58,7 @@ A ready cluster's page is in tabs:
 - **Addresses and web:** the addresses apps are reached on, the **web address** and
   **certificates** ([networking](networking.md)).
 - **Storage**, linking to the cluster's Volumes page ([storage](storage.md)).
-- **kubectl:** kubeconfigs ([access](access.md)).
+- **kubectl:** the API's address and kubeconfigs ([access](access.md)).
 - **Maintenance:** upgrades, **etcd snapshots** ([below](#etcd-snapshots-and-restoring-one))
   and deleting the cluster.
 
@@ -90,7 +91,8 @@ carry on. If adding fails, the cluster stays ready and says why; remove the half
 worker and add it again.
 
 Workers join with a token of their own, which can't join a server. (Clusters made before
-microcloud-ui 0.5.5 are different: see [upgrading](../DEPLOY.md#upgrading-from-older-releases).)
+microcloud-ui 0.5.5 are different: see
+[upgrading](../DEPLOY.md#upgrading-from-older-releases).)
 
 ## Upgrade k3s
 
@@ -131,8 +133,8 @@ To go back, restore the snapshot it took ([below](#etcd-snapshots-and-restoring-
 ## etcd snapshots, and restoring one
 
 Kubernetes keeps everything it knows (apps, Services, claims, secrets, its nodes) in its
-etcd database. **etcd snapshots and restoring one**, on a ready cluster's **Maintenance** tab (cluster
-admins), lists the snapshots on the first server, newest first:
+etcd database. **etcd snapshots and restoring one**, on a ready cluster's **Maintenance**
+tab (cluster admins), lists the snapshots on the first server, newest first:
 
 - k3s's own, every 12 hours;
 - the ones taken before each upgrade;
@@ -173,9 +175,9 @@ another snapshot.
 
 **The snapshots live on the first server's own disk** (in
 `/var/lib/rancher/k3s/server/db/snapshots`). If its disk is on Ceph, it survives a member
-being lost, and the VM can be started again on another member. If it's on a local pool, or the VM
-itself is deleted, the snapshots go with it. To keep copies elsewhere, copy them off from
-a member now and then:
+being lost, and the VM can be started again on another member. If it's on a local pool, or
+the VM itself is deleted, the snapshots go with it. To keep copies elsewhere, copy them
+off from a member now and then:
 
 ```bash
 lxc file pull -r --project <project> <cluster>-0/var/lib/rancher/k3s/server/db/snapshots ./
@@ -187,8 +189,8 @@ is gone is by hand, from such a copy:
 
 ## Delete a cluster
 
-**Delete the cluster**, on its page, removes its VMs, the API's load balancer, its apps'
-load balancers, and the CSI driver's access to LXD.
+**Delete the cluster**, on its **Maintenance** tab, removes its VMs, the API's load
+balancer, its apps' load balancers, and the CSI driver's access to LXD.
 
 - **Keep its volumes** (on by default) leaves the apps' volumes (`csi-…`) in the project,
   on the Volumes page.

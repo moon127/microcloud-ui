@@ -13,7 +13,7 @@ export default function Health({ h }: { h?: ClusterHealth }) {
         <div role="alert">
           <p>
             <strong>Charts failing:</strong> k3s retries a failing chart at once, which loads the nodes. Its reason is on the
-            Helm charts list below.
+            Helm charts list, on the Apps tab.
           </p>
           <ul>
             {h.failing.map((f) => (

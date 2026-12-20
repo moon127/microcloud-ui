@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet } from "react-router";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { AlertBell, AlertNotices } from "./AlertBell";
 import { useAlertCenter } from "./alertCenter";
 import { fetchProjects } from "./api";
@@ -11,7 +11,7 @@ import { featuresOn } from "./experimental";
 import { DEFAULT_NAME, useExperimental, useInstanceName, useKubernetes, useReplication } from "./serverInfo";
 
 // who sees each page: everyone, a global role ("cluster"), or a cluster admin (D81)
-type Item = { to: string; label: string; end?: boolean; who?: "cluster" | "admin"; badge?: "beta" | "experimental" };
+type Item = { to: string; label: string; end?: boolean; also?: string; who?: "cluster" | "admin"; badge?: "beta" | "experimental" };
 // the menu in groups, on the left (owner, 2026-12-19, D115 U2.6): it outgrew one row
 const NAV: { group: string; items: Item[] }[] = [
   {
@@ -32,7 +32,9 @@ const NAV: { group: string; items: Item[] }[] = [
   {
     group: "Storage",
     items: [
-      { to: "/storage", label: "Storage pools", who: "cluster" },
+      { to: "/storage", label: "Storage pools", who: "cluster", end: true, also: "/storage/pools/" },
+      // everyone's: project admins upload ISOs and import backups there (D115 docs review)
+      { to: "/storage/volumes", label: "Custom volumes" },
       { to: "/ceph", label: "Ceph", who: "cluster" },
     ],
   },
@@ -53,6 +55,7 @@ const NAV: { group: string; items: Item[] }[] = [
 export default function Layout() {
   const { user, onLogout } = useSession();
   const access = useAccess();
+  const { pathname } = useLocation();
   const { project, setProject } = useProject();
   const projects = useApi("projects", fetchProjects, 300_000);
   const alerts = useAlertCenter();
@@ -116,6 +119,8 @@ export default function Layout() {
                 key={n.to}
                 to={n.to}
                 end={n.end}
+                // its own pages below it, but not Custom volumes' (D115 review)
+                className={({ isActive }) => (isActive || (n.also && pathname.startsWith(n.also)) ? "active" : undefined)}
                 title={
                   n.badge === "beta"
                     ? "Beta: supported, but tested live less than the rest"

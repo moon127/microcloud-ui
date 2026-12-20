@@ -17,9 +17,9 @@ to channels that ask for it.
 - **The bell** in the top bar counts the alerts nobody has acknowledged; red with any
   critical one, amber with warnings, blue with only info.
 - **A toast** pops up, on whatever page you're on, when a new alert fires or a warning
-  turns critical. Warnings and info go after 20 seconds; critical ones stay until you dismiss them,
-  the alert clears or someone acknowledges it. A newly opened tab doesn't announce what
-  was already active; reloading a tab doesn't repeat its toasts.
+  turns critical. Warnings and info go after 20 seconds; critical ones stay until you
+  dismiss them, the alert clears or someone acknowledges it. A newly opened tab doesn't
+  announce what was already active; reloading a tab doesn't repeat its toasts.
 - **A banner** under the top bar stays while any critical alert is unacknowledged.
 - **The Alerts page** (it replaces Warnings):
   - **Active**: what's wrong now, with a link to the page that shows it.
@@ -47,7 +47,7 @@ only cluster roles see them afterwards.
 | Ceph maintenance: the balancer left off | a warning: Ceph maintenance turned the balancer off to move placement groups by hand, a week ago or more, and it's still off (Ceph gives no warning) | Ceph maintenance
 | Ceph maintenance can't read Ceph | a warning, after 10 minutes or more (no key, a key the app can't read, access denied, monitors unreachable); its other alerts stay as they were meanwhile | Ceph maintenance
 | Ceph maintenance: an action stopped partway | a warning: some of an action's (or its undo's) commands ran, then one failed, it isn't undone and nothing ran after it | Ceph maintenance
-| Local storage pools | ZFS, LVM, btrfs or dir pool on a member ≥ 80% (90%) | LXD |
+| Local storage pools | ZFS, LVM, btrfs or dir pool on a member ≥ 80% (90%); **Storage pools** shows each member's space used | LXD |
 | Host filesystems | any real filesystem on a member ≥ 85% (95%), counted as `df` does | node_exporter |
 | Host memory | ≥ 90% (95%) in use | node_exporter |
 | Host clocks | not synchronised (Ceph and OVN need it) | node_exporter |
@@ -124,7 +124,7 @@ others), or any URL as JSON.
 **Where:** cluster admins set up the cluster's channels on **Settings → Notifications**;
 a project's admins set up their project's on the project's page (**Projects → the
 project → Notifications**), and those get only that project's alerts. Cluster admins see
-every channel on Settings.
+every channel on **Settings → Notifications**.
 
 **What a channel gets:**
 
@@ -144,13 +144,14 @@ doesn't send ten. Links in messages lead back to the app if `[server] public_url
 ([`CONFIGURATION.md`](CONFIGURATION.md)); without it messages carry no links.
 
 **Which cloud it's about:** every message starts with the name of this copy of the app,
-set on **Settings → General → Name of this instance**: `[London DC] 🔴 CRITICAL: …`
-in chat, Telegram and email subjects (on Telegram's first line, so a phone's preview
-shows it), `[London DC] CRITICAL: …` as the ntfy title, the From name in email, and an `instance` field in webhook JSON. Unnamed, it's
-`[microcloud-ui]`, so messages in a channel shared with other bots still say where they're
-from. Give each copy its own name when you run one per MicroCloud. The name also shows
-in the header, on the sign-in page and in the browser tab, and new authenticator-app
-entries carry it ("microcloud-ui (London DC)"; ones set up before keep their old label).
+set on **Settings → General → Name of this instance**: `[London DC] 🔴 CRITICAL: …` in
+chat, Telegram and email subjects (on Telegram's first line, so a phone's preview shows
+it), `[London DC] CRITICAL: …` as the ntfy title, the From name in email, and an
+`instance` field in webhook JSON. Unnamed, it's `[microcloud-ui]`, so messages in a
+channel shared with other bots still say where they're from. Give each copy its own name
+when you run one per MicroCloud. The name also shows in the header, on the sign-in page
+and in the browser tab, and new authenticator-app entries carry it ("microcloud-ui (London
+DC)"; ones set up before keep their old label).
 
 **Send test** sends a sample message straight away and shows whether it worked (once
 every 10 seconds per channel). **Log**
@@ -171,10 +172,10 @@ _`. Alert text is sent as plain text: it can't mention `@channel`/`@everyone` or
 link in Slack, Mattermost, Discord, Teams or Telegram.
 
 **Project channels** may only send over https (email: STARTTLS or TLS), to public
-addresses: not to anything on the cluster's own networks. That's checked when the channel is saved and before each
-message, and the message then goes to the very address that was checked. Cluster
-channels may use a server on your network: a self-hosted ntfy or webhook receiver, also
-over plain http (chat services need https), or a mail relay without TLS.
+addresses: not to anything on the cluster's own networks. That's checked when the channel
+is saved and before each message, and the message then goes to the very address that was
+checked. Cluster channels may use a server on your network: a self-hosted ntfy or webhook
+receiver, also over plain http (chat services need https), or a mail relay without TLS.
 
 Messages leave from the machine running microcloud-ui, each given 20 seconds (a slow
 server doesn't hold up the alert checks, which go on meanwhile). Behind a proxy, set
@@ -195,12 +196,12 @@ Integrations → Incoming Webhooks → Add, pick the channel, and choose Slack a
 Webhook**, then **Copy Webhook URL**. Messages can't mention `@everyone` or anyone else.
 
 **Microsoft Teams.** Teams takes webhooks through **Workflows**; Microsoft has been
-replacing the older "Incoming Webhook" connectors with them, and those aren't supported. In the channel,
-**⋯ → Workflows**, pick the template **Post to a channel when a webhook request is
-received**, choose the team and channel, and copy the URL it gives. Messages arrive as
-Adaptive Cards, posted as the workflow is set to (its owner or the Flow bot). A workflow
-accepts the message before it posts it, so **Send test** saying "Sent" means Teams took
-it: check it appears, and the workflow's run history if it doesn't.
+replacing the older "Incoming Webhook" connectors with them, and those aren't supported.
+In the channel, **⋯ → Workflows**, pick the template **Post to a channel when a webhook
+request is received**, choose the team and channel, and copy the URL it gives. Messages
+arrive as Adaptive Cards, posted as the workflow is set to (its owner or the Flow bot). A
+workflow accepts the message before it posts it, so **Send test** saying "Sent" means
+Teams took it: check it appears, and the workflow's run history if it doesn't.
 
 **Telegram.**
 
@@ -252,14 +253,14 @@ clearings low (2).
   only let an account send from its own addresses.
 - **To**: up to 10 addresses, separated by commas. Every message goes to all of them.
 
-Each message has a plain-text and an HTML part, with links to the app if `public_url`
-is set, and is marked `Auto-Submitted: auto-generated` so out-of-office replies leave it
+Each message has a plain-text and an HTML part, with links to the app if `public_url` is
+set, and is marked `Auto-Submitted: auto-generated` so out-of-office replies leave it
 alone. The app names itself to the server (EHLO) with `public_url`'s host name; without
 one, a cluster channel uses the machine's own name and a project's channel
-`microcloud-ui.invalid` (the machine's name stays inside). If the server refuses some of the addresses but takes the rest, the
-message counts as sent (so the others don't get it twice); the refusal is in the app's
-log. When the server refuses all of them, or the sign-in, the reason it gave is in the
-channel's **Log**.
+`microcloud-ui.invalid` (the machine's name stays inside). If the server refuses some of
+the addresses but takes the rest, the message counts as sent (so the others don't get it
+twice); the refusal is in the app's log. When the server refuses all of them, or the
+sign-in, the reason it gave is in the channel's **Log**.
 
 Providers:
 

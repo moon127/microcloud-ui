@@ -1,3 +1,4 @@
+import { sortEach } from "../../test/sort";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -544,6 +545,45 @@ describe("instances list", () => {
     expect(screen.getByRole("link", { name: "mcui-test/t" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "a" })).toBeNull();
     localStorage.removeItem("mcui.project");
+  });
+
+  it("sorts by a header, and keeps filters and sort in the address (D115 U3.12)", async () => {
+    vi.spyOn(api, "fetchInstances").mockResolvedValue(list);
+    renderAt(<InstancesPage />, { url: "/instances?sort=name&dir=desc" });
+    await screen.findByRole("link", { name: "a" });
+    const names = () => screen.getAllByRole("row").slice(1).map((r) => r.querySelectorAll("td a")[0]?.textContent);
+    expect(names()).toEqual(["mcui-test/t", "b", "a"]);
+    const name = screen.getByRole("columnheader", { name: /Name/ });
+    expect(name).toHaveAttribute("aria-sort", "descending");
+    fireEvent.click(within(name).getByRole("button"));
+    expect(name).toHaveAttribute("aria-sort", "ascending");
+    expect(names()).toEqual(["a", "b", "mcui-test/t"]);
+    // another column, from descending: the column and the direction change together (review)
+    fireEvent.click(within(name).getByRole("button"));
+    const type = screen.getByRole("columnheader", { name: /Type/ });
+    fireEvent.click(within(type).getByRole("button"));
+    expect(type).toHaveAttribute("aria-sort", "ascending");
+    expect(name).not.toHaveAttribute("aria-sort"); // only the sorted column has it (review)
+    sortEach(screen.getByRole("table"));
+  });
+
+  it("ignores a sort or filter from the address it doesn't know (review)", async () => {
+    vi.spyOn(api, "fetchInstances").mockResolvedValue(list);
+    for (const url of ["/instances?sort=__proto__", "/instances?sort=valueOf&dir=desc", "/instances?status=Gone&member=old"]) {
+      const view = renderAt(<InstancesPage />, { url });
+      await screen.findByRole("link", { name: "a" });
+      expect(screen.getByRole("link", { name: "b" })).toBeInTheDocument();
+      expect(screen.getAllByRole("columnheader").filter((h) => h.hasAttribute("aria-sort"))).toHaveLength(0);
+      view.unmount();
+    }
+  });
+
+  it("filters from the address", async () => {
+    vi.spyOn(api, "fetchInstances").mockResolvedValue(list);
+    renderAt(<InstancesPage />, { url: "/instances?q=web" });
+    expect(await screen.findByRole("link", { name: "a" })).toBeInTheDocument(); // its description
+    expect(screen.queryByRole("link", { name: "b" })).toBeNull();
+    expect(screen.getByLabelText("Filter instances")).toHaveValue("web");
   });
 
   it("runs bulk actions on the selection", async () => {

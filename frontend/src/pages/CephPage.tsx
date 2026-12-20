@@ -12,6 +12,7 @@ import RangePicker from "../RangePicker";
 import { useApi } from "../useApi";
 import { volumePath } from "./storage/paths";
 import CephTabs from "./ceph/CephTabs";
+import { useSort } from "../sortable";
 
 const perSecond = (v: number) => `${formatNumber(v)}/s`;
 const ms = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)} ms`;
@@ -86,6 +87,20 @@ function Now({ s }: { s: CephState }) {
     hosts.reduce((a, h) => a + h.used, 0),
     hosts.reduce((a, h) => a + h.size, 0),
   );
+  // click a header to sort, e.g. by % used to find the fullest disk (D115 U3.12)
+  const { sorted: rows, th } = useSort(osds, {
+    osd: (o) => o.id,
+    host: (o) => o.host,
+    class: (o) => o.device_class,
+    state: (o) => `${o.up ? "up" : "down"} ${o.in ? "in" : "out"}`,
+    weight: (o) => o.weight,
+    pgs: (o) => o.pgs,
+    used: (o) => o.used,
+    size: (o) => o.size,
+    pct: (o) => (o.size ? pct(o.used ?? 0, o.size) : null),
+    apply: (o) => o.apply_latency_ms,
+    commit: (o) => o.commit_latency_ms,
+  });
   // most clusters never change it: shown once an OSD that's in has another (out is 0)
   const reweighted = osds.some((o) => o.in !== false && o.weight != null && o.weight !== 1);
   const health = s.health?.status ?? "UNKNOWN";
@@ -152,29 +167,29 @@ function Now({ s }: { s: CephState }) {
         <table>
           <thead>
             <tr>
-              <th>OSD</th>
-              <th>Host</th>
-              <th>Class</th>
-              <th>State</th>
-              {reweighted && <th className="num">Reweight</th>}
-              <th className="num">PGs</th>
+              {th("osd", "OSD")}
+              {th("host", "Host")}
+              {th("class", "Class")}
+              {th("state", "State")}
+              {reweighted && th("weight", "Reweight", "num")}
+              {th("pgs", "PGs", "num")}
               {s.perf_counters !== false && (
                 <>
-                  <th className="num">Used</th>
-                  <th className="num">Size</th>
-                  <th className="num">% used</th>
+                  {th("used", "Used", "num")}
+                  {th("size", "Size", "num")}
+                  {th("pct", "% used", "num")}
                   <th />
                   <th className="num">
                     <abbr title="Variance: % used against the cluster's average, as ceph osd df shows it">VAR</abbr>
                   </th>
                 </>
               )}
-              <th className="num">Apply</th>
-              <th className="num">Commit</th>
+              {th("apply", "Apply", "num")}
+              {th("commit", "Commit", "num")}
             </tr>
           </thead>
           <tbody>
-            {osds.map((o) => (
+            {rows.map((o) => (
               <tr key={o.id}>
                 <td>osd.{o.id}</td>
                 <td>{o.host && names.has(o.host) ? <MemberLink name={o.host} /> : o.host || "–"}</td>

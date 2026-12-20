@@ -65,8 +65,9 @@ any change. Tick items off here as they land.
 
 ## U3: everyday speed
 
-- [ ] U3.12 **Sortable tables** (one shared component, `aria-sort`), search and filters in
-  the URL.
+- [x] U3.12 **Sortable tables** (one shared component, `aria-sort`), search and filters in
+  the URL. Done on Instances, the Overview, Users, Custom volumes and Ceph's OSDs; Custom
+  volumes also got its own menu entry (project admins had no way to it).
 - [ ] U3.13 **The instance page:** a summary line (addresses, image, limits, profiles), a
   one-click Terminal, a clear message while a VM's agent isn't up.
 - [ ] U3.14 **Create instance:** an Advanced section; placement as one choice (member,

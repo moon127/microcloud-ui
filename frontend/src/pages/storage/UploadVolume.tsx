@@ -3,7 +3,7 @@ import { fetchMembers, fetchStoragePools, importVolumeBackup, uploadIso, type Po
 import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import { useApi } from "../../useApi";
-import { isoName, LOCAL } from "./request";
+import { isoName, LOCAL, memberNames } from "./request";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -47,7 +47,8 @@ export default function UploadVolume({
   const usable = (pools.data ?? []).filter((p) => p.driver !== "cephobject");
   const chosen = usable.find((p) => p.name === (pool || usable[0]?.name));
   const local = !!chosen && LOCAL.has(chosen.driver as PoolDriver);
-  const many = (members.data ?? []).length > 1;
+  const names = memberNames(members.data, chosen);
+  const many = names.length > 1;
 
   return (
     <Confirm
@@ -99,8 +100,8 @@ export default function UploadVolume({
           Member
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">The one answering the request</option>
-            {(members.data ?? []).map((m) => (
-              <option key={m.name}>{m.name}</option>
+            {names.map((m) => (
+              <option key={m}>{m}</option>
             ))}
           </select>
         </label>
