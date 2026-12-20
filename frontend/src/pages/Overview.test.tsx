@@ -130,7 +130,7 @@ describe("Overview", () => {
     expect(members.getAllByText("1d 1h")).toHaveLength(2);
 
     const rows = within(screen.getByRole("region", { name: "Instances" })).getAllByRole("row");
-    expect(rows.map((r) => r.firstChild?.textContent)).toEqual(["Name ↕", "web/busy", "nototal", "idle"]) // ↕: sortable, aria-hidden;
+    expect(rows.map((r) => r.firstChild?.textContent)).toEqual(["Name ↕", "busy", "nototal", "idle"]) // ↕: sortable, aria-hidden;
     expect(rows[1]).toHaveTextContent("VM");
     expect(rows[1]).toHaveTextContent("23.3%");
     expect(rows[1]).toHaveTextContent("512 MiB / 2.0 GiB");
@@ -140,7 +140,7 @@ describe("Overview", () => {
     expect(rows[2]).toHaveTextContent("1.0 KiB");
     expect(rows[3]).toHaveTextContent("container");
     expect(screen.getByText(/every 15s/)).toBeInTheDocument();
-    expect(within(rows[1]).getByRole("link", { name: "web/busy" })).toHaveAttribute("href", "/instances/web/busy");
+    expect(within(rows[1]).getByRole("link", { name: "busy" })).toHaveAttribute("href", "/instances/web/busy");
     expect(members.getByRole("link", { name: "m2" })).toHaveAttribute("href", "/members/m2");
 
     const top = within(screen.getByRole("figure", { name: "Top CPU" }));

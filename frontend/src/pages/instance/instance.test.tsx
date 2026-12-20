@@ -393,7 +393,7 @@ describe("instance actions", () => {
 
   it("viewers get no actions; errors loading are shown", async () => {
     open(full(), { s: viewer() });
-    await screen.findByText(/container · Running/);
+    await screen.findByText((_, el) => el?.tagName === "SPAN" && el.className === "muted" && /container · Running/.test(el.textContent ?? ""));
     expect(screen.queryByRole("toolbar")).toBeNull();
   });
 
@@ -617,9 +617,9 @@ describe("instances list", () => {
         .getAllByRole("row")
         .slice(1)
         .map((r) => within(r).getAllByRole("link")[0].textContent);
-    expect(names()).toEqual(["a", "b", "mcui-test/t"]);
+    expect(names()).toEqual(["a", "b", "t"]); // a Project column beside it: the bare name (D115 U4.23)
     fireEvent.change(screen.getByLabelText("Status"), { target: { value: "Running" } });
-    expect(names()).toEqual(["a", "mcui-test/t"]);
+    expect(names()).toEqual(["a", "t"]);
     fireEvent.change(screen.getByLabelText("Member"), { target: { value: "m1" } });
     fireEvent.change(screen.getByLabelText("Type"), { target: { value: "container" } });
     fireEvent.change(screen.getByLabelText("Filter instances"), { target: { value: "WEB" } });
@@ -637,7 +637,7 @@ describe("instances list", () => {
     vi.spyOn(api, "fetchInstances").mockResolvedValue(list);
     renderAt(<InstancesPage />);
     expect(await screen.findByRole("heading", { name: "Instances in mcui-test" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "mcui-test/t" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "t" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "a" })).toBeNull();
     localStorage.removeItem("mcui.project");
   });
@@ -647,12 +647,12 @@ describe("instances list", () => {
     renderAt(<InstancesPage />, { url: "/instances?sort=name&dir=desc" });
     await screen.findByRole("link", { name: "a" });
     const names = () => screen.getAllByRole("row").slice(1).map((r) => r.querySelectorAll("td a")[0]?.textContent);
-    expect(names()).toEqual(["mcui-test/t", "b", "a"]);
+    expect(names()).toEqual(["t", "b", "a"]);
     const name = screen.getByRole("columnheader", { name: /Name/ });
     expect(name).toHaveAttribute("aria-sort", "descending");
     fireEvent.click(within(name).getByRole("button"));
     expect(name).toHaveAttribute("aria-sort", "ascending");
-    expect(names()).toEqual(["a", "b", "mcui-test/t"]);
+    expect(names()).toEqual(["a", "b", "t"]); // a Project column beside it: the bare name (D115 U4.23)
     // another column, from descending: the column and the direction change together (review)
     fireEvent.click(within(name).getByRole("button"));
     const type = screen.getByRole("columnheader", { name: /Type/ });

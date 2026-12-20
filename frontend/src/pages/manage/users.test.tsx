@@ -29,8 +29,8 @@ describe("UsersPage (D81)", () => {
     expect(row("new")).toHaveTextContent("none yet");
     expect(row("vic")).toHaveTextContent("cluster viewerall");
     // no Projects button for a global role; no deleting yourself
-    expect(within(row("vic")).queryByRole("button", { name: "Projects" })).toBeNull();
-    expect(within(row("alice")).queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(within(row("vic")).queryByRole("button", { name: /^Change projects of/ })).toBeNull();
+    expect(within(row("alice")).queryByRole("button", { name: /^Delete/ })).toBeNull();
     sortEach(screen.getByRole("table"));
   });
 
@@ -79,7 +79,7 @@ describe("UsersPage (D81)", () => {
     fireEvent.click(dialog().getByRole("button", { name: "Create" }));
     expect(create).toHaveBeenLastCalledWith("gil", "pw", "viewer", undefined);
 
-    fireEvent.click(within(row("pat")).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(row("pat")).getByRole("button", { name: /^Edit/ }));
     fireEvent.change(dialog().getByLabelText("Role"), { target: { value: "viewer" } });
     expect(dialog().getByText(/grants no longer apply/)).toBeInTheDocument();
     fireEvent.change(dialog().getByLabelText(/New password/), { target: { value: "s3cret" } });
@@ -89,11 +89,11 @@ describe("UsersPage (D81)", () => {
     expect(update).toHaveBeenCalledWith("pat", { role: "viewer", password: "s3cret", confirm_password: "mine" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // nothing changed: nothing sent
-    fireEvent.click(within(row("vic")).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(row("vic")).getByRole("button", { name: /^Edit/ }));
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));
     expect(update).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(within(row("vic")).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(row("vic")).getByRole("button", { name: "Delete vic" }));
     fireEvent.click(dialog().getByRole("button", { name: "Delete" }));
     expect(del).toHaveBeenCalledWith("vic");
   });
@@ -111,8 +111,8 @@ describe("UsersPage (D81)", () => {
     expect(alice).toHaveTextContent("alice (break-glass)");
     expect(within(alice).queryByRole("button", { name: "Delete" })).toBeNull(); // can't be removed
     expect(row("bob")).toHaveTextContent("off");
-    expect(within(row("bob")).queryByRole("button", { name: "Reset two-factor" })).toBeNull();
-    fireEvent.click(within(row("vic")).getByRole("button", { name: "Reset two-factor" }));
+    expect(within(row("bob")).queryByRole("button", { name: /^Reset two-factor for/ })).toBeNull();
+    fireEvent.click(within(row("vic")).getByRole("button", { name: /^Reset two-factor for/ }));
     fireEvent.change(dialog().getByLabelText(/Your own password/), { target: { value: "mine" } });
     fireEvent.change(dialog().getByLabelText(/Your two-factor code/), { target: { value: "123456" } });
     fireEvent.click(dialog().getByRole("button", { name: "Reset" }));
@@ -120,7 +120,7 @@ describe("UsersPage (D81)", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument(); // refused: stays open to fix
     fireEvent.click(dialog().getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    fireEvent.click(within(alice).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(alice).getByRole("button", { name: /^Edit/ }));
     expect(dialog().getByText(/it stays a cluster admin/)).toBeInTheDocument();
   });
 
@@ -130,7 +130,7 @@ describe("UsersPage (D81)", () => {
     const grant = vi.spyOn(api, "setGrant").mockResolvedValue(users[2]);
     const remove = vi.spyOn(api, "removeGrant").mockResolvedValue(users[2]);
     renderAt(<UsersPage />);
-    fireEvent.click(within(await waitFor(() => row("pat"))).getByRole("button", { name: "Projects" }));
+    fireEvent.click(within(await waitFor(() => row("pat"))).getByRole("button", { name: /^Change projects of/ }));
     await dialog().findByRole("option", { name: "web (restricted)" });
     fireEvent.click(dialog().getByRole("button", { name: "Remove" }));
     fireEvent.click(dialog().getByRole("button", { name: "Keep" })); // asked in the row (U1.5)
@@ -150,10 +150,10 @@ describe("UsersPage (D81)", () => {
     fireEvent.click(dialog().getByRole("button", { name: "Grant" }));
     expect(grant).toHaveBeenCalledWith("pat", "web", "admin", false);
     expect(await screen.findByText(/Make pat project admin of web/)).toBeInTheDocument();
-    fireEvent.click(dialog().getByRole("button", { name: "Done" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     // a project user with nothing yet
-    fireEvent.click(within(row("new")).getByRole("button", { name: "Projects" }));
+    fireEvent.click(within(row("new")).getByRole("button", { name: /^Change projects of/ }));
     expect(dialog().getByText("No projects yet.")).toBeInTheDocument();
   });
 

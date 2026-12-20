@@ -1,4 +1,5 @@
 import type { ProjectReplication, ReplicationState } from "../../api";
+import Status from "../../Status";
 import MetricPanel from "../../chart/MetricPanel";
 import { formatDuration } from "../../format";
 
@@ -17,6 +18,8 @@ const STATE_LABEL: Record<ReplicationState, string> = {
 };
 
 const BADGE: Partial<Record<ReplicationState, string>> = {
+  ok: "ok",
+  none: "warning",
   failing: "critical",
   never: "warning",
   unprotected: "warning",
@@ -32,7 +35,9 @@ export function StateBadge({ p }: { p: ProjectReplication }) {
   const late = p.state === "ok" && !!p.late;
   const cls = late ? (p.late === "critical" ? "critical" : "warning") : BADGE[p.state];
   const label = late ? "Copies late" : STATE_LABEL[p.state];
-  return cls ? <span className={`badge ${cls}`}>{label}</span> : <strong>{label}</strong>;
+  // every state a badge, the good ones too (D115 U4.23: it mixed badges with bold text)
+  // never green by default: a state without its own is plain (info) (review)
+  return <span className={`badge ${cls ?? "info"}`}>{label}</span>;
 }
 
 function summary(p: ProjectReplication): string {
@@ -100,7 +105,7 @@ export default function ProjectStatus({ p, graph = true }: { p: ProjectReplicati
                   <td>{r.schedule ? <code>{r.schedule}</code> : "none"}</td>
                   <td>{when(r.last_run_at)}</td>
                   <td>
-                    {r.failed ? <span className="badge critical">{r.last_run_status}</span> : r.last_run_status || "–"}
+                    {r.last_run_status ? <Status level={r.failed ? "critical" : "ok"}>{r.last_run_status}</Status> : "–"}
                     {r.failed && r.warning && <div className="muted">{r.warning}</div>}
                   </td>
                   <td>{when(r.last_success_at)}</td>

@@ -1,4 +1,5 @@
 import { useParam, useSort } from "../../sortable";
+import ProjectScope from "../../ProjectScope";
 import { useState } from "react";
 import { useCanWrite } from "../../shared";
 import SharedNote from "../../SharedNote";
@@ -41,6 +42,7 @@ export default function VolumesPage() {
   return (
     <>
       <h1>Custom volumes in {project}</h1>
+      <ProjectScope />
       {write.shared && <SharedNote project={project} kind="storage.volumes" />}
       <p className="actions">
         {write.can && (

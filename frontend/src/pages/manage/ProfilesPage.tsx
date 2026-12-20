@@ -1,4 +1,5 @@
 import { useState } from "react";
+import ProjectScope from "../../ProjectScope";
 import { useCanWrite } from "../../shared";
 import SharedNote from "../../SharedNote";
 import { Link, useNavigate } from "react-router";
@@ -19,6 +20,7 @@ export default function ProfilesPage() {
   return (
     <>
       <h1>Profiles in {project}</h1>
+      <ProjectScope />
       {write.shared && <SharedNote project={project} kind="profiles" />}
       {write.can && (
         <p>

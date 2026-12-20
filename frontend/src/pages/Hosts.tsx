@@ -121,7 +121,8 @@ export function HostsTable({ hosts, onUnlimited }: { hosts: Host[]; onUnlimited:
             <tr key={h.name}>
               <td>
                 <Link to={`/members/${encodeURIComponent(h.name)}`}>{h.name}</Link>
-                {h.status !== "Online" && <span role="alert"> {h.status}</span>}
+                {/* not a live alert in a table that refreshes: the alerts announce it (review) */}
+                {h.status !== "Online" && <strong> {h.status}</strong>}
               </td>
               <td>
                 <Cpu h={h} />

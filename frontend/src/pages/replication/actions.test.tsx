@@ -112,7 +112,7 @@ describe("Disaster recovery actions (D114, R2)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(write).toHaveBeenCalledWith("mcui-link:abc"));
     expect(await screen.findByText("Copied.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("textbox", { name: "Link code" })).toBeNull();
   });
 

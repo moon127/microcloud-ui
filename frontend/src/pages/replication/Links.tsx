@@ -28,14 +28,14 @@ function CodeShown({ link, code, expires, onClose }: { link: string; code: strin
     );
   };
   return (
-    <Confirm title={`Link code for ${link}`} confirmLabel="Done" onConfirm={onClose} onCancel={onClose}>
+    <Confirm title={`Link code for ${link}`} closeOnly onCancel={onClose}>
       <p>
         On the other MicroCloud&apos;s microcloud-ui, open <strong>Disaster recovery</strong>, choose{" "}
         <strong>I have a link code</strong> and paste this. It&apos;s shown only now, and works like a password: don&apos;t
         keep it.
         {expires && ` It expires ${new Date(expires).toLocaleDateString()} if it isn't used.`}
       </p>
-      <textarea readOnly value={code} rows={4} aria-label="Link code" onFocus={(e) => e.target.select()} />
+      <textarea readOnly value={code} rows={4} aria-label="Link code" autoFocus onFocus={(e) => e.target.select()} />
       <button type="button" onClick={copy}>
         Copy
       </button>{" "}

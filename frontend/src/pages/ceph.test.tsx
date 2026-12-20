@@ -100,7 +100,7 @@ describe("CephPage", () => {
     expect(screen.getByText(/Nearfull at 85.0%, full at 95.0% \(Ceph's defaults/)).toBeInTheDocument();
     const osd2 = screen.getByText("osd.2").closest("tr")!;
     expect(osd2).toHaveTextContent("elsewhere");
-    expect(within(osd2).getByRole("alert")).toHaveTextContent("down");
+    expect(within(osd2).getByText("down").tagName).toBe("STRONG"); // in bold, not a live alert in a table that refreshes (D115 U4.23)
     expect(osd2).toHaveTextContent("out");
     expect(screen.getByText("osd.3").closest("tr")).toHaveTextContent("osd.3––");
     const pool = screen.getByText("lxd_remote").closest("tr")!;

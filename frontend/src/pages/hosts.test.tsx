@@ -103,7 +103,7 @@ describe("HostsSection", () => {
     expect(gw2).not.toHaveTextContent("×");
 
     const gw3 = screen.getByRole("link", { name: "gw-3" }).closest("tr")!;
-    expect(within(gw3).getByRole("alert")).toHaveTextContent("Offline");
+    expect(within(gw3).getByText(/Offline/).tagName).toBe("STRONG"); // not a live alert (D115 U4.23)
     expect(gw3).toHaveTextContent("12 vCPU, 20.0 / 32.0 GiB");
     expect(screen.getByText("node_exporter on gw-3: HTTP 401: check username/password")).toHaveAttribute("role", "alert");
     expect(screen.getByText(/No node_exporter on gw-2:/)).toHaveTextContent("docs/HOST-METRICS.md");

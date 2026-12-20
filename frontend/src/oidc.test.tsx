@@ -121,7 +121,7 @@ describe("OIDC sign-in (D98)", () => {
     vi.spyOn(api, "fetchUsers").mockResolvedValue([{ username: "ann@example.org", role: "project", grants: {}, provider: "Example Ltd" }]);
     renderAt(<UsersPage />);
     expect(await screen.findByText("(via Example Ltd)")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
     expect(screen.getByText(/no password here/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/New password/)).toBeNull();
   });
@@ -146,7 +146,7 @@ describe("OIDC sign-in (D98)", () => {
   it("tells an admin from a provider why they can't confirm a reset", async () => {
     vi.spyOn(api, "fetchUsers").mockResolvedValue([{ username: "vic", role: "viewer", grants: {}, two_factor: true }]);
     renderAt(<UsersPage />, { s: session({ user: { username: "ann@example.org", role: "admin", provider: "Example Ltd" } }) });
-    fireEvent.click(await screen.findByRole("button", { name: "Reset two-factor" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Reset two-factor for/ }));
     expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("local account");
   });
 });

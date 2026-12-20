@@ -49,6 +49,7 @@ describe.each([
     ["a critical badge", t["on-error"], t.error],
     ["a warning badge", t["on-warning"], t.warning],
     ["an info badge", t["on-info"], t.info],
+    ["an ok badge", t["on-ok"], t.ok],
     ["the bell's count", t.bg, t.muted],
     ["muted text on the alert banner", t.muted, mix(t.error, t.bg, 0.08)],
     ["the alert banner's text", t.error, mix(t.error, t.bg, 0.08)],

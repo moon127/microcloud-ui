@@ -1,4 +1,5 @@
 import { useState } from "react";
+import ProjectScope from "../../ProjectScope";
 import { useCanWrite } from "../../shared";
 import SharedNote from "../../SharedNote";
 import { Link, useNavigate } from "react-router";
@@ -19,6 +20,7 @@ export default function AclsPage() {
   return (
     <>
       <h1>Network ACLs in {project}</h1>
+      <ProjectScope />
       <p className="muted">
         Attach an ACL to a network on the network's page, or to an OVN NIC with its <code>security.acls</code> key.{" "}
         <Link to="/networks">Networks</Link>

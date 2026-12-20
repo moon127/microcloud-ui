@@ -1,4 +1,6 @@
 import { useState } from "react";
+import Status from "../../Status";
+import { instanceLevel } from "../../instanceStatus";
 import Tabs from "../../Tabs";
 import { tabPanel } from "../../tabPanel";
 import { useParams, useSearchParams } from "react-router";
@@ -62,7 +64,7 @@ export default function InstancePage() {
         {inst && (
           <span className="muted">
             {" "}
-            {inst.type === "virtual-machine" ? "VM" : "container"} · {inst.status}
+            {inst.type === "virtual-machine" ? "VM" : "container"} · <Status level={instanceLevel(inst.status)}>{inst.status}</Status>
             {inst.location && inst.location !== "none" && (
               <>
                 {" "}

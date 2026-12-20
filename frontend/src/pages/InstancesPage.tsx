@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import Status from "../Status";
+import { instanceLevel } from "../instanceStatus";
 import { Link } from "react-router";
 import { changeState, deleteInstance, fetchInstances, fetchLiveMetrics, type Instance, type InstanceLive, type Started, type StateAction } from "../api";
 import { formatMemory, formatPercent } from "../format";
@@ -29,7 +31,7 @@ export default function InstancesPage() {
   // CPU and memory from the collector's last reading, scoped like the list (D115 U3.18)
   const live = useApi("metrics:live", fetchLiveMetrics, 30_000);
   const usage = useMemo(() => new Map((live.data?.instances ?? []).map((m) => [`${m.project}/${m.name}`, m])), [live.data]);
-  const usageOf = (i: Instance): InstanceLive | undefined => (i.status === "Running" ? usage.get(key(i)) : undefined);
+  const usageOf = (i: Instance): InstanceLive | undefined => (instanceLevel(i.status) === "ok" ? usage.get(key(i)) : undefined);
   // in the address, so a filtered list can be linked to and survives Back (D115 U3.12)
   const [text, setText] = useParam("q");
   const [statusParam, setStatus] = useParam("status");
@@ -205,11 +207,13 @@ export default function InstancesPage() {
                     </td>
                   )}
                   <td>
-                    <InstanceLink project={i.project} name={i.name} />
+                    <InstanceLink project={i.project} name={i.name} bare />
                   </td>
                   <td>{i.project}</td>
                   <td>{i.type === "virtual-machine" ? "VM" : "container"}</td>
-                  <td>{i.status}</td>
+                  <td>
+                    <Status level={instanceLevel(i.status)}>{i.status}</Status>
+                  </td>
                   <td>{i.location ? <MemberLink name={i.location} /> : "–"}</td>
                   <td className="num">{formatPercent(usageOf(i)?.cpu_percent)}</td>
                   <td className="num">{formatMemory(usageOf(i)?.memory_used, usageOf(i)?.memory_total)}</td>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import ProjectScope from "../../ProjectScope";
 import { Link } from "react-router";
 import {
   createPlacementGroup,
@@ -62,6 +63,7 @@ export default function PlacementGroupsPage() {
   return (
     <>
       <h1>Placement groups in {project}</h1>
+      <ProjectScope />
       <p className="muted">
         An instance joins a group through its <code>placement.group</code> key (or when it&apos;s created). The group decides
         whether its instances are spread over members or kept together. LXD applies it when it picks the member, as

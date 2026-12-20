@@ -270,7 +270,7 @@ function InstancesTable({ rows }: { rows: InstanceLive[] }) {
           {sorted.map((i) => (
             <tr key={`${i.member}/${i.project}/${i.name}`}>
               <td>
-                <InstanceLink project={i.project} name={i.name} />
+                <InstanceLink project={i.project} name={i.name} bare />
               </td>
               <td>{i.project}</td>
               <td>{i.member}</td>

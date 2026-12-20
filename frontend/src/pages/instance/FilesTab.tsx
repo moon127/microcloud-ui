@@ -80,7 +80,7 @@ export default function FilesTab({ inst }: { inst: InstanceFull }) {
       {v?.type === "file" && (
         <p>
           File, {formatBytes(v.size)}, mode {v.mode}.{" "}
-          <a href={downloadUrl(project, name, v.path)} download>
+          <a className="button" href={downloadUrl(project, name, v.path)} download>
             Download
           </a>
         </p>

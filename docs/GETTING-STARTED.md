@@ -264,6 +264,10 @@ table.
 
 ![Alerts on a phone](screenshots/phone-alerts.png)
 
+**Project** at the top picks which project you're looking at. With **All projects**,
+Instances lists every project you can see; pages kept per project (such as profiles,
+images, networks and custom volumes) still show one, and say which.
+
 Long explanations start as one line: **More** (or **What the columns mean**) opens the
 rest. The member's own page has its LXD details (uptime, goroutines, where its metrics are
 read).

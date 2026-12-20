@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import ProjectScope from "../../ProjectScope";
 import { useCanWrite } from "../../shared";
 import SharedNote from "../../SharedNote";
 import {
@@ -46,6 +47,7 @@ export default function ImagesPage() {
   return (
     <>
       <h1>Images in {project}</h1>
+      <ProjectScope />
       {write.shared && <SharedNote project={project} kind="images" />}
       {admin && (
         <div className="actions" role="toolbar" aria-label="Image actions">

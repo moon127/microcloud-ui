@@ -569,7 +569,7 @@ function NtfySubscribe({ server, topic }: { server: string; topic: string }) {
 function DeliveryLog({ project, channel, onClose }: { project?: string; channel: NotifyChannel; onClose: () => void }) {
   const log = useApi(`notify:log:${channel.id}`, () => fetchDeliveries(project, channel.id));
   return (
-    <Confirm title={`Messages to ${channel.name}`} confirmLabel="Close" onCancel={onClose} onConfirm={onClose}>
+    <Confirm title={`Messages to ${channel.name}`} closeOnly onCancel={onClose}>
       {log.error && <p role="alert">{log.error}</p>}
       {log.data && log.data.length === 0 && <p>Nothing sent yet.</p>}
       {log.data && log.data.length > 0 && (

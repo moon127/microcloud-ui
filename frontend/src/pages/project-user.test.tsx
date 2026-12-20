@@ -77,7 +77,7 @@ const tabs = () =>
 describe("an instance by the user's right in its project", () => {
   it("viewers get no files, consoles or actions", async () => {
     open("default", viewer);
-    expect(await screen.findByText(/container · Running/)).toBeInTheDocument();
+    expect(await screen.findByText((_, el) => el?.tagName === "SPAN" && el.className === "muted" && /container · Running/.test(el.textContent ?? ""))).toBeInTheDocument();
     expect(tabs()).toEqual(["Overview", "Configuration", "Snapshots", "Backups", "Host devices", "Logs"]);
     expect(screen.queryByRole("toolbar", { name: "Instance actions" })).toBeNull();
   });
@@ -103,7 +103,7 @@ describe("an instance by the user's right in its project", () => {
 
   it("a viewer grant shows no actions", async () => {
     open("lab", pat);
-    expect(await screen.findByText(/container · Running/)).toBeInTheDocument();
+    expect(await screen.findByText((_, el) => el?.tagName === "SPAN" && el.className === "muted" && /container · Running/.test(el.textContent ?? ""))).toBeInTheDocument();
     expect(screen.queryByRole("toolbar", { name: "Instance actions" })).toBeNull();
     expect(tabs()).not.toContain("Files");
   });

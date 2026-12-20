@@ -8,7 +8,7 @@
      4.9:1 (D115 U4.19). --accent-fill sits behind white text, --brand is decoration (borders,
      focus rings: 3:1 is enough) */
   --accent: #c7441a; --accent-fill: #c7441a; --brand: #e95420;
-  --error: #c7162b; --on-error: #fff;
+  --error: #c7162b; --on-error: #fff; --on-ok: #fff;
   --warning: #8f5d00; --on-warning: #fff;
   --info: #1f6fd1; --on-info: #fff;
   --ok: #0e8420;
@@ -21,14 +21,14 @@
 /* dark: the OS asks for it (theme "system"), or the user picked it (D60) */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #16181c; --fg: #e8e8ea; --muted: #9a9aa2; --line: #2c2f36; --field-border: #6e717a; --accent: #f26b3a; --accent-fill: #c7441a; --error: #ff6b7a; --on-error: #16181c; --ok: #4cc764; --warning: #f0b429; --on-warning: #16181c; --info: #6aa7f0; --on-info: #16181c;
+    --bg: #16181c; --fg: #e8e8ea; --muted: #9a9aa2; --line: #2c2f36; --field-border: #6e717a; --accent: #f26b3a; --accent-fill: #c7441a; --error: #ff6b7a; --on-error: #16181c; --on-ok: #16181c; --ok: #4cc764; --warning: #f0b429; --on-warning: #16181c; --info: #6aa7f0; --on-info: #16181c;
     --series-0: #ff7a45; --series-1: #4cc764; --series-2: #7aa7e8; --series-3: #ff6b7a;
     --series-4: #e0b040; --series-5: #b48ce0; --series-6: #3cc8d4; --series-7: #a0a0a8;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #16181c; --fg: #e8e8ea; --muted: #9a9aa2; --line: #2c2f36; --field-border: #6e717a; --accent: #f26b3a; --accent-fill: #c7441a; --error: #ff6b7a; --on-error: #16181c; --ok: #4cc764; --warning: #f0b429; --on-warning: #16181c; --info: #6aa7f0; --on-info: #16181c;
+  --bg: #16181c; --fg: #e8e8ea; --muted: #9a9aa2; --line: #2c2f36; --field-border: #6e717a; --accent: #f26b3a; --accent-fill: #c7441a; --error: #ff6b7a; --on-error: #16181c; --on-ok: #16181c; --ok: #4cc764; --warning: #f0b429; --on-warning: #16181c; --info: #6aa7f0; --on-info: #16181c;
   --series-0: #ff7a45; --series-1: #4cc764; --series-2: #7aa7e8; --series-3: #ff6b7a;
   --series-4: #e0b040; --series-5: #b48ce0; --series-6: #3cc8d4; --series-7: #a0a0a8;
   color-scheme: dark;
@@ -138,14 +138,19 @@ td.wrap { white-space: normal; min-width: 16rem; }
 .tabs a { padding: 0.3rem 0.8rem; border-bottom: 2px solid transparent; color: inherit; text-decoration: none; }
 .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
 .field { display: grid; gap: 0.2rem; margin-bottom: 0.5rem; }
+/* selects sized to their options, not the row, and matching the buttons and fields beside them (D115 U4.23) */
+.field > select { justify-self: start; max-width: 100%; }
+select { padding: 0.25rem 0.4rem; border: 1px solid var(--field-border); border-radius: 4px; background: transparent; color: inherit; }
+.topbar select { color: var(--fg); } /* not the muted label's grey (review) */
+.filters input[type="search"] { margin-bottom: 0; } /* level with the selects beside it */
 .form-row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end; }
 fieldset { border: none; padding: 0; margin: 0 0 1rem; display: grid; gap: 0.4rem; max-width: 40rem; }
 .card { margin: 1rem 0; padding: 0.5rem 1rem; border: 1px solid var(--line); border-radius: 6px; }
 .card h2 { margin: 0.25rem 0; font-size: 1.05rem; }
 pre.log { max-height: 60vh; overflow: auto; padding: 0.75rem; border: 1px solid var(--line); border-radius: 6px; font-size: 0.8rem; white-space: pre-wrap; }
 .filters { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end; margin-bottom: 0.5rem; }
-a.button { display: inline-block; padding: 0.3rem 0.8rem; border-radius: 4px; text-decoration: none; }
-a.button.primary { background: var(--accent-fill); color: #fff; }
+a.button { display: inline-block; padding: 0.3rem 0.8rem; border: 1px solid var(--line); border-radius: 4px; text-decoration: none; color: inherit; } /* a link that acts as a button looks like one (D115 U4.23) */
+a.button.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
 fieldset.inline { display: flex; gap: 1rem; align-items: end; }
 .create section { margin-bottom: 1.25rem; }
 .create details.advanced { margin-bottom: 1.25rem; border-top: 1px solid var(--line); padding-top: 0.75rem; }
@@ -194,6 +199,14 @@ a.chip { text-decoration: none; color: inherit; }
 .badge.warning { background: var(--warning); color: var(--on-warning); }
 .badge.critical { background: var(--error); color: var(--on-error); }
 .badge.info { background: var(--info); color: var(--on-info); }
+.badge.ok { background: var(--ok); color: var(--on-ok); }
+/* a state as a dot and its word (D115 U4.23) */
+.status { display: inline-flex; align-items: center; gap: 0.35rem; }
+.status .dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--muted); flex: none; }
+.status.ok .dot { background: var(--ok); }
+.status.warning .dot { background: var(--warning); }
+.status.critical .dot { background: var(--error); }
+.status.off .dot { background: transparent; border: 1px solid var(--muted); box-sizing: border-box; }
 /* an experimental feature's link (D101) */
 .experimental-badge { font-size: 0.7rem; padding: 0 0.3rem; border: 1px dashed var(--brand); border-radius: 4px; color: var(--accent); }
 .narrow { width: 5rem; }

@@ -206,7 +206,7 @@ describe("CreateNetworkPage", () => {
     );
     expect(await screen.findByText("Creating the network failed: Uplink has no ranges")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(await screen.findByRole("heading", { name: "Networks" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Networks in/ })).toBeInTheDocument();
   });
 
   it("needs the admin role", () => {
@@ -306,7 +306,7 @@ describe("NetworkPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     expect(del).toHaveBeenCalledWith("default", "br0");
-    expect(await screen.findByRole("heading", { name: "Networks" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Networks in/ })).toBeInTheDocument();
   });
 
   it("an unmanaged interface on one member, read-only", async () => {

@@ -169,7 +169,7 @@ describe("WebAuthn in the browser (D99 step 2)", () => {
     vi.spyOn(api, "keyAssertOptions").mockResolvedValue({ challenge: b64("c") });
     const reset = vi.spyOn(api, "resetTwoFactor").mockResolvedValue();
     renderAt(<UsersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Reset two-factor" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Reset two-factor for/ }));
     fireEvent.change(screen.getByLabelText(/Your own password/), { target: { value: "mine" } });
     fireEvent.click(screen.getByRole("button", { name: "Or your security key instead of a code" }));
     expect(await screen.findByRole("button", { name: "Your key answered ✓" })).toBeInTheDocument();

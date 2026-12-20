@@ -96,30 +96,39 @@ export default function UsersPage() {
                     )}
                   </td>
                   <td>{ROLE_LABELS[u.role]}</td>
+                  {/* each button in the column it's about, so the row's actions line up (D115 U4.23) */}
                   <td>
                     {u.role !== "project"
                       ? "all"
                       : Object.entries(u.grants ?? {})
                           .map(([p, r]) => `${p}: ${projectRole(r, u.host_devices?.includes(p))}`)
                           .join(", ") || "none yet"}
+                    {u.role === "project" && (
+                      <>
+                        {" "}
+                        <button type="button" aria-label={`Change projects of ${u.username}`} onClick={() => setDialog({ kind: "grants", username: u.username })}>
+                          Change
+                        </button>
+                      </>
+                    )}
                   </td>
-                  <td>{u.two_factor ? "on" : <span className="muted">off</span>}</td>
+                  <td>
+                    {u.two_factor ? "on" : <span className="muted">off</span>}
+                    {u.two_factor && (
+                      <>
+                        {" "}
+                        <button type="button" aria-label={`Reset two-factor for ${u.username}`} onClick={() => setDialog({ kind: "reset", username: u.username })}>
+                          Reset
+                        </button>
+                      </>
+                    )}
+                  </td>
                   <td className="actions">
-                    <button type="button" onClick={() => setDialog({ kind: "edit", username: u.username })}>
+                    <button type="button" aria-label={`Edit ${u.username}`} onClick={() => setDialog({ kind: "edit", username: u.username })}>
                       Edit
                     </button>
-                    {u.role === "project" && (
-                      <button type="button" onClick={() => setDialog({ kind: "grants", username: u.username })}>
-                        Projects
-                      </button>
-                    )}
-                    {u.two_factor && (
-                      <button type="button" onClick={() => setDialog({ kind: "reset", username: u.username })}>
-                        Reset two-factor
-                      </button>
-                    )}
                     {u.username !== access.user.username && !u.break_glass && (
-                      <button type="button" className="danger" onClick={() => setDialog({ kind: "delete", username: u.username })}>
+                      <button type="button" className="danger" aria-label={`Delete ${u.username}`} onClick={() => setDialog({ kind: "delete", username: u.username })}>
                         Delete
                       </button>
                     )}
@@ -312,7 +321,7 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
   const grants = Object.entries(user.grants ?? {});
   const hasHost = (p: string) => (user.host_devices ?? []).includes(p);
   return (
-    <Confirm title={`Projects for ${user.username}`} confirmLabel="Done" onCancel={onClose} onConfirm={onClose}>
+    <Confirm title={`Projects for ${user.username}`} closeOnly onCancel={onClose}>
       {grants.length === 0 ? (
         <p>No projects yet.</p>
       ) : (
@@ -379,6 +388,8 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
         >
           Grant
         </button>
+        {/* Close keeps what's granted; a choice not yet granted is said, not lost unseen (review) */}
+        {add.project && <span className="muted"> Not added until you press Grant.</span>}
       </p>
     </Confirm>
   );

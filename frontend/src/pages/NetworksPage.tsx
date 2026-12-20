@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useAccess } from "../access";
+import ProjectScope from "../ProjectScope";
 import { useCanWrite } from "../shared";
 import SharedNote from "../SharedNote";
 import { Link } from "react-router";
@@ -17,6 +19,8 @@ import { useApi } from "../useApi";
 const label = (suffix: string) => (s: Series) => ({ label: `${s.labels.network} ${suffix}`, points: s.points });
 
 export default function NetworksPage() {
+  const project = useCurrentProject();
+  const access = useAccess();
   const range = useRange();
   const traffic = useApi(`net-traffic:${range}`, () => fetchNetworkTraffic(range), refreshFor(range));
   const host: PanelQuery[] = [
@@ -33,9 +37,11 @@ export default function NetworksPage() {
   ];
   return (
     <>
-      <h1>Networks</h1>
+      <h1>Networks in {project}</h1>
+      <ProjectScope />
       <NetworkList />
-      <h2>Traffic</h2>
+      {/* not kept per project: said so, as the list above is (D115 U4.23) */}
+      <h2>Traffic, {access.cluster ? "all projects" : "your projects"}</h2>
       <RangePicker />
       <h3>LXD networks (from instance NICs)</h3>
       <p className="muted">
@@ -88,7 +94,7 @@ function NetworkList() {
   const unmanaged = (local.data ?? []).filter((n) => !n.managed);
   return (
     <>
-      <h2>LXD networks in {project}</h2>
+      <h2>LXD networks</h2>
       <p className="actions">
         {write.can && (
           <Link className="button primary" to="/networks/new">

@@ -71,7 +71,7 @@ describe("InstancesPage", () => {
     expect(within(row).getByRole("link", { name: "m1" })).toHaveAttribute("href", "/members/m1");
     expect(row).toHaveTextContent("VM");
     expect(row).toHaveTextContent("ovn1");
-    expect(screen.getByRole("link", { name: "lab/c2" }).closest("tr")).toHaveTextContent("container");
+    expect(screen.getByRole("link", { name: "c2" }).closest("tr")).toHaveTextContent("container");
     fireEvent.change(screen.getByLabelText("Filter instances"), { target: { value: "LAB" } });
     expect(screen.queryByText("web box")).toBeNull();
     fireEvent.change(screen.getByLabelText("Filter instances"), { target: { value: "zzz" } });

@@ -137,7 +137,7 @@ describe("Disaster recovery, a beta page (D114)", () => {
     expect(within(web).getByRole("link", { name: "web" })).toHaveAttribute("href", "/projects/web");
     expect(within(web).getByRole("figure", { name: "Age of web's last good copy" })).toBeInTheDocument();
     const shop = screen.getByRole("article", { name: "Project shop" });
-    expect(within(shop).getAllByText("Failure")[0]).toHaveClass("badge", "critical");
+    expect(within(shop).getAllByText("Failure")[0]).toHaveClass("status", "critical"); // a state as a dot and its word (D115 U4.23)
     expect(shop).toHaveTextContent("Copies failing Copies to site-b are failing");
     expect(shop).toHaveTextContent("Replication of 1 out of 2 instances failed");
     expect(shop).toHaveTextContent(/isn't copied when the other side lacks a network/);

@@ -196,7 +196,7 @@ function Now({ s }: { s: CephState }) {
                 <td>{o.host && names.has(o.host) ? <MemberLink name={o.host} /> : o.host || "–"}</td>
                 <td>{o.device_class || "–"}</td>
                 <td>
-                  {o.up ? "up" : <strong role="alert">down</strong>}, {o.in ? "in" : <strong>out</strong>}
+                  {o.up ? "up" : <strong>down</strong>}, {o.in ? "in" : <strong>out</strong>}
                 </td>
                 {reweighted && <td className="num">{o.weight != null ? o.weight.toFixed(2) : "–"}</td>}
                 <td className="num">{o.pgs ?? "–"}</td>
