@@ -256,6 +256,9 @@ name: the arrow keys pick one and Enter opens it.
 
 ![The Go to box, finding instances by part of their name](screenshots/jump.png)
 
+From the keyboard: in a page's row of tabs the arrow keys move between them and Enter
+opens one, and a dialog keeps the focus until you close it (Escape cancels it).
+
 Click a table's column header to sort by it: **% used** on Ceph's disks, for example,
 puts the fullest first. Sorting and filters stay in the address, so you can bookmark or
 share a filtered list.

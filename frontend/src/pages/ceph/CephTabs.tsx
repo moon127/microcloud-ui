@@ -1,20 +1,21 @@
-import { Navigate, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 import { useCephMaintenance } from "../../serverInfo";
 
 /** The Ceph page's tabs (D111): Status (its metrics) and, when switched on, Ceph
  *  maintenance's Health & space (beta; "Maintenance" until D115 U1.1). Real paths, so an alert can link straight to either. */
 export default function CephTabs({ at }: { at: "status" | "maintenance" }) {
   const on = useCephMaintenance();
-  const go = useNavigate();
   if (!on) return null;
+  // each is a page of its own (an alert links straight to either): links in a nav, not tabs,
+  // so the keyboard doesn't change page on an arrow key (review)
   return (
     <nav className="tabs" aria-label="Ceph sections">
-      <button type="button" aria-pressed={at === "status"} onClick={() => void go("/ceph")}>
+      <Link to="/ceph" aria-current={at === "status" ? "page" : undefined}>
         Status
-      </button>
-      <button type="button" aria-pressed={at === "maintenance"} onClick={() => void go("/ceph/maintenance")}>
+      </Link>
+      <Link to="/ceph/maintenance" aria-current={at === "maintenance" ? "page" : undefined}>
         Health &amp; space <span className="beta-badge">beta</span>
-      </button>
+      </Link>
     </nav>
   );
 }

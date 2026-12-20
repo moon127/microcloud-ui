@@ -98,7 +98,7 @@ describe("the instance page's summary and terminal (D115 U3.13)", () => {
     expect(sum.getByText("2 CPU, 2GiB memory, 20GiB disk")).toBeInTheDocument();
     expect(sum.getByRole("link", { name: "web" })).toHaveAttribute("href", "/profiles/default/web");
     fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
-    expect(screen.getByRole("button", { name: "Console" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("tab", { name: "Console" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("button", { name: "Terminal", pressed: true })).toBeInTheDocument();
   });
 
@@ -595,9 +595,9 @@ describe("logs tab", () => {
   it("switches tabs from the tab bar", async () => {
     vi.spyOn(api, "fetchLogs").mockResolvedValue([]);
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Logs" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Logs" }));
     expect(await screen.findByText("No log files.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Logs" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("tab", { name: "Logs" })).toHaveAttribute("aria-selected", "true");
   });
 });
 

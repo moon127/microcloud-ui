@@ -1,4 +1,6 @@
 import { useState } from "react";
+import Tabs from "../../Tabs";
+import { tabPanel } from "../../tabPanel";
 import {
   fetchAlertSettings,
   fetchHostDeviceSettings,
@@ -90,13 +92,8 @@ export default function SettingsPage() {
         Saved here, a setting wins over the config file&apos;s <code>[alerts]</code> and <code>[host_devices]</code> sections;{" "}
         <strong>Use the config file</strong> goes back to it.
       </p>
-      <nav className="tabs" aria-label="Settings sections">
-        {TABS.map((t) => (
-          <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => void go({ hash: t.id }, { replace: true })}>
-            {t.label}
-          </button>
-        ))}
-      </nav>
+      <Tabs name="settings" label="Settings sections" tabs={TABS} current={tab} onSelect={(id) => void go({ hash: id }, { replace: true })} />
+      <div {...tabPanel("settings", tab)}>
       {tab === "general" && <General />}
       {tab === "alerts" && (
         <>
@@ -121,6 +118,7 @@ export default function SettingsPage() {
           {s.data && <HostDevices key={JSON.stringify(s.data)} s={s.data} />}
         </>
       )}
+      </div>
     </>
   );
 }

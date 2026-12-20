@@ -1,4 +1,6 @@
 import { useState } from "react";
+import Tabs from "../../Tabs";
+import { tabPanel } from "../../tabPanel";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useActions } from "../../actions";
 import { useAccess } from "../../access";
@@ -126,23 +128,19 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
       {/* above the tabs: an alert may link to any of them (review) */}
       {c.error && <p role="alert">{c.error}</p>}
       {c.note && <p role="status">{c.note}</p>}
-      <nav className="tabs" aria-label="Cluster sections">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            aria-pressed={tab === t.id}
-            onClick={() => {
-              const next = new URLSearchParams(params);
-              if (t.id === "overview") next.delete("tab");
-              else next.set("tab", t.id);
-              setParams(next);
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
+      <Tabs
+        name="cluster"
+        label="Cluster sections"
+        tabs={tabs}
+        current={tab}
+        onSelect={(id) => {
+          const next = new URLSearchParams(params);
+          if (id === "overview") next.delete("tab");
+          else next.set("tab", id);
+          setParams(next);
+        }}
+      />
+      <div {...tabPanel("cluster", tab)}>
       {show("overview") && (
         <>
       <p>
@@ -374,6 +372,7 @@ function ClusterView({ c, onDeleted }: { c: Cluster; onDeleted: () => void }) {
           </label>
         </Confirm>
       )}
+      </div>
     </section>
   );
 }

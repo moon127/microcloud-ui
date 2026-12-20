@@ -70,8 +70,8 @@ function open(project: string, s = session()) {
   renderAt(<InstancePage />, { url: `/instances/${project}/c1`, path: "/instances/:project/:name", s });
 }
 const tabs = () =>
-  within(screen.getByRole("navigation", { name: "Instance sections" }))
-    .getAllByRole("button")
+  within(screen.getByRole("tablist", { name: "Instance sections" }))
+    .getAllByRole("tab")
     .map((b) => b.textContent);
 
 describe("an instance by the user's right in its project", () => {

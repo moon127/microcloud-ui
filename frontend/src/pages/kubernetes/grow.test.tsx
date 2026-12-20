@@ -100,7 +100,7 @@ describe("k3s nodes added and removed (D102, K5g)", () => {
     const f = vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, state: "growing", step: "making dev-3" } });
     let view = renderAt(<ClusterPage />, { ...at, s: session() });
     expect(await screen.findByText(/one server \(development\) and 1 worker/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Apps" })); // still there while it grows
+    fireEvent.click(screen.getByRole("tab", { name: "Apps" })); // still there while it grows
     expect(await screen.findByRole("region", { name: "Apps" })).toBeInTheDocument();
     view.unmount();
     f.mockResolvedValue({ cluster: { ...CLUSTER, api_address: "", nodes: 2 } });

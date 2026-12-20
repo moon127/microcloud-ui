@@ -3,13 +3,13 @@ import { useNavigate } from "react-router";
 import { fetchInstances, fetchMembers, type Project } from "./api";
 import { instancePath } from "./paths";
 import { useApi } from "./useApi";
+import { useModal } from "./modal";
 import { isMac, isShortcut, match, type Target } from "./jump";
 
 /** Go to a page, an instance, a project or a member by typing part of its name
  *  (D115 U3.18). Opened with Ctrl+K (⌘K) anywhere, or the header's button. */
 export default function JumpBox({ pages, projects, members }: { pages: Target[]; projects: Project[]; members: boolean }) {
   const [open, setOpen] = useState(false);
-  const back = useRef<HTMLElement | null>(null);
   const mac = isMac();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -22,26 +22,20 @@ export default function JumpBox({ pages, projects, members }: { pages: Target[];
         return;
       }
       e.preventDefault();
-      back.current = document.activeElement as HTMLElement | null;
       setOpen(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const close = () => {
-    setOpen(false);
-    back.current?.focus?.();
-  };
+  // the box gives the focus back itself (useModal)
+  const close = () => setOpen(false);
   return (
     <>
       <button
         type="button"
         className="jump-open"
         aria-keyshortcuts={mac ? "Meta+K" : "Control+K"}
-        onClick={(e) => {
-          back.current = e.currentTarget;
-          setOpen(true);
-        }}
+        onClick={() => setOpen(true)}
       >
         Go to… <kbd>{mac ? "⌘K" : "Ctrl+K"}</kbd>
       </button>
@@ -52,6 +46,8 @@ export default function JumpBox({ pages, projects, members }: { pages: Target[];
 
 function Box({ pages, projects, members, onClose }: { pages: Target[]; projects: Project[]; members: boolean; onClose: () => void }) {
   const navigate = useNavigate();
+  const box = useRef<HTMLDivElement>(null);
+  useModal(box, onClose);
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
   const id = useId();
@@ -81,18 +77,9 @@ function Box({ pages, projects, members, onClose }: { pages: Target[]; projects:
     navigate(t.to);
   };
   return (
-    <div
-      className="backdrop"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-      // Escape from anywhere in it; Tab stays in it, the one field (review)
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          onClose();
-        } else if (e.key === "Tab") e.preventDefault();
-      }}
-    >
-      <div role="dialog" aria-modal="true" aria-label="Go to" className="dialog jump">
+    // Escape from anywhere, Tab kept inside, focus given back: useModal (D115 U4.20)
+    <div className="backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={box} role="dialog" aria-modal="true" aria-label="Go to" className="dialog jump">
         <input
           autoFocus
           role="combobox"

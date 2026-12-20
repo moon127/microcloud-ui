@@ -10,6 +10,14 @@ type Level = "ok" | "warn" | "bad" | "unknown";
 
 /** One answer to "is everything all right?" (D115 U2.8): a tile per area, in words as well
  *  as colour, each linking to where the detail is. Hidden where there's nothing to say. */
+// the state as a sign and a word, not by the border's colour alone (D115 U4.20)
+const MARK: Record<Level, { sign: string; word: string }> = {
+  ok: { sign: "✓", word: "fine" },
+  warn: { sign: "!", word: "needs a look" },
+  bad: { sign: "✗", word: "problem" },
+  unknown: { sign: "?", word: "unknown" },
+};
+
 export default function HealthStrip() {
   const access = useAccess();
   const kube = useKubernetes() && access.cluster;
@@ -127,15 +135,27 @@ export default function HealthStrip() {
           {/* the label and text read as "Members: all 3 online" (review) */}
           {t.to ? (
             <Link to={t.to} className={`tile ${t.level}`}>
-              <span className="tile-label">{t.label}</span>
+              <span className="tile-label">
+                <span className="tile-mark" aria-hidden="true">
+                  {MARK[t.level].sign}
+                </span>{" "}
+                {t.label}
+              </span>
               <span className="visually-hidden">:</span>{" "}
               <span className="tile-text">{t.text}</span>
+              <span className="visually-hidden">, {MARK[t.level].word}</span>
             </Link>
           ) : (
             <span className={`tile ${t.level}`}>
-              <span className="tile-label">{t.label}</span>
+              <span className="tile-label">
+                <span className="tile-mark" aria-hidden="true">
+                  {MARK[t.level].sign}
+                </span>{" "}
+                {t.label}
+              </span>
               <span className="visually-hidden">:</span>{" "}
               <span className="tile-text">{t.text}</span>
+              <span className="visually-hidden">, {MARK[t.level].word}</span>
             </span>
           )}
         </li>

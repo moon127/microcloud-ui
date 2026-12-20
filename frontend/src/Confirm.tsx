@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useModal } from "./modal";
 
 interface Props {
   title: string;
@@ -14,16 +15,19 @@ interface Props {
   onCancel: () => void;
 }
 
-/** A small modal confirmation; Escape cancels, focus starts on Cancel. */
+/** A small modal confirmation: focus starts on Cancel and stays inside; Escape cancels from
+ *  anywhere; focus goes back where it was afterwards (D115 U4.20). */
 export default function Confirm({ title, children, confirmLabel, danger, confirmDisabled, typeToConfirm, onConfirm, onCancel }: Props) {
   const cancel = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useModal(box, onCancel);
   const [typed, setTyped] = useState("");
   const typedId = useId();
   const typedOk = !typeToConfirm || typed === typeToConfirm;
   useEffect(() => cancel.current?.focus(), []);
   return (
-    <div className="backdrop" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="dialog">
+    <div className="backdrop">
+      <div ref={box} role="dialog" aria-modal="true" aria-label={title} className="dialog">
         <h2>{title}</h2>
         {children}
         {typeToConfirm && (

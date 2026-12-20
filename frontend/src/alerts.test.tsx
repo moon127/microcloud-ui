@@ -65,11 +65,11 @@ describe("Alerts page (D91)", () => {
     expect(screen.getByText("Acked").closest("tr")).toHaveTextContent("by bob");
     fireEvent.click(within(row).getByRole("button", { name: "Acknowledge" }));
     expect(ack).toHaveBeenCalledWith(1);
-    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    fireEvent.click(screen.getByRole("tab", { name: "History" }));
     expect(await screen.findByText("Old one")).toBeInTheDocument();
     expect(screen.getByText("Old one").closest("tr")).toHaveTextContent("(after 1h");
     expect(list).toHaveBeenCalledWith("history");
-    fireEvent.click(screen.getByRole("button", { name: "LXD warnings" }));
+    fireEvent.click(screen.getByRole("tab", { name: "LXD warnings" }));
     expect(await screen.findByText("No warnings.")).toBeInTheDocument();
   });
 
@@ -80,7 +80,7 @@ describe("Alerts page (D91)", () => {
       s: session({ user: { username: "p", role: "project", grants: { web: "admin", lab: "viewer" } } }),
     });
     expect(await screen.findByText("c1 ran out of memory")).toBeInTheDocument(); // lxd tab unknown: active
-    expect(screen.queryByRole("button", { name: "LXD warnings" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "LXD warnings" })).toBeNull();
     expect(within(screen.getByText("c1 ran out of memory").closest("tr")!).getByRole("button", { name: "Acknowledge" })).toBeInTheDocument();
     expect(screen.getByText("lab one").closest("tr")).toHaveTextContent("–");
   });

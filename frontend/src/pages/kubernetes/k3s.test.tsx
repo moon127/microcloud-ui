@@ -71,7 +71,7 @@ describe("k3s clusters (D102)", () => {
     expect(ready).toHaveTextContent("– DNS for Let's Encrypt certificates (optional)");
     expect(screen.getByText(/Choose a project first/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Set up addresses" }));
-    expect(screen.getByRole("button", { name: "Addresses and DNS" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("tab", { name: "Addresses and DNS" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("region", { name: "Create a cluster" })).toBeNull();
   });
 
@@ -245,9 +245,9 @@ describe("k3s clusters (D102)", () => {
     expect(nodes).toHaveTextContent("Ready, v1.37.2+k3s1");
     expect(nodes).toHaveTextContent("not Ready");
     expect(screen.getByText("https://192.0.2.20:6443")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "kubectl" })); // the page's tabs (U2.10)
+    fireEvent.click(screen.getByRole("tab", { name: "kubectl" })); // the page's tabs (U2.10)
     expect(await screen.findByRole("link", { name: "The cluster's admin kubeconfig" })).toHaveAttribute("href", "/api/kubernetes/projects/lab/cluster/kubeconfig");
-    fireEvent.click(screen.getByRole("button", { name: "Maintenance" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Maintenance" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete the cluster" }));
     const d = within(screen.getByRole("dialog"));
     fireEvent.click(d.getByLabelText(/Keep its volumes/)); // off: they go too
@@ -276,7 +276,7 @@ describe("k3s clusters (D102)", () => {
     const up = vi.spyOn(api, "upgradeCluster").mockResolvedValue({ status: "upgrading" });
     const view = at();
     expect(await screen.findByText(/k3s v1.38.2\+k3s1 is available: see/)).toBeInTheDocument(); // said on Overview
-    fireEvent.click(screen.getByRole("button", { name: "Maintenance" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Maintenance" }));
     const box = within(await screen.findByRole("region", { name: "Upgrades" }));
     expect(box.getByText(/k3s v1.38.2\+k3s1 available/)).toBeInTheDocument();
     fireEvent.click(box.getByRole("button", { name: "Upgrade to v1.38.2+k3s1" }));
@@ -296,16 +296,16 @@ describe("k3s clusters (D102)", () => {
     expect(await screen.findByText(/being upgraded/)).toBeInTheDocument();
     expect(screen.getByText(/draining dev-2…/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Upgrade to/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Maintenance" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Maintenance" }));
     expect(screen.queryByRole("button", { name: /Upgrade to/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete the cluster" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "kubectl" }));
+    fireEvent.click(screen.getByRole("tab", { name: "kubectl" }));
     expect(await screen.findByRole("link", { name: "The cluster's admin kubeconfig" })).toBeInTheDocument();
     v2.unmount();
     // one node: not drained, and the API's pause said
     vi.spyOn(api, "fetchCluster").mockResolvedValue({ cluster: { ...CLUSTER, nodes: 1, upgrades: ["v1.37.4+k3s1"] } });
     const v3 = at();
-    fireEvent.click(await screen.findByRole("button", { name: "Maintenance" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Maintenance" }));
     fireEvent.click(await screen.findByRole("button", { name: "Upgrade to v1.37.4+k3s1" }));
     const d1 = within(screen.getByRole("dialog"));
     expect(d1.queryByText(/drained/)).toBeNull();

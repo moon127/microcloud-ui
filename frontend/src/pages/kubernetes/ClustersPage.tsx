@@ -1,4 +1,6 @@
 import { useState } from "react";
+import Tabs from "../../Tabs";
+import { tabPanel } from "../../tabPanel";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useActions } from "../../actions";
 import { fetchProjects } from "../../api";
@@ -36,15 +38,19 @@ export default function ClustersPage() {
         One cluster per project. See the guide, docs/KUBERNETES.md.
       </p>
       {access.clusterAdmin && (
-        <nav className="tabs" aria-label="Kubernetes sections">
-          <button type="button" aria-pressed={!setup} onClick={() => tab("")}>
-            Clusters
-          </button>
-          <button type="button" aria-pressed={setup} onClick={() => tab("setup")}>
-            Addresses and DNS
-          </button>
-        </nav>
+        <Tabs
+          name="kubernetes"
+          label="Kubernetes sections"
+          tabs={[
+            { id: "clusters", label: "Clusters" },
+            { id: "setup", label: "Addresses and DNS" },
+          ]}
+          current={setup ? "setup" : "clusters"}
+          onSelect={(id) => tab(id === "setup" ? "setup" : "")}
+        />
       )}
+      {/* a panel of the tabs only where there are tabs (cluster admins) */}
+      <div {...(access.clusterAdmin ? tabPanel("kubernetes", setup ? "setup" : "clusters") : {})}>
       {setup ? (
         <>
           <Pools projects={(projects.data ?? []).map((p) => p.name)} />
@@ -120,6 +126,7 @@ export default function ClustersPage() {
           )}
         </>
       )}
+      </div>
     </>
   );
 }

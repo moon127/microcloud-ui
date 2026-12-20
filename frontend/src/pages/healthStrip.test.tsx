@@ -38,9 +38,14 @@ describe("the Overview's health strip (D115 U2.8)", () => {
     expect(await within(tile("Ceph")).findByText("Warning (HEALTH_WARN)")).toBeInTheDocument();
     expect(tile("Ceph")).toHaveClass("warn");
     expect(within(tile("OVN")).getByText("1 network, gateways up")).toBeInTheDocument();
-    expect(tile("Members")).toHaveAccessibleName("Members: m2 evacuated");
+    // the state in a word and a sign as well as the colour (D115 U4.20)
+    expect(tile("Members")).toHaveAccessibleName("Members: m2 evacuated, needs a look");
+    expect(within(tile("Members")).getByText("!")).toHaveAttribute("aria-hidden", "true");
     expect(await within(tile("Alerts")).findByText("1 critical, 2 warning")).toBeInTheDocument();
     expect(tile("Alerts")).toHaveClass("bad");
+    expect(tile("Alerts")).toHaveAccessibleName("Alerts: 1 critical, 2 warning, problem");
+    expect(within(tile("Alerts")).getByText("✗")).toBeInTheDocument();
+    expect(within(tile("OVN")).getByText("✓")).toBeInTheDocument();
     expect(screen.queryByText("Disaster recovery")).toBeNull(); // off
     expect(screen.queryByText("Kubernetes")).toBeNull();
   });

@@ -39,10 +39,10 @@ describe("SettingsPage (D87)", () => {
     vi.spyOn(api, "fetchCephMaintenanceSetting").mockReturnValue(new Promise(() => {}));
     vi.spyOn(api, "fetchReplicationSetting").mockReturnValue(new Promise(() => {}));
     const a = renderAt(<SettingsPage />, { url: "/settings" });
-    const tabs = within(screen.getByRole("navigation", { name: "Settings sections" }));
-    expect(tabs.getByRole("button", { name: "General" })).toHaveAttribute("aria-pressed", "true");
+    const tabs = within(screen.getByRole("tablist", { name: "Settings sections" }));
+    expect(tabs.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("region", { name: "General" })).toBeInTheDocument();
-    fireEvent.click(tabs.getByRole("button", { name: "Features (beta)" }));
+    fireEvent.click(tabs.getByRole("tab", { name: "Features (beta)" }));
     expect(await screen.findByRole("region", { name: "Kubernetes" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "General" })).toBeNull();
     a.unmount();

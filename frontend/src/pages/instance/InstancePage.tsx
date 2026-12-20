@@ -1,4 +1,6 @@
 import { useState } from "react";
+import Tabs from "../../Tabs";
+import { tabPanel } from "../../tabPanel";
 import { useParams, useSearchParams } from "react-router";
 import { fetchInstance } from "../../api";
 import { useActions } from "../../actions";
@@ -87,26 +89,17 @@ export default function InstancePage() {
         </p>
       )}
       {inst && <Actions inst={inst} onTerminal={() => show("console", "terminal")} />}
-      <nav className="tabs" aria-label="Instance sections">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            aria-pressed={t.id === tab}
-            onClick={() => show(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
-      {tab === "overview" && <Graphs project={project} name={name} />}
-      {tab === "config" && inst && <ConfigTab inst={inst} />}
-      {tab === "console" && inst && <ConsoleTab key={`${inst.status}:${agentDown(inst)}`} inst={inst} />}
-      {tab === "files" && inst && <FilesTab inst={inst} />}
-      {tab === "snapshots" && inst && <SnapshotsTab inst={inst} />}
-      {tab === "backups" && inst && <BackupsTab inst={inst} />}
-      {tab === "host" && inst && <HostDevicesTab inst={inst} />}
-      {tab === "logs" && <LogsTab project={project} name={name} />}
+      <Tabs name="instance" label="Instance sections" tabs={tabs} current={tab} onSelect={(id) => show(id)} />
+      <div {...tabPanel("instance", tab)}>
+        {tab === "overview" && <Graphs project={project} name={name} />}
+        {tab === "config" && inst && <ConfigTab inst={inst} />}
+        {tab === "console" && inst && <ConsoleTab key={`${inst.status}:${agentDown(inst)}`} inst={inst} />}
+        {tab === "files" && inst && <FilesTab inst={inst} />}
+        {tab === "snapshots" && inst && <SnapshotsTab inst={inst} />}
+        {tab === "backups" && inst && <BackupsTab inst={inst} />}
+        {tab === "host" && inst && <HostDevicesTab inst={inst} />}
+        {tab === "logs" && <LogsTab project={project} name={name} />}
+      </div>
     </>
   );
 }

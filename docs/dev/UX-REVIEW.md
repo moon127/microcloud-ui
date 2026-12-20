@@ -85,7 +85,7 @@ any change. Tick items off here as they land.
 
 - [x] U4.19 **Contrast:** the deeper orange (2) where text sits on it (light `#c7441a`,
   4.9:1 with white; dark to match); muted text checked in both themes.
-- [ ] U4.20 **Dialogs and tabs:** native modal dialogs (focus kept inside, Escape anywhere,
+- [x] U4.20 **Dialogs and tabs:** native modal dialogs (focus kept inside, Escape anywhere,
   focus returned), tabs as `tablist`, status not by colour alone.
 - [ ] U4.21 **Narrow screens (5):** Alerts, the Overview and an instance's page usable on a
   phone; the sidebar collapses and tables scroll inside themselves; tablets get as much as

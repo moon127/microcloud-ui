@@ -44,6 +44,7 @@ describe.each([
     ["links", t.accent, t.bg],
     ["errors", t.error, t.bg],
     ["warnings", t.warning, t.bg],
+    ["ok (the health tiles' ✓)", t.ok, t.bg],
     ["white on a primary button", "#ffffff", t["accent-fill"]],
     ["a critical badge", t["on-error"], t.error],
     ["a warning badge", t["on-warning"], t.warning],

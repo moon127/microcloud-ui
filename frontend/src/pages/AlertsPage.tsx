@@ -1,4 +1,6 @@
 import { Link, useSearchParams } from "react-router";
+import Tabs from "../Tabs";
+import { tabPanel } from "../tabPanel";
 import { ackAlert, fetchAlerts, type AlertRow } from "../api";
 import { useAccess } from "../access";
 import { useActions } from "../actions";
@@ -37,25 +39,22 @@ export default function AlertsPage() {
           "Where your projects' alerts are sent: the Notifications section on each project's page."
         )}
       </p>
-      <nav className="tabs" aria-label="Alert sections">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            aria-pressed={t.id === tab}
-            onClick={() => {
-              const next = new URLSearchParams(params);
-              next.set("tab", t.id);
-              setParams(next);
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
-      {tab === "active" && <AlertTable state="active" />}
-      {tab === "history" && <AlertTable state="history" />}
-      {tab === "lxd" && <WarningsPage embedded />}
+      <Tabs
+        name="alerts"
+        label="Alert sections"
+        tabs={tabs}
+        current={tab}
+        onSelect={(id) => {
+          const next = new URLSearchParams(params);
+          next.set("tab", id);
+          setParams(next);
+        }}
+      />
+      <div {...tabPanel("alerts", tab)}>
+        {tab === "active" && <AlertTable state="active" />}
+        {tab === "history" && <AlertTable state="history" />}
+        {tab === "lxd" && <WarningsPage embedded />}
+      </div>
     </>
   );
 }
