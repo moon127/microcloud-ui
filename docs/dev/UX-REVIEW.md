@@ -83,7 +83,7 @@ any change. Tick items off here as they land.
 
 ## U4: polish and accessibility
 
-- [ ] U4.19 **Contrast:** the deeper orange (2) where text sits on it (light `#c7441a`,
+- [x] U4.19 **Contrast:** the deeper orange (2) where text sits on it (light `#c7441a`,
   4.9:1 with white; dark to match); muted text checked in both themes.
 - [ ] U4.20 **Dialogs and tabs:** native modal dialogs (focus kept inside, Escape anywhere,
   focus returned), tabs as `tablist`, status not by colour alone.
