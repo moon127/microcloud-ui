@@ -22,7 +22,7 @@ describe("Kubernetes, part of the app as a beta (D105)", () => {
     vi.spyOn(api, "fetchDns").mockResolvedValue({ dns: null });
     renderAt(<AppRoutes />, { url: "/kubernetes" });
     expect(await screen.findByRole("heading", { name: /Kubernetes/ })).toHaveTextContent("beta");
-    const link = screen.getByRole("link", { name: /^Kubernetes/ });
+    const link = screen.getByRole("link", { name: /^Kubernetes\s*beta/ });
     expect(link).toHaveTextContent("beta");
     expect(link).toHaveAttribute("title", expect.stringMatching(/^Beta/));
     expect(link).not.toHaveTextContent("experimental");

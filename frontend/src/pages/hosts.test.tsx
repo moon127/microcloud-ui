@@ -106,7 +106,8 @@ describe("HostsSection", () => {
     expect(within(gw3).getByText(/Offline/).tagName).toBe("STRONG"); // not a live alert (D115 U4.23)
     expect(gw3).toHaveTextContent("12 vCPU, 20.0 / 32.0 GiB");
     expect(screen.getByText("node_exporter on gw-3: HTTP 401: check username/password")).toHaveAttribute("role", "alert");
-    expect(screen.getByText(/No node_exporter on gw-2:/)).toHaveTextContent("docs/HOST-METRICS.md");
+    // the guide online, not a path in a repository the install doesn't have (D115 docs review)
+    expect(screen.getByRole("link", { name: /^Host metrics/ })).toHaveAttribute("href", expect.stringMatching(/docs\/HOST-METRICS\.md$/));
   });
 
   it("node_exporter quirks, off, loading and errors", async () => {

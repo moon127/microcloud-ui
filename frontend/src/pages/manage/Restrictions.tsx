@@ -2,6 +2,7 @@
  * which applies once ``restricted=true``. Allowing a "host" value lets the project's users
  * reach the host, which D81's operator and admin grants rely on LXD to prevent. */
 
+import DocLink from "../../DocLink";
 import { useState } from "react";
 import RestrictedHelp from "../../RestrictedHelp";
 import { DEVICE_KEYS, hostRoutes, KEYS, PATHS } from "./restrictionKeys";
@@ -88,7 +89,7 @@ export default function Restrictions({
         {restricted && others.length > 0 && (
           <p role="alert">
             Allowed here: {others.join(", ")}. These let the project&apos;s users reach the host, so its operators and admins
-            effectively have the host too (<code>docs/USERS.md</code>).
+            effectively have the host too (see <DocLink page="USERS.md#preparing-a-project">Preparing a project</DocLink> in the guide).
           </p>
         )}
         {restricted && devices.length > 0 && (

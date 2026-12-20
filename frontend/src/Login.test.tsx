@@ -20,7 +20,7 @@ describe("Login", () => {
     expect(hint).toHaveTextContent("sudo mcui user add admin --role admin");
     expect(hint).toHaveTextContent("sudo podman exec -it mcui mcui user add admin --role admin");
     expect(hint).toHaveTextContent("Everyone else gets an account from an admin.");
-    expect(screen.getByRole("link", { name: "Getting started" })).toHaveAttribute("href", expect.stringMatching(/docs\/GETTING-STARTED\.md$/));
+    expect(screen.getByRole("link", { name: "Getting started (opens in a new tab)" })).toHaveAttribute("href", expect.stringMatching(/docs\/GETTING-STARTED\.md$/));
     a.unmount();
     // once there's an account, it's for nobody signing in here; an older server: no hint
     setup.mockResolvedValue({ first_run: false });

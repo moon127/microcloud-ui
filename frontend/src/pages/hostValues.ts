@@ -1,7 +1,5 @@
 import type { Host } from "../api";
 
-export const HOST_METRICS_DOC = "docs/HOST-METRICS.md";
-
 /** Memory in use: node_exporter's (total - available) when there, else LXD's
  * total - free - buffers, which still counts page cache (an overestimate). */
 export function hostMemory(h: Host): { used: number; total: number; estimated: boolean } | null {

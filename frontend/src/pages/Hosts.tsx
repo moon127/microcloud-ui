@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
+import DocLink from "../DocLink";
 import More from "../More";
 import { Link } from "react-router";
 import { fetchHosts, type Host } from "../api";
 import { formatBytes, formatNumber, formatPair, formatPercent, formatRate } from "../format";
 import Gauge from "../Gauge";
 import { useApi } from "../useApi";
-import { HOST_METRICS_DOC, hostMemory } from "./hostValues";
+import { hostMemory } from "./hostValues";
 
 const REFRESH_MS = 15_000;
 
@@ -245,7 +246,7 @@ function NodeNote({ hosts, enabled }: { hosts: Host[]; enabled: boolean }) {
       {missing.length > 0 && (
         <p className="muted">
           No node_exporter on {missing.join(", ")}: CPU is shown as load per CPU and memory (≈) includes page cache.
-          Install it for real CPU, memory, disk and pressure figures ({HOST_METRICS_DOC}).
+          Install it for real CPU, memory, disk and pressure figures (see <DocLink page="HOST-METRICS.md">Host metrics</DocLink> in the guide).
         </p>
       )}
     </>

@@ -70,4 +70,9 @@ describe("a project's restrictions (D115 U4.22)", () => {
     c.rerender(<Restrictions config={{ restricted: "true", "restricted.devices.usb": "allow" }} onChange={() => {}} disabled={false} />);
     expect(fold().open).toBe(true);
   });
+
+  it("links the guide's section on preparing a project when a choice reaches the host (D115 docs review)", () => {
+    render(<Restrictions config={{ restricted: "true", "restricted.containers.nesting": "allow" }} onChange={() => {}} disabled={false} />);
+    expect(screen.getByRole("link", { name: /^Preparing a project/ })).toHaveAttribute("href", expect.stringMatching(/\/docs\/USERS\.md#preparing-a-project$/));
+  });
 });

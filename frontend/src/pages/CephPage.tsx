@@ -1,4 +1,5 @@
 import { useState } from "react";
+import DocLink from "../DocLink";
 import More from "../More";
 import { Link } from "react-router";
 import { fetchCeph, fetchMembers, fetchRbdTop, type CephMon, type CephOsd, type CephState, type RbdMetric, type RbdRow } from "../api";
@@ -49,14 +50,14 @@ export default function CephPage() {
       {error && <p role="alert">{error}</p>}
       {data && !data.enabled && (
         <p>
-          Ceph metrics are turned off (<code>[ceph] enabled = false</code>). See <code>docs/CEPH-METRICS.md</code>.
+          Ceph metrics are turned off (<code>[ceph] enabled = false</code>). See <DocLink page="CEPH-METRICS.md">Ceph metrics</DocLink> in the guide.
         </p>
       )}
       {data?.enabled && !data.ok && (
         <>
           <p role="alert">No data from ceph-mgr: {data.error}</p>
           <p className="muted">
-            Check that the mgr <code>prometheus</code> module is on and port 9283 is reachable (<code>docs/CEPH-METRICS.md</code>).
+            Check that the mgr <code>prometheus</code> module is on and port 9283 is reachable (<DocLink page="CEPH-METRICS.md">Ceph metrics</DocLink> in the guide).
           </p>
         </>
       )}
@@ -367,7 +368,7 @@ function HostFill({ hosts, replicas }: { hosts: Host[]; replicas: number }) {
         <p className="muted">
           With {hosts.length} hosts and {replicas} copies, each host holds a full copy (with MicroCeph's default rule,
           which puts copies on different hosts once it has three), so the fullest host sets the limit and the extra space on {bigger.join(", ")} can't be used. Each pool's
-          Available, below, is Ceph's estimate of what more fits; see <code>docs/CEPH-METRICS.md</code> on balancing.
+          Available, below, is Ceph's estimate of what more fits; see <DocLink page="CEPH-METRICS.md#balance-and-capacity">Balance and capacity</DocLink> in the guide.
         </p>
       )}
     </>
@@ -537,7 +538,7 @@ function PerfCountersHint() {
       This Ceph doesn't export OSD performance counters (Ceph Tentacle's default), so OSD used and size and the
       per-operation latency graphs are hidden. To show them, on a member:{" "}
       <code>sudo ceph config set mgr mgr/prometheus/exclude_perf_counters false</code>, then restart the mgr (
-      <code>sudo snap restart microceph.mgr</code>); see <code>docs/CEPH-METRICS.md</code>.
+      <code>sudo snap restart microceph.mgr</code>); see <DocLink page="CEPH-METRICS.md">Ceph metrics</DocLink> in the guide.
     </p>
   );
 }
@@ -580,7 +581,7 @@ function Rbd({ range }: { range: number }) {
   return (
     <section aria-label="Busiest disks">
       <h2>Busiest instance disks and volumes</h2>
-      <p className="muted">Per RBD image, averaged over the range (needs <code>rbd_stats_pools</code>, see docs/CEPH-METRICS.md).</p>
+      <p className="muted">Per RBD image, averaged over the range (needs <code>rbd_stats_pools</code>, see <DocLink page="CEPH-METRICS.md">Ceph metrics</DocLink> in the guide).</p>
       <label className="field">
         Show
         <select value={metric} onChange={(e) => setMetric(e.target.value as RbdMetric)}>

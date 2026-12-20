@@ -16,7 +16,9 @@ The bundle installs microcloud-ui as a systemd service on Ubuntu 26.04 or 24.04 
 22.04: use the container image there). It is an
 **offline bundle**: one tarball with the program, the web UI and every Python
 dependency. The target machine needs only `python3`, `python3-venv` and `openssl`
-from Ubuntu, and never contacts PyPI.
+from Ubuntu, and never contacts PyPI. The UI's links to this guide open it on GitHub, at
+your version's tag; on a closed network, the same pages are the `docs/` folder of that
+release's source.
 
 For a development setup, see [DEVELOPMENT.md](dev/DEVELOPMENT.md) instead. New to it?
 [Getting started](GETTING-STARTED.md) is the short version of this guide.

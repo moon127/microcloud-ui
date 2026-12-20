@@ -1,4 +1,5 @@
 import { useState } from "react";
+import DocLink from "../../DocLink";
 import More from "../../More";
 import Tabs from "../../Tabs";
 import { tabPanel } from "../../tabPanel";
@@ -36,7 +37,7 @@ export default function ClustersPage() {
       </h1>
       <p className="muted">
         k3s clusters on this MicroCloud: VMs in a project, Ceph volumes through LXD, the API on an OVN load balancer.
-        One cluster per project. See the guide, docs/KUBERNETES.md.
+        One cluster per project. See the <DocLink page="KUBERNETES.md">Kubernetes guide</DocLink>.
       </p>
       {access.clusterAdmin && (
         <Tabs

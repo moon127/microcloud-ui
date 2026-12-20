@@ -13,6 +13,7 @@ examples.
 | Guide | What's in it |
 |---|---|
 | [Getting started](GETTING-STARTED.md) | Install, let it into LXD, sign in: the short version |
+| [Using the UI](USING-THE-UI.md) | Notifications of your changes, phones and tablets, the keyboard |
 | [Running it in production](DEPLOY.md) | Where to run it, the Ubuntu bundle and the container image, HTTPS, reverse proxies, backups, upgrades, troubleshooting |
 | [Configuration](CONFIGURATION.md) | Every setting in the config file, and those kept on the Settings page |
 | [LXD certificates](LXD-CREDENTIALS.md) | Making microcloud-ui's certificates and trusting them in LXD, a read-only start, a separate metrics port, revoking |

@@ -1,4 +1,5 @@
 import { useParams } from "react-router";
+import DocLink from "../DocLink";
 import { memberLevel } from "../statusLevel";
 import Status from "../Status";
 import { useState } from "react";
@@ -28,7 +29,6 @@ import MetricPanel from "../chart/MetricPanel";
 import { cpuModeSeries, nonZero, usedPercentSeries, type PanelQuery } from "../chart/panel";
 import { add, subtract } from "../chart/series";
 import { formatBytes, formatDuration, formatNumber, formatPercent, formatRate } from "../format";
-import { HOST_METRICS_DOC } from "./hostValues";
 import { evacuationRisks, membersOut, mixedCpus, restoreRisks, votersLeft } from "./evacuation";
 import { useRange } from "../range";
 import RangePicker from "../RangePicker";
@@ -64,7 +64,12 @@ export default function MemberPage() {
       {node && !node.ok && (
         <p className={node.absent ? "muted" : undefined} role={node.absent ? undefined : "alert"}>
           {node.absent
-            ? `No node_exporter on this host: host CPU %, disk and pressure graphs need it (${HOST_METRICS_DOC}).`
+            ? (
+                <>
+                  No node_exporter on this host: host CPU %, disk and pressure graphs need it (see{" "}
+                  <DocLink page="HOST-METRICS.md">Host metrics</DocLink> in the guide).
+                </>
+              )
             : `node_exporter: ${node.error}`}
         </p>
       )}

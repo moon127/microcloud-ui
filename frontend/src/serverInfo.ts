@@ -15,6 +15,7 @@ let experimental: string[] = [];
 let kubernetes = false;
 let cephMaintenance = false;
 let replication = false;
+let version = "";
 let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
@@ -30,6 +31,7 @@ function load() {
       kubernetes = !!h.kubernetes;
       cephMaintenance = !!h.ceph_maintenance;
       replication = !!h.replication;
+      version = h.version ?? "";
       setInstanceName(h.name ?? DEFAULT_NAME);
     })
     .catch(() => undefined); // the default will do
@@ -43,7 +45,21 @@ export function resetInstanceName() {
   kubernetes = false;
   cephMaintenance = false;
   replication = false;
+  version = "";
   setInstanceName(DEFAULT_NAME);
+}
+
+/** The git ref of the running version's guide: its release tag, or main for a development
+ *  build (or before the server has said), as the bundle's README links it (D115 review). */
+export const docsRef = (v: string) => (!v || v.includes("dev") ? "main" : `v${v}`);
+
+/** The guide's base URL for the version this server runs. */
+export function useDocsBase(): string {
+  const v = useSyncExternalStore(subscribe, () => version);
+  useEffect(() => {
+    void load();
+  }, []);
+  return `https://github.com/moon127/microcloud-ui/blob/${docsRef(v)}/docs/`;
 }
 
 /** "Home lab · microcloud-ui", or just "microcloud-ui" when it hasn't been named. */

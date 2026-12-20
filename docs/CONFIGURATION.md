@@ -210,7 +210,7 @@ metrics URL is built from that member's address plus the metrics port:
 | `port = 8443` (default) | Scrape `/1.0/metrics` on the normal API port. Works with no LXD changes. |
 | `port = 8444` | Scrape the dedicated listener created with `core.metrics_address` (see `docs/LXD-CREDENTIALS.md` §5). Must be enabled on **every** member. |
 | `[metrics.member_overrides]` | Optional per-member URL, for members that differ, e.g. `node-2 = "https://10.0.0.12:9444"` |
-| `fallback_to_api_port = true` | If the metrics port refuses connections, retry on 8443 and say so on the member's page (default `false`) |
+| `fallback_to_api_port = true` | If the metrics port refuses connections, retry on 8443 and flag it in the Overview's member list and on the member's page (default `false`) |
 
 The same `server_cert` and `server_name` are used for verification on both
 ports. `mcui check` reports, for each member, which port answered, whether the

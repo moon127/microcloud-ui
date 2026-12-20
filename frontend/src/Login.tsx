@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import DocLink from "./DocLink";
 import { fetchSetup, fetchSignInProviders, login, loginKeyOptions, loginSecond, type Me, type SecondStep } from "./api";
 import { heading, useInstanceName } from "./serverInfo";
 import { getKey, keyError, keysSupported, keysUnsupportedReason } from "./webauthn";
@@ -196,9 +197,7 @@ export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
         Setting up microcloud-ui? The first admin account is made on its machine:{" "}
         <code>sudo mcui user add admin --role admin</code>, or in the container{" "}
         <code>sudo podman exec -it mcui mcui user add admin --role admin</code> (
-        <a href="https://github.com/moon127/microcloud-ui/blob/main/docs/GETTING-STARTED.md" target="_blank" rel="noreferrer">
-          Getting started
-        </a>
+        <DocLink page="GETTING-STARTED.md">Getting started</DocLink>
         ). Everyone else gets an account from an admin.
       </p>
       )}

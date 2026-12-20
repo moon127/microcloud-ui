@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import Confirm from "./Confirm";
@@ -9,6 +9,9 @@ import { InstanceLink } from "./links";
 import ProjectScope from "./ProjectScope";
 import { StateBadge } from "./pages/replication/ProjectStatus";
 import type { ProjectReplication } from "./api";
+import * as api from "./api";
+import DocLink from "./DocLink";
+import { docsRef, resetInstanceName } from "./serverInfo";
 import SeeAlso from "./SeeAlso";
 import Status from "./Status";
 import { renderAt, session } from "./test/render";
@@ -118,5 +121,18 @@ describe("one look for things that mean the same (D115 U4.23)", () => {
     );
     expect(container.querySelectorAll(".see-also")).toHaveLength(1);
     expect(container.querySelector(".see-also")).toHaveTextContent("See also: A · B");
+  });
+
+  it("links the running version's guide online, in a new tab, and says so (D115 docs review)", async () => {
+    // a release links its own tag; a development build, or before the server says, main
+    expect([docsRef("0.9.0"), docsRef("0.8.1.dev0"), docsRef("")]).toEqual(["v0.9.0", "main", "main"]);
+    resetInstanceName();
+    vi.spyOn(api, "fetchHealth").mockResolvedValue({ version: "0.9.0", name: "microcloud-ui" } as api.Health);
+    render(<DocLink page="HOST-METRICS.md">Host metrics</DocLink>);
+    const a = screen.getByRole("link", { name: "Host metrics (opens in a new tab)" });
+    await waitFor(() => expect(a).toHaveAttribute("href", "https://github.com/moon127/microcloud-ui/blob/v0.9.0/docs/HOST-METRICS.md"));
+    expect(a).toHaveAttribute("target", "_blank");
+    expect(a).toHaveAttribute("rel", "noreferrer");
+    resetInstanceName();
   });
 });

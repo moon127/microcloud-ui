@@ -47,7 +47,7 @@ export const PAGES: {
     wait: "db-primary",
     prepare: async (p) => {
       await p.keyboard.press("ControlOrMeta+k");
-      await p.getByRole("combobox", { name: /^Go to:/ }).fill("db");
+      await p.getByRole("combobox", { name: /^Go to:/ }).fill("db-");
       await p.getByRole("listbox").getByRole("option").first().waitFor();
     },
   },

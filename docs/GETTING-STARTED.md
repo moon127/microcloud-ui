@@ -222,20 +222,23 @@ Have a look round. The menu on the left starts with **Overview** and **Alerts**,
 groups: **Compute**, **Storage**, **Networking** and **Manage**. A **Beta** group appears
 once an admin switches on a beta feature (on **Settings → Features (beta)**).
 
-- **Overview:** a row of health tiles at the top: alerts for everyone; for cluster roles
-  also the members, Ceph and OVN, plus Kubernetes once you have a cluster and disaster
-  recovery once a project is protected. Green is fine; click one that isn't for where it
-  needs a look. Below them, the members, their load, and the busiest instances.
+- **Overview:** a row of health tiles at the top: alerts for everyone; for cluster
+  admins and viewers (you, as `admin`; see the [glossary](GLOSSARY.md)) also the members,
+  Ceph and OVN, plus Kubernetes once you have a cluster and disaster recovery once a
+  project is protected. Green is fine; click one that isn't for where it needs a look.
+  Below them, the members, their load, and the busiest instances. Click a member for its
+  own page: its graphs, its hardware and LXD's details there (how long it's been up, its
+  goroutines, which are LXD's internal tasks, and where its metrics are read).
 - **Alerts:** what's wrong now, with links to where alerts are sent and their rules.
 - **Instances** (under Compute): create, start, stop, open a console or terminal, see
-  graphs. The list shows each running instance's CPU and memory, from the last reading
-  (sort by either to find the busiest). Graphs fill in over the first few minutes, as
-  history is collected.
+  graphs. The list shows each running instance's CPU (as a share of its own CPUs) and
+  memory, from the last reading; sort by either to find the busiest. Graphs fill in over
+  the first few minutes, as history is collected.
 - **Storage pools**, **Custom volumes** and **Ceph** (under Storage): your pools and how
   full each one is on each member; custom volumes, the disks you make yourself and
   attach to instances, and uploaded ISOs; and Ceph's health.
 - **Networks** (under Networking): your networks. OVN's health is on the **OVN
-  overview** page: open it with the link at the top of **Networks**, or from the OVN
+  overview** page: open it from **See also** at the top of **Networks**, or from the OVN
   tile on the Overview.
 - **Projects**, **Users**, **Operations** and **Audit** (under Manage): projects and their
   limits, who can sign in, LXD's running tasks, and who did what.
@@ -244,40 +247,33 @@ once an admin switches on a beta feature (on **Settings → Features (beta)**).
   **Sign-in**, **Features (beta)** (Kubernetes, Ceph maintenance, disaster recovery) and
   **Host devices**.
 
-What you start (creating, starting, copying) shows its progress at the bottom right,
-and the top bar counts what's still going ("⏳ 2 changes running"), so you can carry on
-elsewhere. A success clears itself after a few seconds; pointing at it or tabbing into it
-keeps it. Where there's something new to see (a copy, a new instance), it has **Open**
-and stays longer. A failure, or a success with a warning, stays until you close it.
+### Getting around
 
-To jump straight to a page, an instance or a project (or a member, for cluster roles),
-press **Ctrl+K** (**⌘K** on a Mac), or click **Go to…** at the top, and type part of its
-name: the arrow keys pick one and Enter opens it.
+**Project** at the top picks which LXD [project](GLOSSARY.md) you're looking at: a group
+of instances, volumes and networks with its own limits. With **All projects**, Instances
+lists every project you can see. Pages kept per project (profiles, images, networks,
+custom volumes and the like) can show only one: they show `default` (or your first
+project) and say so under their heading.
+
+To jump straight to a page, an instance or a project (or a member, if you're a cluster
+admin or viewer), press **Ctrl+K** (**⌘K** on a Mac), or click **Go to…** at the top, and
+type part of its name: it matches anywhere in the name, and each match says what it is
+("Instance in web"). The arrow keys pick one, Enter opens it, Escape closes the box.
 
 ![The Go to box, finding instances by part of their name](screenshots/jump.png)
 
-On a phone, or a tablet held upright, the menu folds behind **Menu** at the top. On
-**Alerts** each alert is a block with its **Acknowledge** button, and new alerts pop up at
-the bottom of the screen. The **Overview** and an instance's page fit the width; wider
-tables (hosts, members, the live instances) scroll sideways inside the page: swipe the
-table.
-
-![Alerts on a phone](screenshots/phone-alerts.png)
-
-**Project** at the top picks which project you're looking at. With **All projects**,
-Instances lists every project you can see; pages kept per project (such as profiles,
-images, networks and custom volumes) still show one, and say which.
-
-Long explanations start as one line: **More** (or **What the columns mean**) opens the
-rest. The member's own page has its LXD details (uptime, goroutines, where its metrics are
-read).
-
-From the keyboard: in a page's row of tabs the arrow keys move between them and Enter
-opens one, and a dialog keeps the focus until you close it (Escape cancels it).
+What you start (creating, starting or copying an instance, for example) shows its
+progress at the bottom right, and the bar along the top counts what's still going ("⏳ 2
+changes running"), so you can carry on elsewhere; starting several at once counts them
+off ("3 of 10 done"). The change runs in LXD, so reloading the page doesn't stop it:
+**Operations** (under Manage) shows what's still running.
 
 Click a table's column header to sort by it: **% used** on Ceph's disks, for example,
 puts the fullest first. Sorting and filters stay in the address, so you can bookmark or
 share a filtered list.
+
+More tips (phones and tablets, the keyboard, notifications that stay or go): [Using the
+UI](USING-THE-UI.md).
 
 Some panels stay empty until you switch on two optional extras: **host metrics**
 (each member's disks, memory and network) and **Ceph's metrics** (latency, the busiest

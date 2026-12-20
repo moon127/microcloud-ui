@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import DocLink from "../../DocLink";
 import {
   addChannel,
   deleteChannel,
@@ -59,14 +60,23 @@ const SECURITY: Record<string, string> = {
 };
 const PORTS: Record<string, string> = { starttls: "587", tls: "465", none: "25" };
 const NTFY_TOKEN = "Access token (optional)";
-const HINT: Record<NotifyKind, string> = {
+const HINT: Record<NotifyKind, ReactNode> = {
   slack: "In Slack: an app with Incoming Webhooks, added to the channel. Mattermost's incoming webhooks take the same.",
   discord: "In Discord: the channel's settings, Integrations, Webhooks, New Webhook, Copy Webhook URL.",
   teams: "In Teams: the channel's Workflows, \"Post to a channel when a webhook request is received\"; its URL.",
-  webhook: "A JSON POST to any URL (docs/ALERTS.md has its format).",
+  webhook: (
+    <>
+      A JSON POST to any URL (its format: <DocLink page="ALERTS.md#setting-up-each-kind">Alerts</DocLink> in the guide).
+    </>
+  ),
   telegram: "Make a bot with @BotFather, write to it (or add it to a group), then Find chat.",
   ntfy: "Anyone who knows a topic on a public server can read it: keep the random topic, or use an access token.",
-  smtp: "Your mail server, or a provider's SMTP service (docs/ALERTS.md has the usual settings for Google, Microsoft 365 and others).",
+  smtp: (
+    <>
+      Your mail server, or a provider&apos;s SMTP service (the usual settings for Google, Microsoft 365 and others:{" "}
+      <DocLink page="ALERTS.md#setting-up-each-kind">Alerts</DocLink> in the guide).
+    </>
+  ),
 };
 // what reaches a phone, so a channel for on-call can be chosen by it (D115 U3.16)
 const PHONE: Record<NotifyKind, string> = {
@@ -425,7 +435,7 @@ function ChannelDialog({
         {kind === "smtp" && config.auth === "microsoft" && (
           <p className="muted">
             An app registration with the SMTP.SendAsApp permission, its service principal allowed to send as the mailbox
-            (docs/ALERTS.md has the steps).
+            (the steps: <DocLink page="ALERTS.md#email-with-oauth2">Email with OAuth2</DocLink> in the guide).
           </p>
         )}
         {spec.secrets.filter(shown).map((f) => (
