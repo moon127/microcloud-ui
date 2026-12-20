@@ -22,6 +22,8 @@ export const PAGES: {
   anonymous?: boolean;
   wait?: string;
   full?: boolean;
+  /** a phone or tablet instead of the desktop window (D115 U4.21) */
+  viewport?: { width: number; height: number };
   /** taken as this demo user (default: the admin) */
   user?: string;
   /** experimental features switched on for this shot only (D101) */
@@ -36,6 +38,8 @@ export const PAGES: {
 }[] = [
   { file: "overview.png", path: "/?range=86400", wait: "Hosts", full: true },
   { file: "instances.png", path: "/instances", wait: "db-primary" },
+  // on a phone (D115 U4.21): Alerts, for someone on call
+  { file: "phone-alerts.png", path: "/alerts", wait: "Active", viewport: { width: 390, height: 844 }, full: true },
   // the jump box (D115 U3.18): Ctrl+K (⌘K on a Mac), then part of a name
   {
     file: "jump.png",
@@ -411,6 +415,7 @@ async function main() {
       cephMaintenance = !!page.cephMaintenance;
       replication = !!page.replication;
       const tab = await ctx.newPage();
+      if (page.viewport) await tab.setViewportSize(page.viewport);
       await tab.goto(base.replace(/\/$/, "") + page.path, { waitUntil: "networkidle" });
       if (page.wait) await tab.getByText(page.wait).first().waitFor();
       if (page.prepare) await page.prepare(tab);

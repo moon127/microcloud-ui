@@ -11,7 +11,7 @@ import { featuresOn } from "./experimental";
 import { DEFAULT_NAME, useExperimental, useInstanceName, useKubernetes, useReplication } from "./serverInfo";
 import { ROLE_LABELS } from "./pages/manage/roles";
 import { ActionsContext } from "./actions";
-import { useContext, useMemo } from "react";
+import { useContext, useMemo, useState } from "react";
 import JumpBox from "./JumpBox";
 import type { Target } from "./jump";
 
@@ -66,6 +66,16 @@ export default function Layout() {
   const alerts = useAlertCenter();
   // changes still going, counted in the header (D115 U3.17); none outside the provider
   const running = useContext(ActionsContext)?.running ?? 0;
+  // on a narrow screen the menu folds behind a button (D115 U4.21); any navigation folds it
+  // again, Back and a link to the page it's on included (review: keyed on the path, Back
+  // reopened it)
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAt, setMenuAt] = useState(location);
+  if (location !== menuAt) {
+    setMenuAt(location);
+    setMenuOpen(false);
+  }
   const name = useInstanceName();
   const trying = featuresOn(useExperimental()).flatMap((f) => (f.nav ? [f.nav] : []));
   const kube = useKubernetes();
@@ -110,7 +120,16 @@ export default function Layout() {
           )}
           </strong>
         </Link>
-      <nav aria-label="Main">
+        <button
+          type="button"
+          className="menu-toggle"
+          aria-expanded={menuOpen}
+          aria-controls="main-menu"
+          onClick={() => setMenuOpen(!menuOpen)}
+        >
+          Menu
+        </button>
+      <nav aria-label="Main" id="main-menu" className={menuOpen ? "open" : undefined}>
         {groups.map((g) => (
           // labelled by its visible heading; the first, unheaded, isn't a group (review)
           <div
@@ -129,6 +148,8 @@ export default function Layout() {
                 key={n.to}
                 to={n.to}
                 end={n.end}
+                // from the folded menu, which hides as it goes: the focus to the page, not lost (review)
+                onClick={() => menuOpen && document.getElementById("main")?.focus()}
                 // its own pages below it, but not Custom volumes' (D115 review)
                 className={({ isActive }) => (isActive || (n.also && pathname.startsWith(n.also)) ? "active" : undefined)}
                 title={
@@ -156,7 +177,7 @@ export default function Layout() {
       <header className="topbar">
         <JumpBox pages={pages} projects={projects.data ?? []} members={access.cluster} />
         <label className="project">
-          Project{" "}
+          <span className="label-text">Project</span>{" "}
           <select value={project} onChange={(e) => setProject(e.target.value)}>
             <option value="">All projects</option>
             {(projects.data ?? []).map((p) => (
@@ -195,13 +216,14 @@ export default function Layout() {
   );
 }
 
-const THEME_LABELS: Record<Theme, string> = { system: "System", light: "Light", dark: "Dark" };
+// whole names: on a narrow screen the select's label isn't shown (review)
+const THEME_LABELS: Record<Theme, string> = { system: "System theme", light: "Light theme", dark: "Dark theme" };
 
 function ThemeSelect() {
   const theme = useThemeChoice();
   return (
     <label className="project">
-      Theme{" "}
+      <span className="label-text">Theme</span>{" "}
       <select value={theme} onChange={(e) => applyTheme(e.target.value as Theme)}>
         {THEMES.map((t) => (
           <option key={t} value={t}>

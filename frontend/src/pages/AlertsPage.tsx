@@ -77,27 +77,32 @@ function AlertTable({ state }: { state: "active" | "history" }) {
       {data && data.length === 0 && <p>{active ? "Nothing wrong right now." : "No cleared alerts yet."}</p>}
       {data && data.length > 0 && (
         <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Severity</th>
-                <th>Alert</th>
-                <th>Since</th>
-                <th>{active ? "Acknowledged" : "Cleared"}</th>
+          {/* roles kept: the stacked rows (a phone) may lose a table's in WebKit (review) */}
+          <table className="stack" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader">Severity</th>
+                <th role="columnheader">Alert</th>
+                <th role="columnheader">Since</th>
+                <th role="columnheader">{active ? "Acknowledged" : "Cleared"}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {data.map((a) => (
-                <tr key={a.id} className={`alert-${a.severity}`}>
-                  <td>
+                <tr key={a.id} className={`alert-${a.severity}`} role="row">
+                  <td role="cell">
                     <span className={`badge ${a.severity}`}>{a.severity}</span>
                   </td>
-                  <td>
+                  <td className="wrap" role="cell">
                     {a.link ? <Link to={a.link}>{a.title}</Link> : a.title}
                     <div className="muted">{a.detail}</div>
                   </td>
-                  <td>{when(a.fired_at)}</td>
-                  <td>
+                  <td role="cell">
+                    <span className="stack-label" aria-hidden="true">Since </span>
+                    {when(a.fired_at)}
+                  </td>
+                  <td role="cell">
+                    {!active && <span className="stack-label" aria-hidden="true">Cleared </span>}
                     {active ? (
                       a.ack_by ? (
                         `by ${a.ack_by}`

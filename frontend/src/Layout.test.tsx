@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { Route, Routes } from "react-router";
+import { Route, Routes, useNavigate } from "react-router";
 import { useActions } from "./actions";
 import Layout from "./Layout";
 import RangePicker from "./RangePicker";
@@ -120,4 +120,62 @@ it("counts the changes still going in the header (D115 U3.17)", async () => {
   expect(screen.getByText("⏳")).toHaveAttribute("aria-hidden", "true");
   await act(async () => finish());
   expect(screen.getByText(/1 change running/)).toBeInTheDocument();
+});
+
+it("folds the menu behind a button on a narrow screen, and folds it again on going anywhere (D115 U4.21)", () => {
+  renderAt(
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="*" element={<p>child</p>} />
+      </Route>
+    </Routes>,
+    { url: "/instances" },
+  );
+  const toggle = screen.getByRole("button", { name: "Menu" });
+  const menu = screen.getByRole("navigation", { name: "Main" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle).toHaveAttribute("aria-controls", menu.id);
+  expect(menu).not.toHaveClass("open");
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(menu).toHaveClass("open");
+  fireEvent.click(toggle);
+  expect(menu).not.toHaveClass("open");
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole("link", { name: "Profiles" }));
+  expect(menu).not.toHaveClass("open");
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  // the top bar's selects keep their names (the labels are only hidden from sight there),
+  // and the theme's options say what they are
+  expect(screen.getByRole("combobox", { name: "Project" })).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Theme" })).toHaveDisplayValue("System theme");
+});
+
+it("keeps the menu folded after Back, and folds it on a link to the page it's on (D115 U4.21 review)", () => {
+  function Back() {
+    const go = useNavigate();
+    return (
+      <button type="button" onClick={() => void go(-1)}>
+        back
+      </button>
+    );
+  }
+  renderAt(
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="*" element={<Back />} />
+      </Route>
+    </Routes>,
+    { url: "/instances" },
+  );
+  const toggle = screen.getByRole("button", { name: "Menu" });
+  const menu = screen.getByRole("navigation", { name: "Main" });
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole("link", { name: "Profiles" }));
+  expect(screen.getByRole("main")).toHaveFocus(); // not lost as the menu hides
+  fireEvent.click(screen.getByRole("button", { name: "back" }));
+  expect(menu).not.toHaveClass("open");
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole("link", { name: "Instances" })); // the page it's on
+  expect(menu).not.toHaveClass("open");
 });

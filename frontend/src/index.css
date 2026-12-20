@@ -42,7 +42,7 @@ h2 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; }
 /* a cell's secondary detail, on its own line under the value */
 .sub { display: block; color: var(--muted); font-size: 0.8rem; }
 [role="alert"] { color: var(--error); }
-button, input { font: inherit; }
+button, input, select, textarea { font: inherit; } /* 16px: iOS zooms into smaller fields (review) */
 button { padding: 0.3rem 0.8rem; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
 button[type="submit"] { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
 /* one focus ring for everything focusable: links, selects and the menu too (review) */
@@ -69,11 +69,36 @@ th.num { text-align: right; }
 .sidebar nav a:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 6%, transparent); }
 .sidebar nav a.active { color: var(--fg); border-left-color: var(--brand); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .page { min-width: 0; }
+.menu-toggle { display: none; }
+/* on a phone, a table of a few columns as one block per row: the alert, then when and its
+   button, without scrolling sideways (D115 U4.21) */
+/* a stacked row's labels ("Since", "Cleared"): only where the header row isn't shown */
+.stack-label { display: none; }
+@media (max-width: 600px) {
+  table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  table.stack .stack-label { display: inline; color: var(--muted); }
+  table.stack tr { display: block; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+  table.stack td { display: inline-block; border: 0; padding: 0.15rem 0.5rem; white-space: normal; }
+  table.stack td.wrap { display: block; min-width: 0; }
+  table.stack tr:is(.alert-warning, .alert-critical, .alert-info) td:first-child { border-left: 0; }
+  table.stack tr.alert-warning { border-left: 4px solid var(--warning); }
+  table.stack tr.alert-critical { border-left: 4px solid var(--error); }
+  table.stack tr.alert-info { border-left: 4px solid var(--info); }
+}
 @media (max-width: 900px) {
-  /* narrow screens: the menu above the page, its groups side by side (phones: U4.21) */
+  /* narrow screens (D115 U4.21): the name and a Menu button above the page; the menu, its
+     groups side by side, only when opened */
   .shell { grid-template-columns: minmax(0, 1fr); }
-  .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
-  .sidebar nav { display: flex; flex-wrap: wrap; gap: 0 1rem; padding: 0 1rem; }
+  .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 0.5rem 1rem; }
+  .sidebar .brand { padding: 0; }
+  .menu-toggle { display: inline-block; }
+  .sidebar nav { display: none; width: 100%; flex-wrap: wrap; gap: 0 1rem; padding: 0.5rem 0 0; }
+  .sidebar nav.open { display: flex; }
+  main { padding: 1rem; }
+  .page .topbar { padding: 0.5rem 1rem; gap: 0.5rem 0.75rem; } /* over the rule below */
+  /* the labels of the top bar's selects, read out but not shown; the shortcut hint too */
+  .topbar .label-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  .jump-open kbd { display: none; }
   .nav-group { margin-bottom: 0.25rem; }
   .sidebar nav a, .nav-heading { padding-left: 0.25rem; padding-right: 0.25rem; }
 }
@@ -253,3 +278,20 @@ fieldset.checklist > legend { margin-bottom: 0.25rem; }
 .dialog.jump ul { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 60vh; overflow: auto; }
 .dialog.jump li { padding: 0.35rem 0.5rem; border-radius: 4px; cursor: pointer; display: flex; justify-content: space-between; gap: 1rem; }
 .dialog.jump li.current { background: color-mix(in srgb, #7f7f7f 12%, var(--bg)); box-shadow: inset 3px 0 0 var(--brand); } /* the marker is 3:1 (review) */
+
+/* phones (D115 U4.21 review): new alerts and action toasts at the bottom, full width and
+   out of the way of the top bar; the page leaves room under its end for them; touch-sized
+   controls in the top bar */
+@media (max-width: 600px) {
+  .alert-toasts { top: auto; bottom: 0.5rem; left: 0.5rem; right: 0.5rem; max-width: none; max-height: 40vh; overflow-y: auto; }
+  .toasts { left: 0.5rem; right: 0.5rem; bottom: 0.5rem; max-width: none; }
+  .toast button { min-width: 2rem; min-height: 2rem; }
+  main { padding-bottom: 6rem; }
+  .yaml textarea { font-size: 16px; }
+}
+@media (pointer: coarse) {
+  .topbar :is(button, select, .bell), .sidebar nav a, .menu-toggle { min-height: 2.75rem; }
+  .topbar .bell { display: inline-flex; align-items: center; }
+}
+/* the Overview's top-five cards: a long name wraps rather than widening the page (review) */
+.chart td:first-child { white-space: normal; overflow-wrap: anywhere; }

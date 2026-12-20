@@ -256,6 +256,14 @@ name: the arrow keys pick one and Enter opens it.
 
 ![The Go to box, finding instances by part of their name](screenshots/jump.png)
 
+On a phone, or a tablet held upright, the menu folds behind **Menu** at the top. On
+**Alerts** each alert is a block with its **Acknowledge** button, and new alerts pop up at
+the bottom of the screen. The **Overview** and an instance's page fit the width; wider
+tables (hosts, members, the live instances) scroll sideways inside the page: swipe the
+table.
+
+![Alerts on a phone](screenshots/phone-alerts.png)
+
 From the keyboard: in a page's row of tabs the arrow keys move between them and Enter
 opens one, and a dialog keeps the focus until you close it (Escape cancels it).
 

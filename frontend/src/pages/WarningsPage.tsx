@@ -21,33 +21,38 @@ export default function WarningsPage({ embedded = false }: { embedded?: boolean 
       {data && data.length === 0 && <p>No warnings.</p>}
       {data && data.length > 0 && (
         <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Severity</th>
-                <th>Type</th>
-                <th>Message</th>
-                <th>Member</th>
-                <th>Project</th>
-                <th className="num">Count</th>
-                <th>Last seen</th>
-                <th>Status</th>
-                {admin && <th />}
+          {/* one block per warning on a phone (D115 U4.21 review); the roles kept for WebKit */}
+          <table className="stack" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader">Severity</th>
+                <th role="columnheader">Type</th>
+                <th role="columnheader">Message</th>
+                <th role="columnheader">Member</th>
+                <th role="columnheader">Project</th>
+                <th role="columnheader" className="num">Count</th>
+                <th role="columnheader">Last seen</th>
+                <th role="columnheader">Status</th>
+                {admin && <th role="columnheader" />}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {data.map((w) => (
-                <tr key={w.uuid}>
-                  <td>{w.severity}</td>
-                  <td>{w.type}</td>
-                  <td className="wrap">{w.last_message}</td>
-                  <td>{w.location ?? ""}</td>
-                  <td>{w.project ?? ""}</td>
-                  <td className="num">{w.count}</td>
-                  <td>{new Date(w.last_seen_at).toLocaleString()}</td>
-                  <td>{w.status}</td>
+                <tr key={w.uuid} role="row">
+                  <td role="cell">{w.severity}</td>
+                  <td role="cell">{w.type}</td>
+                  <td role="cell" className="wrap">{w.last_message}</td>
+                  <td role="cell">{w.location && <><span className="stack-label" aria-hidden="true">on </span>{w.location}</>}</td>
+                  <td role="cell">{w.project && <><span className="stack-label" aria-hidden="true">in </span>{w.project}</>}</td>
+                  <td role="cell" className="num">
+                    <span className="stack-label" aria-hidden="true">seen </span>
+                    {w.count}
+                    <span className="stack-label" aria-hidden="true"> times, last </span>
+                  </td>
+                  <td role="cell">{new Date(w.last_seen_at).toLocaleString()}</td>
+                  <td role="cell">{w.status}</td>
                   {admin && (
-                    <td>
+                    <td role="cell">
                       {w.status === "acknowledged" ? (
                         <button type="button" onClick={() => void run(`Reopen warning ${w.type}`, () => setWarningStatus(w.uuid, "new"))}>
                           Reopen

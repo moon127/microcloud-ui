@@ -87,7 +87,7 @@ any change. Tick items off here as they land.
   4.9:1 with white; dark to match); muted text checked in both themes.
 - [x] U4.20 **Dialogs and tabs:** native modal dialogs (focus kept inside, Escape anywhere,
   focus returned), tabs as `tablist`, status not by colour alone.
-- [ ] U4.21 **Narrow screens (5):** Alerts, the Overview and an instance's page usable on a
+- [x] U4.21 **Narrow screens (5):** Alerts, the Overview and an instance's page usable on a
   phone; the sidebar collapses and tables scroll inside themselves; tablets get as much as
   possible.
 - [ ] U4.22 **Less text per visit:** one-line summaries with "Why?" disclosures; glossary

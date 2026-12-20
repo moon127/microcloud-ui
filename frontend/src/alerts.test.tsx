@@ -68,6 +68,16 @@ describe("Alerts page (D91)", () => {
     fireEvent.click(screen.getByRole("tab", { name: "History" }));
     expect(await screen.findByText("Old one")).toBeInTheDocument();
     expect(screen.getByText("Old one").closest("tr")).toHaveTextContent("(after 1h");
+    // stacked on a phone, the times say which is which; the labels aren't read twice, and
+    // the table keeps its roles (D115 U4.21 review)
+    const old = screen.getByText("Old one").closest("tr")!;
+    expect(old).toHaveAttribute("role", "row");
+    const labels = Array.from(old.querySelectorAll(".stack-label"), (l) => [l.textContent, l.getAttribute("aria-hidden")]);
+    expect(labels).toEqual([
+      ["Since ", "true"],
+      ["Cleared ", "true"],
+    ]);
+    expect(within(old).getAllByRole("cell")).toHaveLength(4);
     expect(list).toHaveBeenCalledWith("history");
     fireEvent.click(screen.getByRole("tab", { name: "LXD warnings" }));
     expect(await screen.findByText("No warnings.")).toBeInTheDocument();
