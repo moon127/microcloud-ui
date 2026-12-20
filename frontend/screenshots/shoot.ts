@@ -168,10 +168,31 @@ export const PAGES: {
       const d = p.getByRole("dialog");
       await d.getByLabel("Kind").selectOption("ntfy");
       await d.getByLabel("Name", { exact: true }).fill("ops-phone");
-      await d.getByLabel("Topic").fill("mcui-3f9a1c7e5b2d8a6c4e");
-      const qr = d.getByRole("img", { name: /QR code/ });
-      await qr.waitFor();
-      await qr.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      const topic = d.getByLabel("Topic");
+      await topic.fill("mcui-3f9a1c7e5b2d8a6c4e");
+      // the narrow field shows the topic from its start, not the caret's end (review)
+      await topic.blur();
+      await topic.evaluate((el) => (el.scrollLeft = 0));
+      await d.getByRole("img", { name: /QR code/ }).waitFor();
+    },
+  },
+  // a channel's filters: some projects, and rules left out (D115 U3.16)
+  {
+    file: "notification-filters.png",
+    path: "/settings#notifications",
+    wait: "on-call phone",
+    prepare: async (p) => {
+      await p.getByRole("button", { name: "Add channel" }).click();
+      const d = p.getByRole("dialog");
+      await d.getByLabel("Kind").selectOption("ntfy");
+      await d.getByLabel("Name", { exact: true }).fill("web-oncall");
+      await d.getByLabel("Topic").fill("mcui-82f5a50be023de972d");
+      const projects = d.getByRole("group", { name: /Only alerts about these projects/ });
+      await projects.getByRole("checkbox", { name: /^web/ }).check();
+      const rules = d.getByRole("group", { name: /Leave out these rules/ });
+      // a rule that fires about a project: a cluster-wide one wouldn't reach this channel anyway (review)
+      await rules.getByRole("checkbox", { name: /^instance_rootfs/ }).check();
+      await projects.evaluate((el) => el.scrollIntoView({ block: "start" }));
     },
   },
   {

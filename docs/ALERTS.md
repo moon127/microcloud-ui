@@ -119,6 +119,17 @@ Alerts can also go to chat (Slack, Mattermost, Discord, Microsoft Teams), Telegr
 phone through ntfy, email (with a password, or OAuth2 for Microsoft 365, Google and
 others), or any URL as JSON.
 
+**Alerts on your phone in four steps** (with ntfy, which needs no account and no phone
+number):
+
+1. Install the ntfy app on your phone (Android or iOS).
+2. On **Settings → Notifications**, **Add channel**, choose **ntfy**, give it a name, and
+   keep the server and the random topic it suggests.
+3. In the ntfy app, tap **+** and type that topic.
+4. **Save**, then **Send test**: the test should arrive on the phone. If sending fails,
+   **Send test** and **Log** say why; if it says sent but nothing arrives, check that the
+   topic (and server) in the app match the channel's.
+
 ![Notification channels on Settings → Notifications](screenshots/notifications.png)
 
 **Where:** cluster admins set up the cluster's channels on **Settings → Notifications**;
@@ -132,21 +143,31 @@ every channel on **Settings → Notifications**.
   channel was told it fired);
 - at its minimum severity or above: **warnings and critical** (the default), **critical
   only**, or **everything, info too**;
-- a reminder of each critical alert nobody has acknowledged, every 4 hours (per channel;
-  0 switches it off);
-- a cluster channel can be limited to some projects' alerts, and any channel can leave
-  rules out: tick them in the channel's dialog (each rule with what it watches, as on
+- a reminder of each critical alert nobody has acknowledged, every 4 hours by default
+  (set per channel in its dialog; 0 switches it off);
+- a cluster channel can be limited to some projects, and any channel can leave rules
+  out: tick them in the channel's dialog (each rule with what it watches, as on
   Settings → Alerts). The filters follow a renamed project; a deleted one is taken out
   of them, and a channel left with no project is switched off (an empty list would mean
   every alert).
 
+**A channel limited to projects gets only alerts about those projects**, not the
+cluster-wide ones: a member down, Ceph's health, a storage pool filling up, and the
+`default` project's networks running out of addresses. Keep at least
+one channel with no projects ticked for whoever is on call.
+
 **Which reach a phone:** **ntfy** and **Telegram** push to their phone apps, and suit
-someone on call (ntfy sends critical alerts at its urgent priority). Slack, Mattermost,
-Discord and Teams push through their apps as each channel's notification settings
-allow. Email reaches a phone only as its mail app notifies of new mail, and a webhook
-only as the service receiving it does. The channel's dialog says which for each kind.
-Not sure? ntfy: it needs no account. With your own ntfy server, iPhones get pushes only
-if the server sets `upstream-base-url: "https://ntfy.sh"` (Android phones don't need it).
+someone on call (ntfy sends critical alerts at its highest priority (5)). Slack,
+Mattermost, Discord and Teams push through their apps as each channel's notification
+settings allow. Email reaches a phone only as its mail app notifies of new mail, and a
+webhook only as the service receiving it does. The channel's dialog says which for each
+kind. Not sure? Use ntfy: it needs no account and no phone number.
+
+**What it isn't:** a paging system. There's no escalation or rota: an alert goes at once to
+every channel whose filters let it through. You acknowledge an alert in the app (the bell), not from the notification;
+until someone does, a critical alert is repeated at the channel's reminder interval. For
+PagerDuty, Opsgenie or Alertmanager, point a webhook channel at a small relay that turns
+the [webhook JSON](#setting-up-each-kind) into their format.
 
 Everything one check finds goes out as one message per channel, so a member going down
 doesn't send ten. Links in messages lead back to the app if `[server] public_url` is set
@@ -235,16 +256,33 @@ Teams took it: check it appears, and the workflow's run history if it doesn't.
 **ntfy** (push notifications to the ntfy app on a phone or desktop). The default server
 is the public `https://ntfy.sh`; your own ntfy server works too. On a public server
 **anyone who knows a topic's name can read it**, so the app suggests a random topic
-(`mcui-` and 18 hex digits): keep it, and subscribe to it in the ntfy app. The dialog
-shows the topic's address as a link and a QR code: scan it with the phone's camera to
-open it, or type the topic into the app (and, for your own server, add the server
-first). With an
-account on the server, an **access token** (or a username and password) lets you use a
-topic protected by the server's access control (on ntfy.sh, reserved topics). Critical
-alerts are sent at ntfy's top priority (5), warnings at the default (3), info and
-clearings low (2).
+(`mcui-` and 18 hex digits): keep it. For ntfy.sh with the random topic, leave the
+username, access token and password empty.
 
-![Adding an ntfy channel: the topic's link and QR code for a phone](screenshots/notification-ntfy.png)
+To subscribe, in the ntfy app tap **+** and type the topic (for your own server, tick
+**Use another server** and give its address). The dialog also shows the topic's address
+as a link and a QR code, handy for checking it: opened in a browser, it shows the topic's
+messages but doesn't subscribe the app.
+
+![Adding an ntfy channel: the server, the random topic, and how to subscribe](screenshots/notification-ntfy.png)
+
+**How the priorities show on a phone:** critical alerts go at ntfy's highest priority (5),
+which by default vibrates and pops up; warnings at the default (3); info and clearings at
+low (2), which arrive quietly. To have critical alerts ring through Do Not Disturb, allow
+the ntfy app to override it in the phone's settings (where and how depends on the phone
+and the app's version).
+
+**Privacy:** on ntfy.sh, the alert text (member, pool, instance and project names) passes
+through a public service, readable by anyone who guesses the topic. If that matters, run
+your own ntfy server, or use a topic protected by an account: with an account on the
+server, an **access token** (or a username and password) lets you use a topic protected
+by the server's access control (on ntfy.sh, reserved topics).
+
+**Your own ntfy server:** iPhones get pushes from it only if its `server.yml` sets
+`upstream-base-url: "https://ntfy.sh"` (Android phones don't need it). A cluster channel
+may reach it over plain http on your network.
+
+![A channel's filters: only some projects, and rules left out](screenshots/notification-filters.png)
 
 **Email (SMTP).**
 

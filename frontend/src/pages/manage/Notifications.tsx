@@ -283,6 +283,10 @@ function ChannelDialog({
         ? "Bot token (from @BotFather)"
         : kind === "smtp" && f === "password"
           ? "Password (with a username)"
+          : kind === "ntfy" && f === "password"
+            ? "Password (optional, with a username)"
+            : kind === "ntfy" && f === "username"
+              ? "Username (optional, with a password)"
           : kind === "smtp" && f === "username" && config.auth && config.auth !== "password"
             ? "Mailbox (the address it signs in as)"
           : (FIELDS[f] ?? f);
@@ -460,7 +464,7 @@ function ChannelDialog({
         </label>
         {!project && (
           <CheckList
-            legend="Only these projects' alerts (none ticked: every alert)"
+            legend="Only alerts about these projects: not cluster-wide ones such as a member down or Ceph (none ticked: every alert)"
             names={(projectList.data ?? []).map((p) => ({ name: p.name, description: p.description }))}
             value={projects}
             onChange={setProjects}
@@ -531,6 +535,7 @@ function NtfySubscribe({ server, topic }: { server: string; topic: string }) {
   // only a topic the server would save, and an address a QR code holds (a long one threw: review)
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(topic) || server.length > 2000) return null;
   let url: string;
+  let base: string;
   try {
     const u = new URL(encodeURIComponent(topic), server.endsWith("/") ? server : `${server}/`);
     // only a web address, and never a password typed into the server's address
@@ -538,16 +543,24 @@ function NtfySubscribe({ server, topic }: { server: string; topic: string }) {
     u.username = "";
     u.password = "";
     url = u.href;
+    base = url.slice(0, url.length - encodeURIComponent(topic).length).replace(/\/$/, "");
   } catch {
     return null;
   }
+  // from the parsed address, so https://NTFY.sh:443/ is ntfy.sh too (review)
+  const own = base !== "https://ntfy.sh";
   return (
     <div className="ntfy-subscribe">
       <QrCode text={url} size={140} label={`QR code for ${url}`} />
       <p className="muted">
-        To get these on a phone: install the ntfy app, then subscribe to this topic
-        {server.replace(/\/$/, "") !== "https://ntfy.sh" && " on this server (iPhones get pushes from your own server only if it sets upstream-base-url to https://ntfy.sh)"}. Scan the code with the phone&apos;s camera to
-        open <a href={url} target="_blank" rel="noreferrer">{url}</a>, or type the topic into the app.
+        To get these on a phone: install the ntfy app, tap <strong>+</strong> and type the topic <code>{topic}</code>
+        {own && (
+          <>
+            , ticking <strong>Use another server</strong> and giving <code>{base}</code> (iPhones get pushes from your own server only if it sets
+            upstream-base-url to https://ntfy.sh)
+          </>
+        )}
+        . The link and code hold the topic&apos;s address, <a href={url} target="_blank" rel="noreferrer">{url}</a>, handy for checking it.
       </p>
     </div>
   );

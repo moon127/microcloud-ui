@@ -123,7 +123,7 @@ describe("Notifications (D94)", () => {
     fireEvent.change(dialog().getByLabelText("Name"), { target: { value: " ops " } });
     fireEvent.change(dialog().getByLabelText("Webhook URL"), { target: { value: "https://hooks.slack.com/x" } });
     // picked from lists (D115 U3.16)
-    const projects = dialog().getByRole("group", { name: /Only these projects/ });
+    const projects = dialog().getByRole("group", { name: /Only alerts about these projects/ });
     fireEvent.click(await within(projects).findByRole("checkbox", { name: /^web/ }));
     fireEvent.click(within(projects).getByRole("checkbox", { name: /^lab/ }));
     expect(within(projects).getByText("— Production web")).toBeInTheDocument();
@@ -326,7 +326,7 @@ describe("Notifications (D94)", () => {
     expect(screen.getByText(/Alerts about project web/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add channel" }));
     fireEvent.change(dialog().getByLabelText("Kind"), { target: { value: "telegram" } });
-    expect(dialog().queryByRole("group", { name: /Only these projects/ })).toBeNull();
+    expect(dialog().queryByRole("group", { name: /Only alerts about these projects/ })).toBeNull();
     expect(dialog().getByRole("group", { name: /it gets only alerts about this project/ })).toBeInTheDocument(); // a project's: its own alerts
     const findBtn = dialog().getByRole("button", { name: "Find chat" });
     expect(findBtn).toBeDisabled();
@@ -366,7 +366,7 @@ describe("Notifications (D94)", () => {
     const upd = vi.spyOn(api, "updateChannel").mockResolvedValue(chan());
     renderAt(<Notifications />);
     fireEvent.click(within((await screen.findByText("ops")).closest("tr")!).getByRole("button", { name: "Edit" }));
-    const projects = dialog().getByRole("group", { name: /Only these projects/ });
+    const projects = dialog().getByRole("group", { name: /Only alerts about these projects/ });
     expect(await within(projects).findByRole("checkbox", { name: /^web/ })).not.toBeChecked();
     expect(within(projects).getByRole("checkbox", { name: "gone" })).toBeChecked();
     const rules = dialog().getByRole("group", { name: "Leave out these rules" });
@@ -395,18 +395,27 @@ describe("Notifications (D94)", () => {
     expect(dialog().getByText(/On a phone: a push from the Slack/)).toBeInTheDocument();
     fireEvent.change(dialog().getByLabelText("Kind"), { target: { value: "ntfy" } });
     expect(dialog().getByText(/critical alerts are sent at urgent priority/)).toBeInTheDocument();
+    // a password is optional, as the username is: ntfy.sh's random topic needs neither
+    expect(dialog().getByLabelText("Password (optional, with a username)")).toBeInTheDocument();
+    expect(dialog().getByLabelText("Username (optional, with a password)")).toBeInTheDocument();
     fireEvent.change(dialog().getByLabelText("Topic"), { target: { value: "mcui-alerts" } });
     const link = dialog().getByRole("link", { name: "https://ntfy.sh/mcui-alerts" });
     expect(link).toHaveAttribute("href", "https://ntfy.sh/mcui-alerts");
     expect(dialog().getByRole("img", { name: "QR code for https://ntfy.sh/mcui-alerts" })).toBeInTheDocument();
-    expect(dialog().queryByText(/on this server/)).toBeNull();
+    expect(dialog().getByText(/tap/)).toHaveTextContent("tap + and type the topic mcui-alerts. The link");
+    expect(dialog().queryByText(/Use another server/)).toBeNull();
     // a server of your own: said so; one that isn't http(s), or no topic: nothing to scan
     fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "https://ntfy.example.org/" } });
     expect(dialog().getByRole("link", { name: "https://ntfy.example.org/mcui-alerts" })).toBeInTheDocument();
-    expect(dialog().getByText(/on this server \(iPhones get pushes/)).toBeInTheDocument();
+    expect(dialog().getByText(/tap/)).toHaveTextContent(/mcui-alerts, ticking Use another server and giving https:\/\/ntfy\.example\.org \(iPhones get pushes/);
     fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "https://me:secret@ntfy.example.org/base" } });
     expect(dialog().getByRole("link", { name: "https://ntfy.example.org/base/mcui-alerts" })).toBeInTheDocument();
     expect(dialog().queryByText(/secret/)).toBeNull();
+    expect(dialog().getByText(/tap/)).toHaveTextContent("giving https://ntfy.example.org/base (iPhones");
+    // ntfy.sh however it's written is the public server, not one of your own (review)
+    fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "https://NTFY.sh:443/" } });
+    expect(dialog().getByRole("link", { name: "https://ntfy.sh/mcui-alerts" })).toBeInTheDocument();
+    expect(dialog().queryByText(/Use another server/)).toBeNull();
     fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "javascript:alert(1)//" } });
     expect(dialog().queryByRole("link", { name: /alert/ })).toBeNull();
     fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "ftp://x" } });
@@ -419,6 +428,7 @@ describe("Notifications (D94)", () => {
     fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "https://ntfy.sh" } });
     fireEvent.change(dialog().getByLabelText("Topic"), { target: { value: "é".repeat(400) } });
     expect(dialog().queryByRole("img")).toBeNull();
+    expect(dialog().queryByText(/type the topic/)).toBeNull();
     fireEvent.change(dialog().getByLabelText("Topic"), { target: { value: "ok" } });
     fireEvent.change(dialog().getByLabelText("Server"), { target: { value: "https://" + "a".repeat(2500) } });
     expect(dialog().queryByRole("img")).toBeNull();
