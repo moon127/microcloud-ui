@@ -453,6 +453,65 @@ async def test_a_project_move_needs_manage_in_both(tmp_path):
         assert move.called
 
 
+@respx.mock
+async def test_a_project_user_chooses_a_member_only_where_the_project_allows(tmp_path):
+    """D115 review: LXD lets the app's admin certificate past restricted.cluster.target
+    (CheckClusterTargetRestriction's override), so the app refuses a project user's member
+    target itself. web blocks it (LXD's default), lab allows it; a cluster group (@g) is
+    LXD's to check (restricted.cluster.groups has no override)."""
+    store = fast_store()
+    store.add_user("pat", "patpw", "project")
+    store.set_grant("pat", "web", "admin")
+    store.set_grant("pat", "lab", "admin")
+    settings = Settings(server={"data_dir": str(tmp_path), "secure_cookies": False})
+    app = create_app(
+        services=build_services(settings, store=store, clients=lxd_pair()), static_dir=None
+    )
+    respx.get(f"{EP1}/1.0/projects/web").mock(
+        return_value=lxd_ok({"config": {"restricted": "true"}})
+    )
+    respx.get(f"{EP1}/1.0/projects/lab").mock(
+        return_value=lxd_ok(
+            {"config": {"restricted": "true", "restricted.cluster.target": "allow"}}
+        )
+    )
+    respx.get(f"{EP1}/1.0/profiles/default").mock(return_value=lxd_ok({"devices": {}}))
+    create = respx.post(INST).mock(return_value=async_resp())
+    move = respx.post(f"{INST}/c1").mock(return_value=async_resp())
+    respx.get(f"{INST}/c1").mock(return_value=lxd_ok({"name": "c1", "devices": {}}))
+    new = {"name": "n1", "type": "virtual-machine", "image": None, "profiles": ["default"]}
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "pat", "patpw")}
+        r = await c.post(
+            "/api/instances", json={**new, "project": "web", "target": "m2"}, headers=h
+        )
+        assert r.status_code == 403 and "doesn't allow choosing a member" in r.text
+        r = await c.post("/api/instances/web/c1/move", json={"target": "m2"}, headers=h)
+        assert r.status_code == 403
+        r = await c.post(
+            "/api/instances/web/c1/copy", json={"name": "c2", "target": "m2"}, headers=h
+        )
+        assert r.status_code == 403
+        # into a project that blocks it, from one that allows it
+        r = await c.post(
+            "/api/instances/lab/c1/move", json={"target": "m2", "project": "web"}, headers=h
+        )
+        assert r.status_code == 403
+        assert not create.called and not move.called
+        r = await c.post(
+            "/api/instances", json={**new, "project": "web", "target": "@gpu"}, headers=h
+        )
+        assert r.status_code == 200 and create.calls[-1].request.url.params["target"] == "@gpu"
+        r = await c.post(
+            "/api/instances", json={**new, "project": "lab", "target": "m2"}, headers=h
+        )
+        assert r.status_code == 200 and create.calls[-1].request.url.params["target"] == "m2"
+        r = await c.post("/api/instances/lab/c1/move", json={"target": "m2"}, headers=h)
+        assert r.status_code == 200 and move.called
+        r = await c.post("/api/instances", json={**new, "project": "web"}, headers=h)
+        assert r.status_code == 200  # LXD chooses
+
+
 # --- shared default objects (0.3.4 follow-up, D88) ---------------------------------------
 
 

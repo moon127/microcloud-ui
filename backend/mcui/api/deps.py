@@ -180,6 +180,11 @@ async def project_feature(
     return (await _config(request, lxd, project)).get(feature) == "true"
 
 
+async def project_setting(request: HTTPConnection, lxd: LXDClient, project: str, key: str) -> str:
+    """One key of ``project``'s config, from the 30-second cache ("" if unset)."""
+    return (await _config(request, lxd, project)).get(key, "")
+
+
 async def _restricted(request: HTTPConnection, lxd: LXDClient, project: str) -> bool:
     return (await _config(request, lxd, project)).get("restricted") == "true"
 

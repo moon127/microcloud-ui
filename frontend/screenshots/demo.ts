@@ -164,6 +164,7 @@ export const MEMBERS: Member[] = HOSTS.map((name, i) => ({
   failure_domain: "default",
   message: "Fully operational",
   architecture: "x86_64",
+  groups: i < 2 ? ["default", "nvme"] : ["default"],
 }));
 
 export const PROJECTS: Project[] = [

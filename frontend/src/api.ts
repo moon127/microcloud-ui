@@ -1026,6 +1026,8 @@ export interface Member {
   failure_domain: string;
   message: string;
   architecture: string;
+  /** LXD cluster groups (older servers and fixtures may leave it out) */
+  groups?: string[];
 }
 
 export const fetchMembers = () => api<Member[]>("/api/cluster/members");

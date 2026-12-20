@@ -124,7 +124,8 @@ beforeEach(() => {
     { name: "mcui-test", description: "", config: {}, used_by: [] },
   ]);
   vi.spyOn(api, "fetchMembers").mockResolvedValue([
-    { name: "m1", url: "", status: "Online", roles: [], failure_domain: "", message: "", architecture: "" },
+    { name: "m1", url: "", status: "Online", roles: [], failure_domain: "", message: "", architecture: "", groups: ["default"] },
+    { name: "m2", url: "", status: "Online", roles: [], failure_domain: "", message: "", architecture: "", groups: ["default", "gpu"] },
   ]);
   vi.spyOn(api, "fetchStoragePools").mockResolvedValue([{ name: "remote", driver: "ceph", status: "", description: "" }]);
   vi.spyOn(api, "fetchProfiles").mockResolvedValue([
@@ -161,12 +162,13 @@ describe("CreateInstancePage", () => {
     expect(screen.getByRole("button", { name: "Use images:alpine/edge" })).toHaveTextContent("Selected");
     fireEvent.change(screen.getByLabelText("Search images"), { target: { value: "debian" } });
     expect(screen.queryByText("images:alpine/edge")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Member"), { target: { value: "m1" } });
-    fireEvent.click(await screen.findByLabelText(/big/));
-    fireEvent.click(screen.getByLabelText(/default/));
+    await screen.findByRole("option", { name: "gpu (group, 1 member)" });
+    fireEvent.change(screen.getByLabelText("Place on"), { target: { value: "m1" } });
+    fireEvent.click(await screen.findByRole("checkbox", { name: /^big/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^default/ }));
     fireEvent.change(screen.getByLabelText("Memory limit"), { target: { value: "256MiB" } });
     fireEvent.change(screen.getByLabelText("Root disk size"), { target: { value: "2GiB" } });
-    fireEvent.click(screen.getByLabelText("Allow nesting"));
+    fireEvent.click(screen.getByLabelText(/^Allow nesting/));
     fireEvent.click(screen.getByLabelText("Start after creating"));
     fireEvent.change(screen.getByLabelText("User data"), { target: { value: "#cloud-config" } });
     expect(within(screen.getByLabelText("Request preview")).getByText(/cloud-init.user-data/)).toBeInTheDocument();
@@ -195,7 +197,7 @@ describe("CreateInstancePage", () => {
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "vm1" } });
     fireEvent.click(screen.getByLabelText("VM"));
-    expect(screen.queryByLabelText("Allow nesting")).toBeNull();
+    expect(screen.queryByLabelText(/^Allow nesting/)).toBeNull();
     fireEvent.click(screen.getByLabelText("Secure boot"));
     fireEvent.click(screen.getByRole("button", { name: "Local images" }));
     expect(await screen.findByText("ffff00001111")).toBeInTheDocument(); // VM image without alias
@@ -216,7 +218,8 @@ describe("CreateInstancePage", () => {
     fireEvent.change(screen.getByLabelText("Mount path"), { target: { value: "/data" } });
     fireEvent.change(screen.getByLabelText("Root disk pool"), { target: { value: "remote" } });
     fireEvent.change(screen.getByLabelText("CPU limit"), { target: { value: "2" } });
-    fireEvent.change(screen.getByLabelText("Or cluster group"), { target: { value: "gpu" } });
+    await screen.findByRole("option", { name: "gpu (group, 1 member)" });
+    fireEvent.change(screen.getByLabelText("Place on"), { target: { value: "@gpu" } });
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "test vm" } });
     fireEvent.change(screen.getByLabelText("Vendor data"), { target: { value: "v" } });
     fireEvent.change(screen.getByLabelText("Network config"), { target: { value: "n" } });
@@ -291,7 +294,7 @@ describe("CreateInstancePage", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "x1" } });
     fireEvent.click(await screen.findByRole("button", { name: "Use images:debian/12" }));
     fireEvent.click(screen.getByLabelText("Privileged"));
-    fireEvent.change(screen.getByLabelText("Or cluster group"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Place on"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     expect(await screen.findByText("✗ Create x1: Instance limit reached")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Creating x1 failed: Instance limit reached");
@@ -394,5 +397,176 @@ describe("installing a VM from an ISO (Phase 7d)", () => {
     open();
     fireEvent.click(screen.getByLabelText("VM"));
     expect(await screen.findByText(/Upload ISO/)).toBeInTheDocument();
+  });
+
+});
+
+describe("Create instance: placement, profiles and Advanced (D115 U3.14)", () => {
+  it("orders profiles as LXD applies them", async () => {
+    vi.spyOn(api, "fetchProfiles").mockResolvedValue([
+      { name: "default", description: "", config: {}, devices: {}, used_by: [], project: "default" },
+      { name: "big", description: "4 CPUs", config: {}, devices: {}, used_by: [], project: "default" },
+      { name: "gpu", description: "", config: {}, devices: {}, used_by: [], project: "default" },
+    ]);
+    open();
+    fireEvent.click(await screen.findByRole("checkbox", { name: /^gpu/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^big/ }));
+    expect(screen.getByText(/a later profile overrides an earlier one/)).toBeInTheDocument();
+    const order = () => within(screen.getByRole("group", { name: "Profiles" })).getAllByRole("checkbox", { checked: true }).map((c) => c.closest("li")!.textContent!.split(" ")[1]);
+    expect(order()).toEqual(["default", "gpu", "big"]);
+    expect(screen.getByRole("button", { name: "Move default up" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move big down" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Move big up" }));
+    expect(order()).toEqual(["default", "big", "gpu"]);
+    fireEvent.click(screen.getByRole("button", { name: "Move default down" }));
+    expect(order()).toEqual(["big", "default", "gpu"]);
+    expect(screen.getByLabelText("Request preview").textContent).toMatch(/profiles:\n {2}- big\n {2}- default\n {2}- gpu\n/);
+    for (const n of ["big", "default", "gpu"]) fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(`^${n}`) }));
+    expect(screen.getByText(/None: the instance gets only/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Move/ })).toBeNull();
+    // another project has its own profiles: the choice starts again there
+    fireEvent.click(screen.getByRole("checkbox", { name: /^gpu/ }));
+    await screen.findByRole("option", { name: "mcui-test" });
+    fireEvent.change(screen.getByLabelText("Project"), { target: { value: "mcui-test" } });
+    expect(screen.getByLabelText("Request preview").textContent).toMatch(/profiles:\n {2}- default\n/);
+  });
+
+  it("warns on Privileged, and says a restricted project refuses it", async () => {
+    vi.spyOn(api, "fetchProjects").mockResolvedValue([
+      { name: "default", description: "", config: {}, used_by: [] },
+      { name: "mcui-test", description: "", config: { restricted: "true" }, used_by: [] },
+    ]);
+    open();
+    const adv = screen.getByText(/^Advanced:/).closest("details")!;
+    expect(adv).not.toHaveAttribute("open");
+    fireEvent.click(screen.getByLabelText("Privileged"));
+    expect(screen.getByRole("note")).toHaveTextContent("root on the member");
+    expect(screen.getByRole("note")).not.toHaveTextContent("restricted");
+    expect(adv.querySelector("summary")).toHaveTextContent("(in use: privileged)");
+    await screen.findByRole("option", { name: "mcui-test" });
+    fireEvent.change(screen.getByLabelText("Project"), { target: { value: "mcui-test" } });
+    expect(screen.getByRole("note")).toHaveTextContent("This project is restricted, so LXD will refuse it.");
+    // a VM sends neither, so Advanced doesn't count them
+    fireEvent.click(screen.getByLabelText("VM"));
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(adv.querySelector("summary")).not.toHaveTextContent("in use");
+    fireEvent.click(screen.getByLabelText("Secure boot"));
+    expect(adv.querySelector("summary")).toHaveTextContent("(in use: secure boot off)");
+  });
+
+  it("a restricted project that allows privilege gets no refusal note", async () => {
+    vi.spyOn(api, "fetchProjects").mockResolvedValue([
+      { name: "default", description: "", config: { restricted: "true", "restricted.containers.privilege": "allow" }, used_by: [] },
+    ]);
+    open();
+    await screen.findByRole("option", { name: "default" });
+    fireEvent.click(screen.getByLabelText("Privileged"));
+    expect(screen.getByRole("note")).not.toHaveTextContent("restricted");
+  });
+
+  it("opens Advanced when an extra disk stops the create, and lists what's in use", async () => {
+    open();
+    const adv = screen.getByText(/^Advanced:/).closest("details")!;
+    fireEvent.click(screen.getByRole("button", { name: "Add disk" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add disk" }));
+    fireEvent.change(screen.getByLabelText("User data"), { target: { value: "#cloud-config" } });
+    fireEvent.click(screen.getByLabelText(/^Allow nesting/));
+    expect(adv.querySelector("summary")).toHaveTextContent("(in use: 2 extra disks, cloud-init, nesting)");
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[1]);
+    expect(adv.querySelector("summary")).toHaveTextContent("(in use: 1 extra disk, cloud-init, nesting)");
+    expect(adv).not.toHaveAttribute("open");
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Every extra disk needs a pool, volume and path");
+    expect(adv).toHaveAttribute("open");
+  });
+
+  it("offers members only, without cluster groups, on a server that has none", async () => {
+    vi.spyOn(api, "fetchMembers").mockResolvedValue([
+      { name: "solo", url: "", status: "Online", roles: [], failure_domain: "", message: "", architecture: "" },
+    ]);
+    open();
+    const place = screen.getByLabelText("Place on");
+    await waitFor(() => expect(within(place).getAllByRole("option").map((o) => o.textContent)).toEqual(["Any member (LXD chooses)", "solo"]));
+    expect(within(place).queryByRole("group", { name: /Cluster group/ })).toBeNull();
+  });
+
+  it("keeps focus on a profile's buttons as it moves (review)", async () => {
+    vi.spyOn(api, "fetchProfiles").mockResolvedValue([
+      { name: "default", description: "", config: {}, devices: {}, used_by: [], project: "default" },
+      { name: "big", description: "", config: {}, devices: {}, used_by: [], project: "default" },
+      { name: "gpu", description: "", config: {}, devices: {}, used_by: [], project: "default" },
+    ]);
+    open();
+    fireEvent.click(await screen.findByRole("checkbox", { name: /^big/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^gpu/ }));
+    const down = screen.getByRole("button", { name: "Move default down" });
+    down.focus();
+    fireEvent.click(down);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Move default down" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move default down" }));
+    // at the bottom, down is disabled: focus goes to up
+    expect(screen.getByRole("button", { name: "Move default down" })).toBeDisabled();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Move default up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move default up" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Move default up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move default up" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Move default down" }));
+  });
+
+  it("a project user, who can't read the members, gets the groups the project allows (review)", async () => {
+    vi.spyOn(api, "fetchMembers").mockRejectedValue(new Error("403"));
+    vi.spyOn(api, "fetchProjects").mockResolvedValue([
+      { name: "default", description: "", config: { restricted: "true", "restricted.cluster.groups": "gpu, edge" }, used_by: [] },
+    ]);
+    open();
+    const place = screen.getByLabelText("Place on");
+    await waitFor(() =>
+      expect(within(place).getAllByRole("option").map((o) => o.textContent)).toEqual([
+        "Any member (LXD chooses)",
+        "edge (group)",
+        "gpu (group)",
+      ]),
+    );
+  });
+
+  it("marks members that aren't online", async () => {
+    vi.spyOn(api, "fetchMembers").mockResolvedValue([
+      { name: "m1", url: "", status: "Online", roles: [], failure_domain: "", message: "", architecture: "" },
+      { name: "m2", url: "", status: "Evacuated", roles: [], failure_domain: "", message: "", architecture: "" },
+    ]);
+    open();
+    expect(await screen.findByRole("option", { name: "m2 (evacuated)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "m1" })).toBeInTheDocument();
+  });
+
+  it("says a restricted project refuses nesting (review)", async () => {
+    vi.spyOn(api, "fetchProjects").mockResolvedValue([
+      { name: "default", description: "", config: { restricted: "true" }, used_by: [] },
+      { name: "lab", description: "", config: { restricted: "true", "restricted.containers.nesting": "allow" }, used_by: [] },
+    ]);
+    open();
+    await screen.findByRole("option", { name: "lab" });
+    fireEvent.click(screen.getByLabelText(/^Allow nesting/));
+    expect(screen.getByRole("note")).toHaveTextContent("LXD will refuse nesting");
+    fireEvent.change(screen.getByLabelText("Project"), { target: { value: "lab" } });
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("leaves Advanced closed when the problem is elsewhere (review)", async () => {
+    open();
+    const adv = screen.getByText(/^Advanced:/).closest("details")!;
+    fireEvent.click(screen.getByRole("button", { name: "Add disk" }));
+    await within(screen.getByLabelText("Pool")).findByRole("option", { name: "remote" });
+    fireEvent.change(screen.getByLabelText("Pool"), { target: { value: "remote" } });
+    fireEvent.change(screen.getByLabelText("Custom volume"), { target: { value: "v" } });
+    fireEvent.change(screen.getByLabelText("Mount path"), { target: { value: "/d" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose an image");
+    expect(adv).not.toHaveAttribute("open");
+    // a NIC named like the disk is the disk's problem too
+    fireEvent.click(screen.getByRole("button", { name: "Add NIC" }));
+    fireEvent.change(screen.getAllByLabelText("Device")[0], { target: { value: "disk1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(adv).toHaveAttribute("open");
   });
 });

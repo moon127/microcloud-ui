@@ -28,6 +28,7 @@ from mcui.api.deps import (
     StoreDep,
     check_host_devices,
     project_feature,
+    project_setting,
 )
 from mcui.auth.policy import is_host_device
 from mcui.auth.store import Session, Store
@@ -200,6 +201,7 @@ async def create_instance(
     body: NewInstance, ctx: CtxCreateDep, hidden_paths: HiddenPathsDep
 ) -> dict[str, Any]:
     await ctx.check_project(body.project)
+    await _guard_target(ctx, body.project, body.target)
     await _guard_new_devices(ctx, body.project, body.devices, body.profiles, hidden_paths)
     if body.image is None and body.type != "virtual-machine":
         raise HTTPException(status_code=400, detail="a container needs an image")
@@ -431,6 +433,8 @@ async def move(
     other = body.project if body.project and body.project != project else None
     if not body.target and not body.pool and not other:
         raise HTTPException(status_code=400, detail="give a target member, a pool or a project")
+    for p in {project, other or project}:
+        await _guard_target(ctx, p, body.target)
     if other:
         await ctx.check_project(other)
         await _guard_devices(ctx, project, name, other, hidden_paths)
@@ -458,6 +462,28 @@ async def move(
         params={"target": body.target} if body.target else None,
         detail=body.model_dump(exclude_none=True),
     )
+
+
+async def _guard_target(ctx: Ctx, project: str, target: str | None) -> None:
+    """A project user's choice of member, where the project blocks it (D115 review).
+
+    LXD lets a caller with ``can_override_cluster_target_restriction`` past
+    ``restricted.cluster.target`` (``CheckClusterTargetRestriction``), and the app's admin
+    certificate has it, so LXD never refuses the app: check here. Its default is ``block``.
+    A cluster group (``@g``) has no override: LXD still checks ``restricted.cluster.groups``.
+    """
+    if not target or target.startswith("@") or ctx.session.user.role != "project":
+        return
+    if ctx.request is None:  # pragma: no cover - a route wiring error
+        raise RuntimeError("_guard_target needs the request")
+    restricted = await project_setting(ctx.request, ctx.lxd, project, "restricted") == "true"
+    allowed = await project_setting(ctx.request, ctx.lxd, project, "restricted.cluster.target")
+    if restricted and allowed != "allow":
+        raise HTTPException(
+            status_code=403,
+            detail=f"{project} doesn't allow choosing a member: let LXD choose, or choose a "
+            "cluster group",
+        )
 
 
 async def _guard_new_devices(
@@ -567,6 +593,7 @@ async def copy(
     hidden_paths: HiddenPathsDep,
 ) -> dict[str, Any]:
     source = f"{name}/{body.snapshot}" if body.snapshot else name
+    await _guard_target(ctx, project, body.target)
     await _guard_devices(ctx, project, source, project, hidden_paths)
     payload = {
         "name": body.name,

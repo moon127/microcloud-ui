@@ -29,7 +29,8 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Restricted project** | A project LXD stops from doing anything that could reach the member itself (privileged containers, host folders, low-level VM options). Users of microcloud-ui who manage instances need one. Kubernetes clusters need an **unrestricted** project of their own |
 | **Evacuate** | Move every instance off a member (for maintenance), then **restore** them when it's back |
 | **noout** | A Ceph flag that stops Ceph marking disks *out* (and copying their data elsewhere) while they're down. microcloud-ui offers to set it on one member's disks while that member is down for maintenance, and to unset it after |
-| **Profile** | A named set of settings and devices applied to instances |
+| **Profile** | A named set of settings and devices applied to instances. An instance can have several; LXD applies them in order, a later one overriding an earlier one |
+| **Cluster group** | A named set of members (`lxc cluster group`). Placing an instance on a group lets LXD pick a member in it. Every member is in `default` |
 | **Image** | The starting point an instance is made from, such as Ubuntu 24.04 |
 | **LXD agent** | A small program inside a VM (containers don't need one) that the terminal, the Files tab and often the VM's addresses go through. VM images from LXD's image servers include it; a Linux VM installed from an ISO needs it installed ([how](WORKFLOWS.md#no-terminal-button-on-a-vm)) |
 | **Console** | An instance's own screen: its boot messages and login prompt (text console), or for a VM, its display (graphical console). Unlike the terminal, you log in as one of the instance's users ([open a shell](WORKFLOWS.md#open-a-shell-in-an-instance)) |

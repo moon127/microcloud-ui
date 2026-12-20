@@ -54,6 +54,8 @@ async def test_members_clustered(lxd):
     assert [m.name for m in ms] == ["m1", "m2"]
     assert ms[0].roles == ["database-leader", "database"]
     assert ms[1].as_dict()["url"] == "https://192.0.2.2:8443"
+    # cluster groups, for Create instance's placement list (D115 U3.14)
+    assert ms[0].as_dict()["groups"] == ["default"]
 
 
 @respx.mock

@@ -129,6 +129,7 @@ class Member:
     failure_domain: str = ""
     message: str = ""
     architecture: str = ""
+    groups: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -139,6 +140,7 @@ class Member:
             "failure_domain": self.failure_domain,
             "message": self.message,
             "architecture": self.architecture,
+            "groups": self.groups,
         }
 
 
@@ -161,6 +163,7 @@ async def members(client: LXDClient, info: ServerInfo | None = None) -> list[Mem
             failure_domain=m.get("failure_domain", ""),
             message=m.get("message", ""),
             architecture=m.get("architecture", ""),
+            groups=list(m.get("groups") or []),
         )
         for m in data
     ]

@@ -1,14 +1,56 @@
 # Workflows
 
-How to do the common jobs in microcloud-ui: opening a shell in an instance, taking a
-member down for maintenance, backups, installing from an ISO, moving instances (between
-members, between Ceph and local storage, between projects), copying and moving volumes,
-peering OVN networks, and attaching a member's own folders, disks and USB devices to an
-instance.
+How to do the common jobs in microcloud-ui: creating an instance, opening a shell in it,
+taking a member down for maintenance, backups, installing from an ISO, moving instances
+(between members, between Ceph and local storage, between projects), copying and moving
+volumes, peering OVN networks, and attaching a member's own folders, disks and USB
+devices to an instance.
 
 Each section says who may do it (see [`USERS.md`](USERS.md) for the roles) and what LXD
 itself insists on. Everything here was checked on LXD 6.10 (MicroCloud 3.4); the
 screenshots come from the invented demo cluster.
+
+## Create an instance
+
+**Who:** a project admin.
+
+1. **Instances → Create instance.** Give it a **Name** (letters, digits and dashes,
+   starting with a letter), pick the **Project**, and choose **Container** or **VM**.
+   Not sure? A container starts in seconds and shares the member's kernel; a VM has its
+   own kernel and suits other OSes, or software that wants a whole machine.
+2. Under **Image**, search and choose **Use** on one, such as Ubuntu 24.04 (`noble`).
+3. Choose **Create**. The page shows LXD's progress (downloading a new image can take a
+   few minutes) and opens the instance when it's ready.
+
+![Creating an instance](screenshots/create-instance.png)
+
+Everything else is optional:
+
+- **Place on:** a member, a **cluster group** (LXD picks a member in it), or **Any
+  member**, the default. Cluster groups come from LXD (`lxc cluster group`); the list
+  shows how many members each has. A project user sees only the groups their project
+  allows (`restricted.cluster.groups`), and can choose a member only where the project
+  sets `restricted.cluster.target=allow`. On LXD 6.6 and later, a **Placement group**
+  spreads instances apart, or keeps them together.
+- **Profiles:** the project's `default` profile is ticked. Tick others to add them. LXD
+  applies them in the order listed, and a later profile overrides an earlier one; use
+  **↑** and **↓** to change the order.
+- **Resources:** CPU and memory limits, and the root disk's pool and size. Left empty,
+  the profiles' values apply.
+- **Network:** add NICs here, or leave none to use the profiles' NICs.
+- **Advanced** (closed until you open it; its heading lists anything set in it):
+  - **Extra disks:** a custom volume mounted at a path.
+  - **Cloud-init:** user data, vendor data and network config, applied on first boot
+    by images that have cloud-init, such as Ubuntu's.
+  - **Security and boot:** **Allow nesting** (containers inside it, such as Docker) and
+    **Privileged** for containers; **Secure boot** for VMs. A privileged container's
+    root user is root on the member, so the page warns when you tick it. A restricted
+    project refuses both nesting and privileged unless its restrictions allow them
+    (`restricted.containers.nesting` and `restricted.containers.privilege`), and the
+    page says so.
+- **Start after creating** (on by default) and **Start on host boot**.
+
+**Request preview**, at the bottom, shows what the page will ask for.
 
 ## Open a shell in an instance
 

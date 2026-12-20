@@ -70,7 +70,7 @@ any change. Tick items off here as they land.
   volumes also got its own menu entry (project admins had no way to it).
 - [x] U3.13 **The instance page:** a summary line (addresses, image, limits, profiles), a
   one-click Terminal, a clear message while a VM's agent isn't up.
-- [ ] U3.14 **Create instance:** an Advanced section; placement as one choice (member,
+- [x] U3.14 **Create instance:** an Advanced section; placement as one choice (member,
   cluster group, or LXD chooses); profiles in a visible order; a warning on Privileged.
 - [ ] U3.15 **Users:** create and grant in one dialog; role names that don't clash; "Who has
   access" on each project's page.

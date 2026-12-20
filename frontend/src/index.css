@@ -113,6 +113,10 @@ a.button { display: inline-block; padding: 0.3rem 0.8rem; border-radius: 4px; te
 a.button.primary { background: var(--accent); color: #fff; }
 fieldset.inline { display: flex; gap: 1rem; align-items: end; }
 .create section { margin-bottom: 1.25rem; }
+.create details.advanced { margin-bottom: 1.25rem; border-top: 1px solid var(--line); padding-top: 0.75rem; }
+.create details.advanced > summary { cursor: pointer; font-weight: 600; margin-bottom: 0.75rem; }
+.create fieldset.profiles ol { margin: 0.25rem 0; padding-left: 1.5rem; }
+.create fieldset.profiles li button { padding: 0 0.4rem; margin-left: 0.25rem; }
 .image-list { max-height: 22rem; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
 tr.selected td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 tr.child td { font-size: 0.85rem; padding-top: 0.15rem; padding-bottom: 0.15rem; }

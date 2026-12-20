@@ -73,7 +73,7 @@ export const PAGES: {
     wait: "noble",
     prepare: async (p) => {
       await p.getByLabel("Name", { exact: true }).fill("installer-test");
-      await p.getByLabel("VM").check();
+      await p.getByLabel("VM", { exact: true }).check();
       await p.getByLabel("Boot from an ISO").selectOption({ label: "ubuntu-26.04-live-server-amd64 (remote)" });
       await p.getByLabel(/No image: an empty/).check();
     },
