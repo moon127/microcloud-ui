@@ -29,8 +29,9 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Restricted project** | A project LXD stops from doing anything that could reach the member itself (privileged containers, host folders, low-level VM options). Users of microcloud-ui who manage instances need one. Kubernetes clusters need an **unrestricted** project of their own |
 | **Evacuate** | Move every instance off a member (for maintenance), then **restore** them when it's back |
 | **noout** | A Ceph flag that stops Ceph marking disks *out* (and copying their data elsewhere) while they're down. microcloud-ui offers to set it on one member's disks while that member is down for maintenance, and to unset it after |
-| **Profile** | A named set of settings and devices applied to instances. An instance can have several; LXD applies them in order, a later one overriding an earlier one |
-| **Cluster group** | A named set of members (`lxc cluster group`). Placing an instance on a group lets LXD pick a member in it. Every member is in `default` |
+| **Profile** | A named set of settings and devices, such as the root disk, a network card or CPU limits, applied to instances. An instance can have several; LXD applies them in order, a later one overriding an earlier one, and the instance's own settings override them all |
+| **Cluster group** | A named set of members: placing an instance on a group lets LXD pick a member in it, like a node selector in Kubernetes. Every member is in `default`; others are made with `lxc cluster group` on a member |
+| **Placement group (LXD)** | A rule for where a project's instances go: spread over members or kept together, strictly or as far as it can. Not the same as a Ceph placement group |
 | **Image** | The starting point an instance is made from, such as Ubuntu 24.04 |
 | **LXD agent** | A small program inside a VM (containers don't need one) that the terminal, the Files tab and often the VM's addresses go through. VM images from LXD's image servers include it; a Linux VM installed from an ISO needs it installed ([how](WORKFLOWS.md#no-terminal-button-on-a-vm)) |
 | **Console** | An instance's own screen: its boot messages and login prompt (text console), or for a VM, its display (graphical console). Unlike the terminal, you log in as one of the instance's users ([open a shell](WORKFLOWS.md#open-a-shell-in-an-instance)) |
@@ -46,7 +47,7 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Caps** | The list of what a Ceph key may do (`mon`, `mgr`, …), set when the key is made or with `ceph auth caps` |
 | **Keyring** | A file holding a Ceph key (cephx) and the client's name, e.g. `client.mcui`; whoever has it can do what that key allows
 | **Up, in, out (an OSD)** | *Up*: running and answering. *In*: Ceph keeps data on it. A disk that's been down 10 minutes is marked *out*, and Ceph copies its data to the others
-| **Placement group (PG)** | A slice of a pool's data; Ceph places, copies and checks data a PG at a time. Healthy ones are *active+clean*
+| **Placement group (Ceph, PG)** | A slice of a pool's data; Ceph places, copies and checks data a PG at a time. Healthy ones are *active+clean*
 | **Degraded, recovery** | *Degraded*: data a copy short, e.g. while a disk is down. *Recovery*: Ceph copying it back
 | **Scrub, deep scrub** | Ceph's regular check that the copies match; a deep scrub reads every byte
 | **Quorum** | More than half of the monitors agreeing (two of three); without it Ceph stops

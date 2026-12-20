@@ -12,45 +12,99 @@ screenshots come from the invented demo cluster.
 
 ## Create an instance
 
-**Who:** a project admin.
+**Who:** a cluster admin (such as the `admin` account from
+[Getting started](GETTING-STARTED.md)), or a project user with the admin role in the
+project.
 
 1. **Instances → Create instance.** Give it a **Name** (letters, digits and dashes,
-   starting with a letter), pick the **Project**, and choose **Container** or **VM**.
-   Not sure? A container starts in seconds and shares the member's kernel; a VM has its
-   own kernel and suits other OSes, or software that wants a whole machine.
-2. Under **Image**, search and choose **Use** on one, such as Ubuntu 24.04 (`noble`).
+   starting with a letter, up to 63 characters) and, if you like, a **Description**.
+   Pick the [project](GLOSSARY.md#microcloud-and-lxd) it belongs to (not sure?
+   `default`; the project picker in the top bar only filters lists). Choose
+   **Container** or **VM**. Not sure? A container starts in seconds and shares the
+   member's kernel; a VM has its own kernel and suits other OSes, or software that wants
+   a whole machine.
+2. Under **Image**, pick a source tab, search, and choose **Use** on an image. **Local
+   images** are already in the project, so they start fastest; the other tabs are image
+   servers: `images:` is the community one, `ubuntu:` has Canonical's official cloud
+   images. The list only shows images built for the type you chose. Not sure? `24.04`
+   on `ubuntu:`, or `ubuntu/24.04/cloud` on `images:`. For a VM you can instead boot
+   from an ISO you've uploaded: see [Install a VM from an ISO](#install-a-vm-from-an-iso).
 3. Choose **Create**. The page shows LXD's progress (downloading a new image can take a
-   few minutes) and opens the instance when it's ready.
+   few minutes).
+
+When it's done, you land on the instance's page, with its status **Running** and, after
+a few seconds, its address. Next: [open a shell in it](#open-a-shell-in-an-instance).
 
 ![Creating an instance](screenshots/create-instance.png)
 
 Everything else is optional:
 
-- **Place on:** a member, a **cluster group** (LXD picks a member in it), or **Any
-  member**, the default. Cluster groups come from LXD (`lxc cluster group`); the list
-  shows how many members each has. A project user sees only the groups their project
-  allows (`restricted.cluster.groups`), and can choose a member only where the project
-  sets `restricted.cluster.target=allow`. On LXD 6.6 and later, a **Placement group**
-  spreads instances apart, or keeps them together.
-- **Profiles:** the project's `default` profile is ticked. Tick others to add them. LXD
-  applies them in the order listed, and a later profile overrides an earlier one; use
-  **↑** and **↓** to change the order.
-- **Resources:** CPU and memory limits, and the root disk's pool and size. Left empty,
-  the profiles' values apply.
-- **Network:** add NICs here, or leave none to use the profiles' NICs.
+- **Place on:** which member runs it. Not sure? Leave **Any member (LXD chooses)**. You
+  can also pick a member, or a [cluster group](GLOSSARY.md#microcloud-and-lxd) (LXD
+  picks a member in it; the list shows how many members each has).
+- **Placement group** (shown when the cluster's LXD supports it): like affinity and
+  anti-affinity in Kubernetes. A *spread* group puts its instances on different members,
+  a *compact* one keeps them together; *strict* refuses when it can't, *permissive* does
+  its best. Make groups from **Instances → Placement groups**. LXD uses a group only
+  when it picks the member, so leave **Place on** at **Any member** or a cluster group.
+  Not sure? Leave **None**.
+- **Profiles:** reusable bundles of settings. The project's `default` profile is ticked;
+  it gives the instance its root disk and network card, so keep it unless you set those
+  here. Tick others to add them. LXD applies them in the order listed, and a later
+  profile overrides an earlier one; use **↑** and **↓** to change the order. Anything
+  you set on this page overrides every profile. Without `default`, set a **Root disk
+  pool** and add a NIC, or LXD refuses: an instance needs a root disk.
+- **Resources:** **CPU limit** is a count (`2`) or particular cores (`0-1`); **Memory
+  limit** takes a size (`1GiB`) or a share of the member's (`50%`). **Root disk pool**:
+  `remote` (Ceph) lets the instance move between members and survive one going down;
+  `local` is faster but ties it to its member. Not sure? Leave them all empty, and the
+  profiles' values apply.
+- **Network:** not sure? Add none, and the profiles' NICs are used. On MicroCloud's
+  usual OVN network with [NAT](GLOSSARY.md#networking), the instance can reach the
+  internet, but your LAN reaches it only through a network forward or a load balancer.
+  A NIC added here with the same device name as a profile's (the first is `eth0`, as in
+  `default`) replaces that one; another name adds a second NIC. **Static IPv4** is
+  optional; the list offers only networks LXD manages.
 - **Advanced** (closed until you open it; its heading lists anything set in it):
   - **Extra disks:** a custom volume mounted at a path.
   - **Cloud-init:** user data, vendor data and network config, applied on first boot
-    by images that have cloud-init, such as Ubuntu's.
+    by images that include cloud-init: those on `ubuntu:`, and the `/cloud` ones on
+    `images:`. The other `images:` images ignore it.
   - **Security and boot:** **Allow nesting** (containers inside it, such as Docker) and
-    **Privileged** for containers; **Secure boot** for VMs. A privileged container's
-    root user is root on the member, so the page warns when you tick it. A restricted
-    project refuses both nesting and privileged unless its restrictions allow them
-    (`restricted.containers.nesting` and `restricted.containers.privilege`), and the
-    page says so.
-- **Start after creating** (on by default) and **Start on host boot**.
+    **Privileged** for containers; **Secure boot** for VMs (on by default; untick it for
+    an OS that won't boot with it). A privileged container's root user is root on the
+    member, so the page warns when you tick it.
+- **Start after creating** (on by default). **Start on host boot** always starts it
+  when its member boots; left off, LXD puts it back as it was, so an instance that was
+  running starts again.
 
-**Request preview**, at the bottom, shows what the page will ask for.
+**Request preview**, at the bottom, shows the request the page sends, handy for doing
+the same with `lxc` or the API.
+
+**In a restricted project** (every project that has project users is one), you see only
+the cluster groups the project allows (`restricted.cluster.groups`), and can pick a
+member only if it sets `restricted.cluster.target=allow`. Nesting and privileged are
+refused unless `restricted.containers.nesting` or `restricted.containers.privilege` is
+`allow`; the page says so when you tick them.
+
+**Cluster groups** aren't made in microcloud-ui. On a member:
+
+```sh
+sudo lxc cluster group create fast
+sudo lxc cluster group assign node-2 default,fast   # replaces node-2's groups: keep default
+```
+
+**If it fails:**
+
+- **The name is taken:** names are unique within a project.
+- **A project limit:** the project's CPU, memory, disk or instance count is used up. A
+  cluster admin raises it on the project's page
+  ([restrict a project](#restrict-a-project)).
+- **No root device:** you unticked `default` without setting a root disk pool.
+- **The image isn't listed:** it's built for the other type; switch **Container** or
+  **VM**.
+- **The download stalls or times out:** the members can't reach the image server. Check
+  their internet access, or use a local image.
 
 ## Open a shell in an instance
 

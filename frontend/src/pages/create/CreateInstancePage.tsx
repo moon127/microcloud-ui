@@ -168,7 +168,7 @@ export default function CreateInstancePage() {
               <input type="checkbox" checked={f.empty} onChange={(e) => set("empty", e.target.checked)} /> No image: an empty
               root disk, to install from the ISO
             </label>
-            {isos.length === 0 && <span className="muted">Upload one under Storage → Volumes → Upload ISO.</span>}
+            {isos.length === 0 && <span className="muted">Upload one under Storage → Custom volumes → Upload ISO.</span>}
           </div>
         )}
       </section>

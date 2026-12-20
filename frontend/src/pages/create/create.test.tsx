@@ -396,7 +396,7 @@ describe("installing a VM from an ISO (Phase 7d)", () => {
     vi.spyOn(api, "fetchVolumes").mockResolvedValue([]);
     open();
     fireEvent.click(screen.getByLabelText("VM"));
-    expect(await screen.findByText(/Upload ISO/)).toBeInTheDocument();
+    expect(await screen.findByText("Upload one under Storage → Custom volumes → Upload ISO.")).toBeInTheDocument();
   });
 
 });

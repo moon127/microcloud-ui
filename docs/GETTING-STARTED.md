@@ -254,6 +254,7 @@ disks). See the first two rows below.
 
 | To | Read |
 |---|---|
+| Create your first instance, then open a shell in it | [Create an instance](WORKFLOWS.md#create-an-instance) |
 | See the members' disks, memory and network | [Host metrics](HOST-METRICS.md) |
 | See Ceph's latency and the busiest disks | [Ceph metrics](CEPH-METRICS.md) |
 | Give other people access, limited to projects | [Users and project access](USERS.md) |
