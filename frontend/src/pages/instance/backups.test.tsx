@@ -195,6 +195,8 @@ describe("Import backup", () => {
     await act(async () => finish(ok));
     await waitFor(() => expect(toasts).toHaveTextContent("✓ Import c1.tar.gz into web"));
     expect(toasts).not.toHaveTextContent("LXD is creating");
+    // the toast leads to the instance it made (D115 U3.17)
+    expect(within(toasts).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/instances/web/restored");
   });
 
   it("is offered only to cluster admins, and can be cancelled", async () => {

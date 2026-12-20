@@ -6,6 +6,8 @@ export interface RunOptions {
   onProgress?: (op: Operation) => void;
   /** Called with the failure message. */
   onError?: (message: string) => void;
+  /** Where what it made or changed is (an app path): the finished toast links there. */
+  link?: string;
 }
 
 /** One of several changes made together (a bulk action), named for the summary. */
@@ -27,6 +29,8 @@ export interface Actions {
   runAll: (label: string, items: Item[]) => Promise<boolean>;
   /** Bumped after every finished change, so views can reload. */
   version: number;
+  /** How many changes are still going (the header counts them). */
+  running: number;
 }
 
 export const ActionsContext = createContext<Actions | null>(null);

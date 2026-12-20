@@ -197,13 +197,14 @@ export default function App() {
       return (
         <SessionContext.Provider value={session}>
           <ProjectProvider>
-            <ActionsProvider>
-              {/* the address updates at once, not in a transition: filters typed into a search box
-                  live there, and React can't control a text input from a transition (D115 review) */}
-              <BrowserRouter useTransitions={false}>
+            {/* the address updates at once, not in a transition: filters typed into a search box
+                live there, and React can't control a text input from a transition (D115 review) */}
+            <BrowserRouter useTransitions={false}>
+              {/* inside the router: a finished toast links to what it changed (D115 U3.17) */}
+              <ActionsProvider>
                 <AppRoutes />
-              </BrowserRouter>
-            </ActionsProvider>
+              </ActionsProvider>
+            </BrowserRouter>
           </ProjectProvider>
         </SessionContext.Provider>
       );

@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useActions, type RunOptions } from "./actions";
-import ActionsProvider, { BULK_AT_ONCE } from "./ActionsProvider";
+import ActionsProvider, { BULK_AT_ONCE, DONE_MS, LINK_MS } from "./ActionsProvider";
 import * as api from "./api";
 import Confirm from "./Confirm";
 import { useEvents, type LxdEvent } from "./events";
@@ -222,6 +223,90 @@ describe("ActionsProvider", () => {
     );
     fireEvent.click(screen.getByText("go"));
     expect(await screen.findByText(/✓ Start c1/)).toBeInTheDocument();
+  });
+
+  it("clears a success after a few seconds, unless it's being read; keeps failures and warnings; links to what changed (D115 U3.17)", async () => {
+    vi.useFakeTimers();
+    const ui = (label: string, start: () => Promise<api.Started | void>, opts?: RunOptions) => (
+      <MemoryRouter>
+        <ActionsProvider>
+          <Runner label={label} start={start} opts={opts} />
+        </ActionsProvider>
+      </MemoryRouter>
+    );
+    const { rerender, unmount } = render(ui("Start c1", () => Promise.resolve()));
+    const list = () => screen.getByRole("list", { name: "Actions" });
+    // a plain success goes after DONE_MS
+    await act(async () => fireEvent.click(screen.getByText("go")));
+    act(() => vi.advanceTimersByTime(DONE_MS - 1));
+    expect(screen.getByText(/✓ Start c1/)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.queryByText(/Start c1/)).toBeNull();
+
+    // one with a link stays longer, with Open
+    rerender(ui("Create c1", () => Promise.resolve(), { link: "/instances/web/c1" }));
+    await act(async () => fireEvent.click(screen.getByText("go")));
+    expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/instances/web/c1");
+    act(() => vi.advanceTimersByTime(DONE_MS * 2));
+    expect(screen.getByText(/✓ Create c1/)).toBeInTheDocument();
+    // the pointer over the list holds it
+    fireEvent.mouseEnter(list());
+    act(() => vi.advanceTimersByTime(LINK_MS));
+    expect(screen.getByText(/✓ Create c1/)).toBeInTheDocument();
+    // focus in it holds it too, even when the pointer leaves (review)
+    act(() => screen.getByRole("link", { name: "Open" }).focus());
+    fireEvent.mouseLeave(list());
+    act(() => vi.advanceTimersByTime(5000));
+    expect(screen.getByText(/✓ Create c1/)).toBeInTheDocument();
+    act(() => screen.getByRole("link", { name: "Open" }).blur());
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByText(/Create c1/)).toBeNull();
+
+    // the pointer over the last toast as × removes it: no mouseleave comes, and the next
+    // success still clears (review)
+    rerender(ui("B", () => Promise.reject("nope"), { link: "/x" }));
+    await act(async () => fireEvent.click(screen.getByText("go")));
+    fireEvent.mouseEnter(list());
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss B" }));
+    rerender(ui("Start c2", () => Promise.resolve()));
+    await act(async () => fireEvent.click(screen.getByText("go")));
+    act(() => vi.advanceTimersByTime(DONE_MS));
+    expect(screen.queryByText(/Start c2/)).toBeNull();
+
+    // a failure, and a success with a warning, stay until dismissed; no link on a failure
+    rerender(ui("B", () => Promise.reject("nope"), { link: "/x" }));
+    await act(async () => fireEvent.click(screen.getByText("go")));
+    rerender(ui("C", () => Promise.resolve({ operation: null, metadata: null, warning: "half done" })));
+    await act(async () => fireEvent.click(screen.getByText("go")));
+    act(() => vi.advanceTimersByTime(LINK_MS * 2));
+    expect(screen.getByText("✗ B: nope")).toBeInTheDocument();
+    expect(screen.getByText("✓ C: half done")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open" })).toBeNull();
+
+    // timers are cleared when the provider goes, and a run finishing after starts none (review)
+    let finish: () => void = () => {};
+    rerender(ui("D", () => Promise.resolve()));
+    await act(async () => fireEvent.click(screen.getByText("go")));
+    rerender(ui("E", () => new Promise<void>((r) => (finish = r))));
+    await act(async () => fireEvent.click(screen.getByText("go")));
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => finish());
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("clears a bulk run that all succeeded", async () => {
+    vi.useFakeTimers();
+    render(
+      <ActionsProvider>
+        <AllRunner items={[{ name: "a", start: () => Promise.resolve() }]} />
+      </ActionsProvider>,
+    );
+    await act(async () => fireEvent.click(screen.getByText("all")));
+    expect(screen.getByText("✓ Stop 3 instances")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(DONE_MS));
+    expect(screen.queryByText("✓ Stop 3 instances")).toBeNull();
   });
 
   it("needs a provider", () => {

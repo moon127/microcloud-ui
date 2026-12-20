@@ -10,6 +10,8 @@ import { useAccess } from "./access";
 import { featuresOn } from "./experimental";
 import { DEFAULT_NAME, useExperimental, useInstanceName, useKubernetes, useReplication } from "./serverInfo";
 import { ROLE_LABELS } from "./pages/manage/roles";
+import { ActionsContext } from "./actions";
+import { useContext } from "react";
 
 // who sees each page: everyone, a global role ("cluster"), or a cluster admin (D81)
 type Item = { to: string; label: string; end?: boolean; also?: string; who?: "cluster" | "admin"; badge?: "beta" | "experimental" };
@@ -60,6 +62,8 @@ export default function Layout() {
   const { project, setProject } = useProject();
   const projects = useApi("projects", fetchProjects, 300_000);
   const alerts = useAlertCenter();
+  // changes still going, counted in the header (D115 U3.17); none outside the provider
+  const running = useContext(ActionsContext)?.running ?? 0;
   const name = useInstanceName();
   const trying = featuresOn(useExperimental()).flatMap((f) => (f.nav ? [f.nav] : []));
   const kube = useKubernetes();
@@ -160,6 +164,11 @@ export default function Layout() {
             )}
           </select>
         </label>
+        {running > 0 && (
+          <span className="running" title="Their progress is at the bottom right">
+            <span aria-hidden="true">⏳</span> {running} {running === 1 ? "change" : "changes"} running
+          </span>
+        )}
         <AlertBell center={alerts} />
         <ThemeSelect />
         <span>

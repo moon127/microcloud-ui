@@ -246,6 +246,27 @@ describe("copy and move (Phase 10a)", () => {
       { name: "data-copy", pool: "local", volume_only: true, project: "lab", target: "m2" },
       undefined,
     );
+    // the toast leads to the copy, on the member it went to (D115 U3.17)
+    const toasts = screen.getByRole("list", { name: "Actions" });
+    await waitFor(() => expect(within(toasts).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/storage/volumes/lab/local/data-copy?member=m2"));
+  });
+
+  it("links a copy on a remote pool, and none on a local pool whose member LXD picks (D115 U3.17)", async () => {
+    vi.spyOn(api, "fetchVolume").mockResolvedValue({ ...detail, location: "none", pool: "remote" });
+    vi.spyOn(api, "copyVolume").mockResolvedValue(ok);
+    open("/storage/volumes/web/remote/data");
+    fireEvent.click(await screen.findByRole("button", { name: "Copy…" }));
+    await waitFor(() => expect(within(dialog().getByLabelText("Pool")).getAllByRole("option")).toHaveLength(2));
+    fireEvent.click(dialog().getByRole("button", { name: "Copy" }));
+    const toasts = screen.getByRole("list", { name: "Actions" });
+    await waitFor(() => expect(within(toasts).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/storage/volumes/web/remote/data-copy"));
+    fireEvent.click(within(toasts).getByRole("button", { name: /Dismiss/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy…" }));
+    await waitFor(() => expect(within(dialog().getByLabelText("Pool")).getAllByRole("option")).toHaveLength(2));
+    fireEvent.change(dialog().getByLabelText("Pool"), { target: { value: "local" } });
+    fireEvent.click(dialog().getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(toasts).toHaveTextContent("✓ Copy data to web/local/data-copy"));
+    expect(within(toasts).queryByRole("link", { name: "Open" })).toBeNull();
   });
 
   it("moves to another pool and opens it there; refuses a no-op and a bad name", async () => {

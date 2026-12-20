@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Route, Routes } from "react-router";
+import { useActions } from "./actions";
 import Layout from "./Layout";
 import RangePicker from "./RangePicker";
 import { useRange } from "./range";
@@ -92,4 +93,31 @@ it("keeps Storage pools lit on a pool's page (D115 review)", () => {
   );
   expect(screen.getByRole("link", { name: "Storage pools" })).toHaveClass("active");
   expect(screen.getByRole("link", { name: "Custom volumes" })).not.toHaveClass("active");
+});
+
+it("counts the changes still going in the header (D115 U3.17)", async () => {
+  let finish: () => void = () => {};
+  function Busy() {
+    const { run } = useActions();
+    return (
+      <button type="button" onClick={() => void run("Start c1", () => new Promise<void>((r) => (finish = r)))}>
+        go
+      </button>
+    );
+  }
+  renderAt(
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="*" element={<Busy />} />
+      </Route>
+    </Routes>,
+  );
+  expect(screen.queryByText(/changes? running/)).toBeNull();
+  fireEvent.click(screen.getByText("go"));
+  fireEvent.click(screen.getByText("go"));
+  expect(await screen.findByText(/2 changes running/)).toHaveTextContent("⏳ 2 changes running");
+  // the hourglass isn't read out (review)
+  expect(screen.getByText("⏳")).toHaveAttribute("aria-hidden", "true");
+  await act(async () => finish());
+  expect(screen.getByText(/1 change running/)).toBeInTheDocument();
 });

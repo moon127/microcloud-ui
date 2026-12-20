@@ -17,13 +17,13 @@ export function renderAt(ui: ReactNode, { url = "/", path = "*", s = session(), 
     ...render(
       <SessionContext.Provider value={s}>
         <ProjectProvider>
-          <ActionsProvider>
-            <MemoryRouter initialEntries={[state === undefined ? url : { pathname: url, state }]}>
+          <MemoryRouter initialEntries={[state === undefined ? url : { pathname: url, state }]}>
+            <ActionsProvider>
               <Routes>
                 <Route path={path} element={ui} />
               </Routes>
-            </MemoryRouter>
-          </ActionsProvider>
+            </ActionsProvider>
+          </MemoryRouter>
         </ProjectProvider>
       </SessionContext.Provider>,
     ),

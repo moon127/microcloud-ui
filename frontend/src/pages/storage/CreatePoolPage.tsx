@@ -48,7 +48,7 @@ export default function CreatePoolPage() {
         setTried(true);
         if (issues.length) return;
         setError(null);
-        void run(`Create pool ${req.name}`, () => createPool(req), { onError: setError }).then((ok) => ok && navigate(poolPath(req.name)));
+        void run(`Create pool ${req.name}`, () => createPool(req), { onError: setError, link: poolPath(req.name) }).then((ok) => ok && navigate(poolPath(req.name)));
       }}
     >
       <h1>Create storage pool</h1>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { instancePath } from "../../paths";
 import {
   copyInstance,
   createSnapshot,
@@ -235,7 +236,9 @@ export default function SnapshotsTab({ inst }: { inst: InstanceFull }) {
           onSubmit={(to) => {
             const s = pending.snap;
             close();
-            void run(`Create ${to} from ${label(s)}`, () => copyInstance(project, inst.name, { name: to, snapshot: s.name }));
+            void run(`Create ${to} from ${label(s)}`, () => copyInstance(project, inst.name, { name: to, snapshot: s.name }), {
+              link: instancePath(project, to),
+            });
           }}
         />
       )}

@@ -77,7 +77,7 @@ any change. Tick items off here as they land.
 - [x] U3.16 **Notification channels:** projects and rules picked from lists; which kinds
   reach a phone; an ntfy subscribe link and QR code; the guide's quick start, and the
   projects filter's warning (no cluster-wide alerts).
-- [ ] U3.17 **Toasts:** successes go after a few seconds, each links to what it changed; the
+- [x] U3.17 **Toasts:** successes go after a few seconds, each links to what it changed; the
   header counts what's running.
 - [ ] U3.18 *(optional)* Ctrl+K jump box; CPU and memory columns on Instances.
 

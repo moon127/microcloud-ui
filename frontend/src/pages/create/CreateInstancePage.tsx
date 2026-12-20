@@ -108,6 +108,7 @@ export default function CreateInstancePage() {
         void run(`Create ${name}`, () => createInstance(req), {
           onProgress: (op) => setCreating({ name, start, op }),
           onError: (error) => setCreating({ name, start, error }),
+          link: instancePath(project, name),
         }).then((ok) => ok && navigate(instancePath(project, name)));
       }}
     >

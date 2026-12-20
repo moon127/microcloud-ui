@@ -46,6 +46,7 @@ export default function CopyMoveVolume({
   const local = LOCAL.has(to?.driver as PoolDriver);
   const names = memberNames(members.data, to);
   const many = names.length > 1;
+  const known = to !== undefined; // the destination pool's driver, so whether it's local
   const choices = (projects.data ?? [{ name: project }]).filter((p) => access.can(p.name, "manage"));
   const inUse = (v.used_by ?? []).length > 0;
   return (
@@ -62,7 +63,10 @@ export default function CopyMoveVolume({
         const dest = copy && local && many && member ? member : undefined;
         if (copy) {
           const body = { name: to, pool: toPool, volume_only: volumeOnly, ...(toProject !== project ? { project: toProject } : {}), ...(dest ? { target: dest } : {}) };
-          void run(`Copy ${v.name} to ${where}`, () => copyVolume(project, pool, v.name, body, target));
+          // on a local pool, linked only when the member it lands on is known (review: one member is)
+          const on = dest ?? (names.length === 1 ? names[0] : undefined);
+          const link = !known ? undefined : !local ? volumePath(toProject, toPool, to) : on ? volumePath(toProject, toPool, to, on) : undefined;
+          void run(`Copy ${v.name} to ${where}`, () => copyVolume(project, pool, v.name, body, target), { link });
         } else {
           const body = { ...(to !== v.name ? { name: to } : {}), ...(toPool !== pool ? { pool: toPool } : {}), ...(toProject !== project ? { project: toProject } : {}) };
           // a moved volume on a remote pool has no member; on a local one it stays put

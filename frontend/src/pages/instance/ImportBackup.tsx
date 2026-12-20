@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { instancePath } from "../../paths";
 import { fetchProjects, fetchStoragePools, importBackup } from "../../api";
 import { importRefused, useAccess } from "../../access";
 import { useActions } from "../../actions";
@@ -37,7 +38,7 @@ export default function ImportBackup({ project: initial, onClose }: { project: s
           );
           progress("LXD is creating the instance");
           return st;
-        });
+        }, to ? { link: instancePath(project, to) } : {});
       }}
     >
       <p className="muted">

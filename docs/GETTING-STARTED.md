@@ -242,6 +242,12 @@ once an admin switches on a beta feature (on **Settings → Features (beta)**).
   **Sign-in**, **Features (beta)** (Kubernetes, Ceph maintenance, disaster recovery) and
   **Host devices**.
 
+What you start (creating, starting, copying) shows its progress at the bottom right,
+and the top bar counts what's still going ("⏳ 2 changes running"), so you can carry on
+elsewhere. A success clears itself after a few seconds; pointing at it or tabbing into it
+keeps it. Where there's something new to see (a copy, a new instance), it has **Open**
+and stays longer. A failure, or a success with a warning, stays until you close it.
+
 Click a table's column header to sort by it: **% used** on Ceph's disks, for example,
 puts the fullest first. Sorting and filters stay in the address, so you can bookmark or
 share a filtered list.

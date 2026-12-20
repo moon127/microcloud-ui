@@ -55,7 +55,7 @@ export default function CreateNetworkPage() {
         setTried(true);
         if (issues.length) return;
         setError(null);
-        void run(`Create network ${req.name}`, () => createNetwork(req), { onError: setError }).then(
+        void run(`Create network ${req.name}`, () => createNetwork(req), { onError: setError, link: networkPath(req.project, req.name) }).then(
           (ok) => ok && navigate(networkPath(req.project, req.name)),
         );
       }}

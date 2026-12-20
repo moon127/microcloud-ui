@@ -191,6 +191,7 @@ function CopyDialog({ inst, onClose }: { inst: InstanceFull; onClose: () => void
         onClose();
         void run(`Copy ${inst.name} to ${to}`, () =>
           copyInstance(inst.project, inst.name, { name: to.trim(), target: target || undefined, start }),
+          { link: instancePath(inst.project, to.trim()) },
         );
       }}
     >
