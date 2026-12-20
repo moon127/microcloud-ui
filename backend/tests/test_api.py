@@ -199,6 +199,114 @@ async def test_project_grants(app, services):
     assert "user.grant" in actions and "user.revoke" in actions
 
 
+@respx.mock
+async def test_create_a_user_with_grants(app, services):
+    """D115 U3.15: a project user and their first projects in one request; every grant is
+    checked first, so a refused one creates nothing."""
+    respx.get(f"{EP1}/1.0/projects/web").mock(
+        return_value=lxd_ok({"name": "web", "config": {"restricted": "true"}})
+    )
+    respx.get(f"{EP1}/1.0/projects/open").mock(return_value=lxd_ok({"name": "open", "config": {}}))
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
+        new = {"username": "sam", "password": "pw", "role": "project"}
+        r = await c.post(
+            "/api/users",
+            json={**new, "grants": {"web": {"role": "admin"}, "open": {"role": "admin"}}},
+            headers=h,
+        )
+        assert r.status_code == 409 and "isn't restricted" in r.text
+        assert services.store.get_user("sam") is None
+        r = await c.post(
+            "/api/users",
+            json={**new, "role": "viewer", "grants": {"web": {"role": "viewer"}}},
+            headers=h,
+        )
+        assert r.status_code == 409 and services.store.get_user("sam") is None
+        r = await c.post(
+            "/api/users",
+            json={
+                **new,
+                "grants": {
+                    "web": {"role": "admin", "host_devices": True},
+                    "open": {"role": "viewer"},
+                },
+            },
+            headers=h,
+        )
+        assert r.status_code == 201
+        assert r.json()["grants"] == {"open": "viewer", "web": "admin"}
+        assert r.json()["host_devices"] == ["web"]
+        actions = [e["action"] for e in services.store.audit_entries(limit=3)]
+        assert actions.count("user.grant") == 2 and "user.create" in actions
+        # the rest refused before anything is made (review)
+        respx.get(f"{EP1}/1.0/projects/gone").mock(return_value=lxd_err("Project not found", 404))
+        for grants, code in (
+            ({"gone": {"role": "viewer"}}, 404),
+            ({"web": {"role": "operator", "host_devices": True}}, 409),
+            ({"../x": {"role": "viewer"}}, 422),
+            ({f"p{i}": {"role": "viewer"} for i in range(65)}, 422),
+        ):
+            r = await c.post(
+                "/api/users", json={**new, "username": "kim", "grants": grants}, headers=h
+            )
+            assert r.status_code == code, grants
+            assert services.store.get_user("kim") is None
+        # an existing name: refused, and its grants untouched
+        r = await c.post(
+            "/api/users", json={**new, "grants": {"open": {"role": "viewer"}}}, headers=h
+        )
+        assert r.status_code == 409
+        assert services.store.get_user("sam").grants == {"open": "viewer", "web": "admin"}
+
+
+async def test_a_user_and_grants_are_one_transaction(services, monkeypatch):
+    """A grant failing after the user is inserted leaves no user (review)."""
+    store = services.store
+    calls = {"n": 0}
+    real = store.set_grant
+
+    def flaky(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("disk full")
+        return real(*a, **k)
+
+    monkeypatch.setattr(store, "set_grant", flaky)
+    with pytest.raises(RuntimeError):
+        store.add_user_with_grants(
+            "sam", "pw", "project", {"a": ("viewer", False), "b": ("viewer", False)}
+        )
+    assert store.get_user("sam") is None
+    # and works when nothing fails
+    monkeypatch.setattr(store, "set_grant", real)
+    user = store.add_user_with_grants("sam", "pw", "project", {"a": ("admin", True)})
+    assert user.grants == {"a": "admin"} and user.host_devices == frozenset({"a"})
+
+
+async def test_users_without_lxd(tmp_path):
+    """A user alone needs no LXD: only grants are checked against it (review)."""
+    from mcui.config import Settings
+    from mcui.services import build_services
+    from tests.conftest import fast_store
+
+    store = fast_store()
+    store.add_user("admin", "adminpw", "admin")
+    settings = Settings(server={"data_dir": str(tmp_path), "secure_cookies": False})
+    app = create_app(services=build_services(settings, store=store, clients=None), static_dir=None)
+    assert app.state.services.lxd is None
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
+        new = {"username": "sam", "password": "pw", "role": "project"}
+        assert (await c.post("/api/users", json=new, headers=h)).status_code == 201
+        r = await c.post(
+            "/api/users",
+            json={**new, "username": "kim", "grants": {"web": {"role": "viewer"}}},
+            headers=h,
+        )
+        assert r.status_code == 503 and store.get_user("kim") is None
+
+
 async def test_project_user_signs_in(app, services):
     """A project user signs in and learns their grants (D81); what they may see and do is
     tested in test_policy.py."""

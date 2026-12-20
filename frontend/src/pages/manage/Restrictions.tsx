@@ -30,7 +30,7 @@ export default function Restrictions({
       <fieldset disabled={disabled}>
         <label>
           <input type="checkbox" checked={restricted} onChange={(e) => set("restricted", e.target.checked ? "true" : "")} />{" "}
-          Restricted: LXD keeps this project&apos;s instances away from the host (needed for operator and admin grants)
+          Restricted: LXD keeps this project&apos;s instances away from the host (needed for project operator and project admin grants)
         </label>
         {restricted && (
           <div className="form-row">

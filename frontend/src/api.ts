@@ -221,8 +221,12 @@ export const rebuildBrowserHelpers = () => send<HostDeviceSettings>("POST", "/ap
 // --- users and project grants (cluster admins; AU-2, D81) -------------------------------
 export const fetchUsers = () => api<User[]>("/api/users");
 const userPath = (u: string) => `/api/users/${encodeURIComponent(u)}`;
-export const createUser = (username: string, password: string, role: Role) =>
-  send<User>("POST", "/api/users", { username, password, role });
+export const createUser = (
+  username: string,
+  password: string,
+  role: Role,
+  grants?: Record<string, { role: ProjectRole; host_devices?: boolean }>,
+) => send<User>("POST", "/api/users", { username, password, role, ...(grants ? { grants } : {}) });
 export const updateUser = (username: string, change: { role?: Role; password?: string } & StepUp) =>
   send<User>("PATCH", userPath(username), change);
 export const deleteUser = (username: string) => send<void>("DELETE", userPath(username));

@@ -13,6 +13,7 @@ import Notifications from "./Notifications";
 import ProjectProtection from "../replication/ProjectProtection";
 import { useReplication } from "../../serverInfo";
 import Restrictions from "./Restrictions";
+import WhoHasAccess from "./WhoHasAccess";
 
 export default function ProjectPage() {
   const { name = "" } = useParams();
@@ -86,6 +87,7 @@ export default function ProjectPage() {
           <p className="muted">Used by {p.used_by.length} objects (instances, profiles, images, volumes, networks).</p>
           {dr && <ProjectProtection project={name} config={p.config} />}
           {access.can(name, "manage") && <Notifications project={name} />}
+          {admin && <WhoHasAccess project={name} />}
         </>
       )}
       {dialog === "rename" && (

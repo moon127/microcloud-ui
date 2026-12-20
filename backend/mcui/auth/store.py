@@ -9,7 +9,7 @@ import re
 import secrets
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, cast, get_args
@@ -339,6 +339,22 @@ class Store:
         except sqlite3.IntegrityError as e:
             raise AuthError(f"user {username!r} already exists") from e
         return User(cast(int, cur.lastrowid), username, cast(Role, role), break_glass=glass)
+
+    def add_user_with_grants(
+        self, username: str, password: str, role: str, grants: Mapping[str, tuple[str, bool]]
+    ) -> User:
+        """A project user and their first grants (``project: (role, host_devices)``), all or
+        nothing (D115 U3.15 review): a grant that fails leaves no user behind."""
+        self.db.execute("BEGIN")
+        try:
+            self.add_user(username, password, role)
+            for project, (grant_role, host_devices) in grants.items():
+                self.set_grant(username, project, grant_role, host_devices)
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        return cast(User, self.get_user(username))
 
     def break_glass(self) -> str | None:
         row = self.db.execute("SELECT username FROM users WHERE break_glass = 1").fetchone()

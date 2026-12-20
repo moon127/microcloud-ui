@@ -342,7 +342,7 @@ describe("CreateInstancePage", () => {
 
   it("is admin-only", () => {
     open(session({ user: { username: "v", role: "viewer" } }));
-    expect(screen.getByRole("alert")).toHaveTextContent("needs the admin role");
+    expect(screen.getByRole("alert")).toHaveTextContent("needs the project admin role");
   });
 
   it("links from the instance list for admins", async () => {

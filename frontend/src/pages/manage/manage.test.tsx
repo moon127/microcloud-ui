@@ -15,6 +15,8 @@ beforeEach(() => {
   vi.spyOn(api, "fetchNotifyKinds").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchSignInSettings").mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, "fetchChannels").mockReturnValue(new Promise(() => {}));
+  // who has access (D115 U3.15), tested in whoHasAccess.test.tsx
+  vi.spyOn(api, "fetchUsers").mockReturnValue(new Promise(() => {}));
 });
 afterEach(() => {
   vi.restoreAllMocks();

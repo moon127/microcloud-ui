@@ -211,7 +211,7 @@ describe("CreateNetworkPage", () => {
 
   it("needs the admin role", () => {
     routes("/networks/new", viewer());
-    expect(screen.getByRole("alert")).toHaveTextContent("needs the admin role");
+    expect(screen.getByRole("alert")).toHaveTextContent("needs the project admin role");
   });
 });
 

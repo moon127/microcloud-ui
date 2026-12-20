@@ -245,6 +245,30 @@ export const PAGES: {
   { file: "alerts.png", path: "/alerts", wait: "An OSD is nearly full" },
   // users and project access (D81)
   { file: "users.png", path: "/users", wait: "ops-oncall" },
+  // create a project user and their first project at once; who has access to a project (D115 U3.15)
+  {
+    file: "create-user.png",
+    path: "/users",
+    wait: "ops-oncall",
+    prepare: async (p) => {
+      await p.getByRole("button", { name: "Create user" }).click();
+      const d = p.getByRole("dialog");
+      await d.getByLabel("Username").fill("sam");
+      await d.getByLabel("Password").fill("a-long-passphrase");
+      await d.getByRole("option", { name: "web (restricted)" }).waitFor({ state: "attached" });
+      await d.getByLabel(/^Project/).selectOption("web");
+      await d.getByLabel("Role in the project").selectOption("operator");
+    },
+  },
+  {
+    file: "who-has-access.png",
+    path: "/projects/web",
+    wait: "Who has access",
+    prepare: async (p) => {
+      await p.getByRole("cell", { name: "ops-oncall" }).waitFor();
+      await p.getByRole("region", { name: "Who has access" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+    },
+  },
   { file: "audit.png", path: "/audit", wait: "before-upgrade" },
   { file: "k3s-cluster.png", path: "/kubernetes/lab", wait: "apps-3", full: true, kubernetes: true },
   { file: "k3s-letsencrypt.png", path: "/kubernetes/lab?tab=networking", wait: "Addresses and web", prepare: async (t) => { await t.getByRole("button", { name: "Change Let's Encrypt" }).click(); await t.getByRole("region", { name: "Web address" }).evaluate((el) => el.scrollIntoView({ block: "start" })); }, kubernetes: true },

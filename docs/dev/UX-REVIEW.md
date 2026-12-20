@@ -72,7 +72,7 @@ any change. Tick items off here as they land.
   one-click Terminal, a clear message while a VM's agent isn't up.
 - [x] U3.14 **Create instance:** an Advanced section; placement as one choice (member,
   cluster group, or LXD chooses); profiles in a visible order; a warning on Privileged.
-- [ ] U3.15 **Users:** create and grant in one dialog; role names that don't clash; "Who has
+- [x] U3.15 **Users:** create and grant in one dialog; role names that don't clash; "Who has
   access" on each project's page.
 - [ ] U3.16 **Notification channels:** projects and rules picked from lists; which kinds
   reach a phone; an ntfy subscribe link and QR code.

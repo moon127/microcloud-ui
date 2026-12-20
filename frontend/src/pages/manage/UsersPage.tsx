@@ -11,6 +11,7 @@ import {
   setGrant,
   updateUser,
   type StepUp,
+  type Project,
   type ProjectRole,
   type Role,
   type User,
@@ -20,22 +21,20 @@ import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import { KeyProofButton } from "../../TwoFactor";
 import { useApi } from "../../useApi";
+import { projectRole, ROLE_LABELS } from "./roles";
 
-const ROLE_LABELS: Record<Role, string> = {
-  admin: "cluster admin",
-  viewer: "cluster viewer",
-  project: "project user",
-};
 const ROLE_HELP: Record<Role, string> = {
   admin: "everything, including users, projects and the cluster",
   viewer: "reads everything, changes nothing",
   project: "only the projects granted below, with a role in each",
 };
+// "project admin" and "cluster admin", never a bare "admin": the two don't read alike (D115 U3.15)
 const PROJECT_ROLES: { value: ProjectRole; label: string }[] = [
-  { value: "viewer", label: "viewer: sees the project's instances and resources" },
-  { value: "operator", label: "operator: also starts and stops, consoles, files, snapshots" },
-  { value: "admin", label: "admin: also creates, changes and deletes in the project" },
+  { value: "viewer", label: "project viewer: sees the project's instances and resources" },
+  { value: "operator", label: "project operator: also starts and stops, consoles, files, snapshots" },
+  { value: "admin", label: "project admin: also creates, changes and deletes in the project" },
 ];
+
 // nothing returned that a toast needs: users and grants change at once, not via LXD
 const done = () => undefined;
 
@@ -62,8 +61,8 @@ export default function UsersPage() {
     <>
       <h1>Users</h1>
       <p className="muted">
-        A project user sees and changes only the LXD projects granted to them. Operator and admin grants need a restricted
-        project (<code>restricted=true</code>), so LXD itself blocks privileged instances and host access there.
+        A project user sees and changes only the LXD projects granted to them. Project operator and project admin grants
+        need a restricted project (<code>restricted=true</code>), so LXD itself blocks privileged instances and host access there.
       </p>
       <p>
         <button type="button" className="primary" onClick={() => setDialog({ kind: "create" })}>
@@ -102,7 +101,7 @@ export default function UsersPage() {
                     {u.role !== "project"
                       ? "all"
                       : Object.entries(u.grants ?? {})
-                          .map(([p, r]) => `${p}: ${r}${u.host_devices?.includes(p) ? " + host devices" : ""}`)
+                          .map(([p, r]) => `${p}: ${projectRole(r, u.host_devices?.includes(p))}`)
                           .join(", ") || "none yet"}
                   </td>
                   <td>{u.two_factor ? "on" : <span className="muted">off</span>}</td>
@@ -161,17 +160,28 @@ function CreateUser({ onClose }: { onClose: () => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("project");
+  const [grant, setGrant_] = useState<GrantChoice>(NO_GRANT);
+  const projects = useApi("projects", fetchProjects);
   const [problem, setProblem] = useState("");
+  const refused = role === "project" && grantRefused(grant, projects);
   return (
     <Confirm
       title="Create user"
       confirmLabel="Create"
+      confirmDisabled={refused}
       onCancel={onClose}
       onConfirm={() => {
         const name = username.trim();
         if (!name || !password) return setProblem("Enter a username and a password.");
-        onClose();
-        void run(`Create user ${name}`, () => createUser(name, password, role).then(done));
+        // the user and their first project in one request: a refused grant creates nothing (D115 U3.15)
+        const grants =
+          role === "project" && grant.project
+            ? { [grant.project]: { role: grant.role, ...(grant.role === "admin" && grant.host ? { host_devices: true } : {}) } }
+            : undefined;
+        // open until the server answers, so a refused grant keeps what was typed (review)
+        void run(`Create user ${name}`, () => createUser(name, password, role, grants).then(done)).then(
+          (ok) => ok && onClose(),
+        );
       }}
     >
       <label className="field">
@@ -183,7 +193,12 @@ function CreateUser({ onClose }: { onClose: () => void }) {
         <input type="password" value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />
       </label>
       <RoleSelect value={role} onChange={setRole} />
-      {role === "project" && <p className="muted">Grant projects once the user exists.</p>}
+      {role === "project" && (
+        <fieldset className="grant">
+          <legend>Their first project (optional; add more with Projects later)</legend>
+          <GrantFields value={grant} onChange={setGrant_} projects={projects} />
+        </fieldset>
+      )}
       {problem && <p role="alert">{problem}</p>}
     </Confirm>
   );
@@ -292,14 +307,11 @@ function EditUser({ user, onClose }: { user: User; onClose: () => void }) {
 function Grants({ user, onClose }: { user: User; onClose: () => void }) {
   const { run } = useActions();
   const projects = useApi("projects", fetchProjects);
-  const [project, setProject] = useState("");
-  const [role, setRole] = useState<ProjectRole>("viewer");
-  const [host, setHost] = useState(false);
+  const [add, setAdd] = useState<GrantChoice>(NO_GRANT);
   const [removing, setRemoving] = useState(""); // asked once, in the row (D115, U1.5)
   const [back, setBack] = useState(""); // focus returns to Remove after Keep (review)
   const grants = Object.entries(user.grants ?? {});
   const hasHost = (p: string) => (user.host_devices ?? []).includes(p);
-  const restricted = (name: string) => projects.data?.find((p) => p.name === name)?.config.restricted === "true";
   return (
     <Confirm title={`Projects for ${user.username}`} confirmLabel="Done" onCancel={onClose} onConfirm={onClose}>
       {grants.length === 0 ? (
@@ -310,10 +322,7 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
             {grants.map(([p, r]) => (
               <tr key={p}>
                 <td>{p}</td>
-                <td>
-                  {r}
-                  {hasHost(p) && " + host devices"}
-                </td>
+                <td>{projectRole(r, hasHost(p))}</td>
                 <td>
                   {r === "admin" && (
                     <button
@@ -357,9 +366,46 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
         </table>
       )}
       <h3>Add a project</h3>
+      <GrantFields value={add} onChange={setAdd} projects={projects} />
+      <p>
+        <button
+          type="button"
+          // microcloud-ui refuses it (auth.py): not offered while we can tell (D115, U1.5)
+          disabled={!add.project || grantRefused(add, projects)}
+          onClick={() =>
+            void run(`Make ${user.username} ${projectRole(add.role)} of ${add.project}`, () =>
+              setGrant(user.username, add.project, add.role, add.role === "admin" && add.host).then(done),
+            )
+          }
+        >
+          Grant
+        </button>
+      </p>
+    </Confirm>
+  );
+}
+
+interface GrantChoice {
+  project: string;
+  role: ProjectRole;
+  host: boolean;
+}
+const NO_GRANT: GrantChoice = { project: "", role: "viewer", host: false };
+type Projects = { data: Project[] | null; error: string | null };
+const isRestricted = (projects: Projects, name: string) =>
+  projects.data?.find((p) => p.name === name)?.config.restricted === "true";
+/** microcloud-ui refuses it (auth.py): not offered while we can tell (D115, U1.5) */
+const grantRefused = (g: GrantChoice, projects: Projects) =>
+  !!g.project && g.role !== "viewer" && !projects.error && !isRestricted(projects, g.project);
+
+/** A project, a project role and the host-devices right, with why a grant would be refused. */
+function GrantFields({ value, onChange, projects }: { value: GrantChoice; onChange: (g: GrantChoice) => void; projects: Projects }) {
+  const { project, role, host } = value;
+  return (
+    <>
       <label className="field">
         Project
-        <select value={project} onChange={(e) => setProject(e.target.value)}>
+        <select value={project} onChange={(e) => onChange({ ...value, project: e.target.value })}>
           <option value="">Choose…</option>
           {(projects.data ?? []).map((p) => (
             <option key={p.name} value={p.name}>
@@ -370,8 +416,8 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
         </select>
       </label>
       <label className="field">
-        Role
-        <select value={role} onChange={(e) => setRole(e.target.value as ProjectRole)}>
+        Role in the project
+        <select value={role} onChange={(e) => onChange({ ...value, role: e.target.value as ProjectRole })}>
           {PROJECT_ROLES.map((r) => (
             <option key={r.value} value={r.value}>
               {r.label}
@@ -381,8 +427,8 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
       </label>
       {role === "admin" && (
         <label>
-          <input type="checkbox" checked={host} onChange={(e) => setHost(e.target.checked)} /> Also host paths and USB
-          devices on its instances
+          <input type="checkbox" checked={host} onChange={(e) => onChange({ ...value, host: e.target.checked })} /> Also
+          host paths and USB devices on its instances
         </label>
       )}
       {role === "admin" && host && (
@@ -391,26 +437,20 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
           Restrictions, set Disks to allow (with allowed paths) and USB devices to allow.
         </p>
       )}
+      {projects.error && (
+        <p className="muted">Couldn&apos;t list the projects ({projects.error}).</p>
+      )}
       {project && role !== "viewer" && projects.error && (
         <p className="muted">Couldn&apos;t check whether {project} is restricted ({projects.error}): the server checks when you grant.</p>
       )}
-      {project && role !== "viewer" && !projects.error && !restricted(project) && (
+      {grantRefused(value, projects) && (
         <p role="alert">
-          {project} isn&apos;t restricted, so only a viewer grant is allowed there.{" "}
-          <Link to={`/projects/${encodeURIComponent(project)}`}>Restrict it on its page</Link> first, or grant viewer.
+          {project} isn&apos;t restricted, so only a project viewer grant is allowed there.{" "}
+          <Link to={`/projects/${encodeURIComponent(project)}`}>Restrict it on its page</Link> first, or grant project
+          viewer.
         </p>
       )}
-      <p>
-        <button
-          type="button"
-          // microcloud-ui refuses it (auth.py): not offered while we can tell (D115, U1.5)
-          disabled={!project || (role !== "viewer" && !projects.error && !restricted(project))}
-          onClick={() => void run(`Give ${user.username} ${role} in ${project}`, () => setGrant(user.username, project, role, role === "admin" && host).then(done))}
-        >
-          Grant
-        </button>
-      </p>
-    </Confirm>
+    </>
   );
 }
 

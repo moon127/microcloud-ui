@@ -50,7 +50,7 @@ export default function CreateInstancePage() {
   const volumes = useApi(`volumes:${f.project}:${vm}`, () => (vm ? fetchVolumes(f.project) : Promise.resolve([])));
   const isos = (volumes.data ?? []).filter((v) => v.content_type === "iso");
 
-  if (!access.canManageSomewhere()) return <p role="alert">Creating instances needs the admin role in a project.</p>;
+  if (!access.canManageSomewhere()) return <p role="alert">Creating instances needs the project admin role in a project.</p>;
 
   const set = <K extends keyof CreateForm>(k: K, v: CreateForm[K]) => setF((x) => ({ ...x, [k]: v }));
   const busy = !!creating && !creating.error;

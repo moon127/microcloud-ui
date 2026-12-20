@@ -28,6 +28,8 @@ describe("Layout and range", () => {
     );
     expect(screen.getByText("child")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "alice" })).toHaveAttribute("href", "/account");
+    // the role's full name: "admin" alone reads like a project admin (D115 U3.15)
+    expect(screen.getByRole("link", { name: "alice" }).parentElement).toHaveTextContent("alice (cluster admin)");
     expect(screen.getByRole("link", { name: "Storage pools" })).toHaveClass("active");
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveClass("active");
     expect(screen.getByRole("link", { name: "Custom volumes" })).not.toHaveClass("active");

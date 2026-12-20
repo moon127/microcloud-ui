@@ -56,13 +56,15 @@ Every user has one of three roles:
 | **Cluster viewer** | everything, including the audit log | nothing |
 | **Project user** | only the projects granted to them | according to their role in each project |
 
-A project user has a **grant** per project:
+A project user has a **grant** per project, with one of three project roles. The app
+says **project** viewer, operator or admin, so a project admin isn't mistaken for a
+cluster admin:
 
 | Project role | Can |
 |---|---|
-| **viewer** | see the project's instances, volumes, networks, profiles, images and placement groups; their graphs; its operations and audit entries |
-| **operator** | viewer, plus start, stop, restart, freeze; consoles and the terminal; files; instance and volume snapshots; instance and volume backups (make, rename, delete, download) |
-| **admin** | operator, plus create, change, rename, copy, move (to another project only if admin there too), publish and delete instances, import volume backups, copy and move volumes (to another project only if admin there too), upload ISOs and attach them, and manage the project's own profiles, volumes, images, networks, ACLs, forwards, load balancers and placement groups, within its limits |
+| **project viewer** | see the project's instances, volumes, networks, profiles, images and placement groups; their graphs; its operations and audit entries |
+| **project operator** | project viewer, plus start, stop, restart, freeze; consoles and the terminal; files; instance and volume snapshots; instance and volume backups (make, rename, delete, download) |
+| **project admin** | project operator, plus create, change, rename, copy, move (to another project only if admin there too), publish and delete instances, import volume backups, copy and move volumes (to another project only if admin there too), upload ISOs and attach them, and manage the project's own profiles, volumes, images, networks, ACLs, forwards, load balancers and placement groups, within its limits |
 
 Files, consoles and backup downloads need operator because they can expose secrets.
 
@@ -75,7 +77,7 @@ projects anyway; the way round is below (import, then move).
 
 Host paths and USB devices (and the other device types that reach a member's hardware:
 PCI, GPU, unix devices) are for **cluster admins only**, by default. A cluster admin can
-give a project's **admin** the **host-devices** right too:
+give a **project admin** the **host-devices** right too:
 - in the app: **Users → Projects**, then **Allow host devices** on an admin grant, or
   **Also host paths and USB devices** when granting;
 - with the CLI: `mcui user grant pat web admin --host-devices`.
@@ -122,12 +124,12 @@ you trust the project's admins with the hardware.
 
 ## Preparing a project
 
-**Operator and admin grants need a restricted project** (`restricted=true`). The app
-refuses them otherwise. A restricted project makes LXD itself refuse privileged
-containers, disks from host paths, `raw.lxc`, nesting, unix devices and similar, even
-from the app's admin connection, when an instance or a profile is created or changed.
-(As of LXD 6.10.) Without it, an operator or admin of the project could
-reach the host. Viewer grants work on any project.
+**Project operator and project admin grants need a restricted project**
+(`restricted=true`). The app refuses them otherwise. A restricted project makes LXD
+itself refuse privileged containers, disks from host paths, `raw.lxc`, nesting, unix
+devices and similar, even from the app's admin connection, when an instance or a profile
+is created or changed. (As of LXD 6.10.) Without it, an operator or admin of the project
+could reach the host. Viewer grants work on any project.
 
 Create a project for users from **Projects → Create project** with **Restricted**
 ticked, or with `lxc`:
@@ -391,7 +393,7 @@ cluster admin becomes it.
 
 ## What a project user sees
 
-`ops-oncall`, an operator in `web` and `lab`, on the invented demo cluster:
+`ops-oncall`, a project operator in `web` and `lab`, on the invented demo cluster:
 
 ![A project user's Overview](screenshots/project-user.png)
 
@@ -408,8 +410,8 @@ cluster admin becomes it.
   (only to public servers, over https).
 - **Project picker:** only their projects. "All projects" means all of theirs.
 - **Overview:** their instances only, with no hosts or members table.
-- **Instance pages:** actions and tabs by their role. A viewer gets no Console or Files
-  tab, an operator no Rename, Copy, Move, Publish or Delete.
+- **Instance pages:** actions and tabs by their role. A project viewer gets no Console
+  or Files tab, an operator no Rename, Copy, Move, Publish or Delete.
 - **Lists:** instances, operations, network allocations, DHCP leases, metrics, the audit
   log and the live event stream all keep to their projects.
 - **Anything else** answers "not found", so it doesn't reveal what exists.
@@ -424,12 +426,28 @@ projects' changes.
 
 ![The audit log](screenshots/audit.png)
 
-**In the UI:** **Users** (cluster admins only): create users and choose their role; edit
-the role or reset the password (which signs them out); **Projects** to grant or remove a
-project for a project user; delete users. Granting operator or admin needs a
-[restricted project](GLOSSARY.md): until the project is restricted, **Grant** is greyed
-out and links to the project's page, where you can restrict it (viewer can still be
-granted). **Remove** asks you to confirm in the row.
+**In the UI:** **Users** (cluster admins only):
+
+- **Create user:** a username, a password and a role. For a project user, choose their
+  first project and their role in it in the same dialog (optional); if that grant would
+  be refused, nothing is created.
+- **Edit:** change the role, or reset the password (which signs them out).
+- **Projects:** grant or remove projects for a project user. **Remove** asks you to
+  confirm in the row.
+- **Delete** a user.
+
+Granting project operator or project admin needs a
+[restricted project](GLOSSARY.md#microcloud-and-lxd): until the project is restricted,
+**Grant** (and **Create**) is greyed out and links to the project's page, where you can
+restrict it (project viewer can still be granted).
+
+![Creating a project user with their first project](screenshots/create-user.png)
+
+**Who has access to a project:** each project's page (**Projects**, then the project)
+ends with **Who has access**, for cluster admins: the project users granted it, with
+their role there, and everyone with a cluster role, who reach every project.
+
+![Who has access to a project](screenshots/who-has-access.png)
 
 **From the command line** (on the server, as the service user):
 

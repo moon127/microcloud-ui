@@ -25,7 +25,7 @@ describe("UsersPage (D81)", () => {
     vi.spyOn(api, "fetchUsers").mockResolvedValue(users);
     renderAt(<UsersPage />);
     expect(await screen.findByText("pat")).toBeInTheDocument();
-    expect(row("pat")).toHaveTextContent("project userweb: operator");
+    expect(row("pat")).toHaveTextContent("project userweb: project operator");
     expect(row("new")).toHaveTextContent("none yet");
     expect(row("vic")).toHaveTextContent("cluster viewerall");
     // no Projects button for a global role; no deleting yourself
@@ -41,6 +41,7 @@ describe("UsersPage (D81)", () => {
 
   it("creates, edits and deletes users", async () => {
     vi.spyOn(api, "fetchUsers").mockResolvedValue(users);
+    vi.spyOn(api, "fetchProjects").mockResolvedValue(projects);
     const create = vi.spyOn(api, "createUser").mockResolvedValue(users[2]);
     const update = vi.spyOn(api, "updateUser").mockResolvedValue(users[2]);
     const del = vi.spyOn(api, "deleteUser").mockResolvedValue();
@@ -50,10 +51,33 @@ describe("UsersPage (D81)", () => {
     expect(dialog().getByRole("alert")).toHaveTextContent("Enter a username and a password");
     fireEvent.change(dialog().getByLabelText("Username"), { target: { value: " bob " } });
     fireEvent.change(dialog().getByLabelText("Password"), { target: { value: "pw" } });
-    expect(dialog().getByText("Grant projects once the user exists.")).toBeInTheDocument();
+    expect(dialog().getByRole("group", { name: /Their first project/ })).toBeInTheDocument();
     fireEvent.click(dialog().getByRole("button", { name: "Create" }));
-    expect(create).toHaveBeenCalledWith("bob", "pw", "project");
+    expect(create).toHaveBeenCalledWith("bob", "pw", "project", undefined);
     expect(await screen.findByText(/✓ Create user bob/)).toBeInTheDocument();
+
+    // a project user and their first project in one go (D115 U3.15)
+    fireEvent.click(screen.getByRole("button", { name: "Create user" }));
+    fireEvent.change(dialog().getByLabelText("Username"), { target: { value: "sam" } });
+    fireEvent.change(dialog().getByLabelText("Password"), { target: { value: "pw" } });
+    await dialog().findByRole("option", { name: "open" });
+    fireEvent.change(dialog().getByLabelText("Project"), { target: { value: "open" } });
+    fireEvent.change(dialog().getByLabelText("Role in the project"), { target: { value: "admin" } });
+    expect(dialog().getByRole("alert")).toHaveTextContent("open isn't restricted");
+    expect(dialog().getByRole("button", { name: "Create" })).toBeDisabled();
+    fireEvent.change(dialog().getByLabelText("Project"), { target: { value: "web" } });
+    fireEvent.click(dialog().getByLabelText(/Also host paths/));
+    fireEvent.click(dialog().getByRole("button", { name: "Create" }));
+    expect(create).toHaveBeenLastCalledWith("sam", "pw", "project", { web: { role: "admin", host_devices: true } });
+    // a global role sends no grants, and offers none
+    fireEvent.click(screen.getByRole("button", { name: "Create user" }));
+    fireEvent.change(dialog().getByLabelText("Username"), { target: { value: "gil" } });
+    fireEvent.change(dialog().getByLabelText("Password"), { target: { value: "pw" } });
+    fireEvent.change(dialog().getByLabelText("Project"), { target: { value: "web" } });
+    fireEvent.change(dialog().getByLabelText("Role"), { target: { value: "viewer" } });
+    expect(dialog().queryByLabelText("Project")).toBeNull();
+    fireEvent.click(dialog().getByRole("button", { name: "Create" }));
+    expect(create).toHaveBeenLastCalledWith("gil", "pw", "viewer", undefined);
 
     fireEvent.click(within(row("pat")).getByRole("button", { name: "Edit" }));
     fireEvent.change(dialog().getByLabelText("Role"), { target: { value: "viewer" } });
@@ -117,18 +141,37 @@ describe("UsersPage (D81)", () => {
     expect(remove).toHaveBeenCalledWith("pat", "web");
     expect(dialog().getByRole("button", { name: "Grant" })).toBeDisabled();
     fireEvent.change(dialog().getByLabelText("Project"), { target: { value: "open" } });
-    fireEvent.change(dialog().getByLabelText("Role"), { target: { value: "admin" } });
-    expect(dialog().getByRole("alert")).toHaveTextContent("open isn't restricted, so only a viewer grant is allowed");
+    fireEvent.change(dialog().getByLabelText("Role in the project"), { target: { value: "admin" } });
+    expect(dialog().getByRole("alert")).toHaveTextContent("open isn't restricted, so only a project viewer grant is allowed");
     expect(dialog().getByRole("link", { name: "Restrict it on its page" })).toHaveAttribute("href", "/projects/open");
     expect(dialog().getByRole("button", { name: "Grant" })).toBeDisabled(); // LXD would refuse it (U1.5)
     fireEvent.change(dialog().getByLabelText("Project"), { target: { value: "web" } });
     expect(dialog().queryByRole("alert")).toBeNull();
     fireEvent.click(dialog().getByRole("button", { name: "Grant" }));
     expect(grant).toHaveBeenCalledWith("pat", "web", "admin", false);
+    expect(await screen.findByText(/Make pat project admin of web/)).toBeInTheDocument();
     fireEvent.click(dialog().getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     // a project user with nothing yet
     fireEvent.click(within(row("new")).getByRole("button", { name: "Projects" }));
     expect(dialog().getByText("No projects yet.")).toBeInTheDocument();
+  });
+
+  it("keeps the dialog open when the server refuses, and says when the projects can't be listed (review)", async () => {
+    vi.spyOn(api, "fetchUsers").mockResolvedValue(users);
+    vi.spyOn(api, "fetchProjects").mockRejectedValue(new Error("LXD is down"));
+    const create = vi.spyOn(api, "createUser").mockRejectedValueOnce(new api.ApiError(409, "user 'pat' already exists")).mockResolvedValue(users[2]);
+    renderAt(<UsersPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Create user" }));
+    expect(await dialog().findByText(/Couldn't list the projects \(LXD is down\)/)).toBeInTheDocument();
+    fireEvent.change(dialog().getByLabelText("Username"), { target: { value: "pat" } });
+    fireEvent.change(dialog().getByLabelText("Password"), { target: { value: "pw" } });
+    fireEvent.click(dialog().getByRole("button", { name: "Create" }));
+    expect(await screen.findByText(/already exists/)).toBeInTheDocument();
+    expect(dialog().getByLabelText("Username")).toHaveValue("pat"); // still there to fix
+    fireEvent.change(dialog().getByLabelText("Username"), { target: { value: "pam" } });
+    fireEvent.click(dialog().getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(create).toHaveBeenLastCalledWith("pam", "pw", "project", undefined);
   });
 });

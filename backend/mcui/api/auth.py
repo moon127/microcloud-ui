@@ -19,10 +19,20 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from mcui import instance
-from mcui.api.deps import COOKIE, AdminDep, LXDDep, ScopeDep, ServicesDep, SessionDep, StoreDep
+from mcui.api.deps import (
+    COOKIE,
+    AdminDep,
+    LXDDep,
+    ScopeDep,
+    ServicesDep,
+    SessionDep,
+    StoreDep,
+    get_lxd,
+)
 from mcui.api.instances import ProjectName
 from mcui.auth import keys, twofactor
 from mcui.auth.store import AuthError, ProjectRole, Role, Session, Store, User
+from mcui.lxd.client import LXDClient
 from mcui.lxd.projects import NoSuchProject, is_restricted
 from mcui.services import Services
 
@@ -34,8 +44,16 @@ class LoginBody(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class Grant(BaseModel):
+    role: ProjectRole
+    # an admin grant may also add host paths and USB devices (D86)
+    host_devices: bool = False
+
+
 class NewUser(LoginBody):
     role: Role = "viewer"
+    # a project user's first projects, granted with the user (D115 U3.15)
+    grants: dict[ProjectName, Grant] = Field(default_factory=dict, max_length=64)
 
 
 Code = Annotated[str, Field(min_length=1, max_length=64)]
@@ -80,12 +98,6 @@ class Confirm(BaseModel):
 class NewPassword(BaseModel):
     current: str = Field(min_length=1, max_length=1024)
     password: str = Field(min_length=1, max_length=1024)
-
-
-class Grant(BaseModel):
-    role: ProjectRole
-    # an admin grant may also add host paths and USB devices (D86)
-    host_devices: bool = False
 
 
 def _user(u: User) -> dict[str, Any]:
@@ -687,12 +699,31 @@ async def list_users(_: AdminDep, store: StoreDep) -> list[dict[str, Any]]:
 
 
 @router.post("/users", status_code=201)
-async def create_user(body: NewUser, session: AdminDep, store: StoreDep) -> dict[str, Any]:
+async def create_user(body: NewUser, session: AdminDep, services: ServicesDep) -> dict[str, Any]:
+    store = services.store
+    if body.grants and body.role != "project":
+        raise HTTPException(
+            status_code=409, detail="grants are for project users, not a global role"
+        )
+    if body.grants:
+        # LXD only when there are grants to check: a user alone needs none (review)
+        lxd = await get_lxd(services)
+        # every grant checked before the user exists, so a refused one leaves nothing behind
+        for project, grant in body.grants.items():
+            await _check_grant(lxd, project, grant)
+    grants = {p: (g.role, g.host_devices) for p, g in body.grants.items()}
     try:
-        user = store.add_user(body.username, body.password, body.role)
+        user = store.add_user_with_grants(body.username, body.password, body.role, grants)
     except AuthError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     store.audit(session.user.username, "user.create", body.username, detail={"role": body.role})
+    for project, grant in body.grants.items():
+        store.audit(
+            session.user.username,
+            "user.grant",
+            body.username,
+            detail={"project": project, "role": grant.role, "host_devices": grant.host_devices},
+        )
     return _user(user)
 
 
@@ -744,6 +775,23 @@ async def change_user(
     return _user(_existing(store, username))
 
 
+async def _check_grant(lxd: LXDClient, project: str, body: Grant) -> None:
+    try:
+        restricted = await is_restricted(lxd, project)
+    except NoSuchProject as e:
+        raise HTTPException(status_code=404, detail=f"no project {project!r}") from e
+    if body.role != "viewer" and not restricted:
+        raise HTTPException(
+            status_code=409,
+            detail=f"project {project!r} isn't restricted (restricted=true), so only a viewer "
+            "grant is allowed: without it a project operator or admin could reach the host",
+        )
+    if body.host_devices and body.role != "admin":
+        raise HTTPException(
+            status_code=409, detail="only an admin grant can carry the host-devices right"
+        )
+
+
 @router.put("/users/{username}/grants/{project}")
 async def set_grant(
     username: str,
@@ -759,20 +807,7 @@ async def set_grant(
             status_code=409,
             detail=f"{username} has the global {user.role} role; grants are for project users",
         )
-    try:
-        restricted = await is_restricted(lxd, project)
-    except NoSuchProject as e:
-        raise HTTPException(status_code=404, detail=f"no project {project!r}") from e
-    if body.role != "viewer" and not restricted:
-        raise HTTPException(
-            status_code=409,
-            detail=f"project {project!r} isn't restricted (restricted=true), so only a viewer "
-            "grant is allowed: without it a project operator or admin could reach the host",
-        )
-    if body.host_devices and body.role != "admin":
-        raise HTTPException(
-            status_code=409, detail="only an admin grant can carry the host-devices right"
-        )
+    await _check_grant(lxd, project, body)
     store.set_grant(username, project, body.role, body.host_devices)
     store.audit(
         session.user.username,

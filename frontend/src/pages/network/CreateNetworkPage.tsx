@@ -36,7 +36,7 @@ export default function CreateNetworkPage() {
   );
   const features = useApi("server", fetchServer).data?.features ?? {};
 
-  if (!access.can(f.project, "manage")) return <p role="alert">Creating networks needs the admin role in {f.project}.</p>;
+  if (!access.can(f.project, "manage")) return <p role="alert">Creating networks needs the project admin role in {f.project}.</p>;
 
   const set = <K extends keyof NetworkForm>(k: K, v: NetworkForm[K]) => setF((x) => ({ ...x, [k]: v }));
   const setField = (k: string, v: string) => set("fields", { ...f.fields, [k]: v });

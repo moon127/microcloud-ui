@@ -9,6 +9,7 @@ import { useApi } from "./useApi";
 import { useAccess } from "./access";
 import { featuresOn } from "./experimental";
 import { DEFAULT_NAME, useExperimental, useInstanceName, useKubernetes, useReplication } from "./serverInfo";
+import { ROLE_LABELS } from "./pages/manage/roles";
 
 // who sees each page: everyone, a global role ("cluster"), or a cluster admin (D81)
 type Item = { to: string; label: string; end?: boolean; also?: string; who?: "cluster" | "admin"; badge?: "beta" | "experimental" };
@@ -165,7 +166,7 @@ export default function Layout() {
           <Link to="/account" title="Your password and two-factor sign-in">
             {user.username}
           </Link>{" "}
-          ({user.role}){" "}
+          ({ROLE_LABELS[user.role]}){" "}
           <button type="button" onClick={onLogout}>
             Sign out
           </button>
