@@ -17,7 +17,7 @@ import { useActions } from "../../actions";
 import Confirm from "../../Confirm";
 import { instancePath } from "../../paths";
 import { useApi } from "../../useApi";
-import { stateActions } from "./state";
+import { agentDown, stateActions } from "./state";
 import { isHostDevice, useAccess } from "../../access";
 
 type Dialog = "delete" | "rename" | "copy" | "move" | "publish" | "force-stop" | null;
@@ -30,7 +30,7 @@ const LABEL: Record<StateAction, string> = {
   unfreeze: "Unfreeze",
 };
 
-export default function Actions({ inst }: { inst: InstanceFull }) {
+export default function Actions({ inst, onTerminal }: { inst: InstanceFull; onTerminal?: () => void }) {
   const access = useAccess();
   const { run } = useActions();
   const navigate = useNavigate();
@@ -42,6 +42,12 @@ export default function Actions({ inst }: { inst: InstanceFull }) {
 
   return (
     <div className="actions" role="toolbar" aria-label="Instance actions">
+      {/* one click to a shell, the commonest reason to open an instance (D115 U3.13) */}
+      {onTerminal && inst.status === "Running" && !agentDown(inst) && (
+        <button type="button" className="primary" onClick={onTerminal}>
+          Terminal
+        </button>
+      )}
       {stateActions(inst.status).map((a) => (
         <button key={a} type="button" onClick={() => void run(`${LABEL[a]} ${name}`, () => changeState(project, name, a))}>
           {LABEL[a]}

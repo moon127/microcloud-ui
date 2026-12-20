@@ -4,6 +4,9 @@ import * as api from "../../api";
 import { renderAt, session } from "../../test/render";
 import { FakeSocket } from "../../test/fakeSocket";
 import ConsoleTab from "./ConsoleTab";
+import InstancePage from "./InstancePage";
+import { Route, Routes } from "react-router";
+import { within } from "@testing-library/react";
 import TerminalView from "./TerminalView";
 import VgaView from "./VgaView";
 
@@ -282,5 +285,29 @@ describe("ConsoleTab", () => {
     vi.spyOn(api, "fetchConsoleLog").mockRejectedValue(new Error("gone"));
     renderAt(<ConsoleTab inst={inst({ status: "Stopped", name: "v2" })} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("gone");
+  });
+});
+
+describe("the toolbar's Terminal (D115 U3.13 review)", () => {
+  it("opens the terminal from any console mode", async () => {
+    vi.spyOn(api, "queryMetric").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "startExec").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "fetchConsoleLog").mockResolvedValue("boot");
+    vi.spyOn(api, "fetchInstance").mockResolvedValue({
+      project: "default", name: "c1", type: "container", status: "Running", location: "m1", description: "",
+      profiles: [], config: {}, devices: {}, state: { processes: 3, network: null },
+    });
+    renderAt(
+      <Routes>
+        <Route path="/instances/:project/:name" element={<InstancePage />} />
+      </Routes>,
+      { url: "/instances/default/c1?tab=console" },
+    );
+    const modes = () => within(screen.getByRole("group", { name: "Console mode" }));
+    await screen.findByRole("group", { name: "Console mode" });
+    fireEvent.click(modes().getByRole("button", { name: "Console log" }));
+    await waitFor(() => expect(modes().getByRole("button", { name: "Console log" })).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "Instance actions" })).getByRole("button", { name: "Terminal" }));
+    await waitFor(() => expect(modes().getByRole("button", { name: "Terminal" })).toHaveAttribute("aria-pressed", "true"));
   });
 });

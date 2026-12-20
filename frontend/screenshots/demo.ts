@@ -369,6 +369,7 @@ export function instanceFull(project: string, name: string): InstanceFull | unde
     profiles: ["default"],
     config: {
       ...limits(d),
+      "image.description": "Ubuntu resolute amd64 (20261101_07:42)",
       "image.os": "Ubuntu",
       "image.release": "resolute",
       ...(GROUPED[d.name] ? { "placement.group": GROUPED[d.name] } : {}),
@@ -377,10 +378,26 @@ export function instanceFull(project: string, name: string): InstanceFull | unde
     devices: HOST_DEVICES[d.name] ?? {},
     expanded_config: limits(d),
     expanded_devices: {
-      root: { type: "disk", path: "/", pool: "remote" },
+      root: { type: "disk", path: "/", pool: "remote", size: "20GiB" },
       eth0: { type: "nic", network: "default", name: "eth0" },
       ...HOST_DEVICES[d.name],
     },
+    // the summary line's addresses (D115 U3.13)
+    state:
+      d.status !== "Running"
+        ? null
+        : {
+              processes: 40 + INSTANCES.indexOf(d),
+              network: {
+                lo: { addresses: [{ family: "inet", address: "127.0.0.1", scope: "local" }] },
+                eth0: {
+                  addresses: [
+                    { family: "inet", address: `10.10.0.${20 + INSTANCES.indexOf(d)}`, scope: "global" },
+                    { family: "inet6", address: `2001:db8:10::${(20 + INSTANCES.indexOf(d)).toString(16)}`, scope: "global" },
+                  ],
+                },
+              },
+            },
     created_at: "2026-09-02T10:14:00Z",
     last_used_at: "2026-11-10T07:00:00Z",
     snapshots: [

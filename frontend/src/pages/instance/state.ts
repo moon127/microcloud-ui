@@ -1,4 +1,4 @@
-import type { StateAction } from "../../api";
+import type { InstanceFull, StateAction } from "../../api";
 
 /** Which lifecycle buttons make sense for a status. */
 export function stateActions(status: string): StateAction[] {
@@ -36,4 +36,23 @@ export function asDevices(v: unknown): Record<string, Record<string, string>> | 
     out[name] = c;
   }
   return out;
+}
+
+/** Interfaces that are the instance's own plumbing, not where it's reached: Docker's and
+ *  Podman's bridges, veths, CNI and flannel, a nested LXD's or OVN's (D115 U3.13). */
+const PLUMBING = /^(lo$|docker\d*|br-|veth|cni|flannel|virbr|podman|kube-ipvs|cali|vxlan|lxdbr|lxdovn|incusbr|lxcbr|ovs-|genev)/;
+
+/** A running VM whose agent isn't answering: LXD reports -1 processes, and has no addresses,
+ *  terminal or files for it until the agent starts (with the OS, if the image has it). */
+export const agentDown = (inst: InstanceFull) =>
+  inst.type === "virtual-machine" && inst.status === "Running" && inst.state?.processes === -1;
+
+export function addresses(inst: InstanceFull): string[] {
+  const out: string[] = [];
+  for (const [iface, n] of Object.entries(inst.state?.network ?? {})) {
+    if (PLUMBING.test(iface)) continue;
+    for (const a of n.addresses ?? []) if (a.scope === "global") out.push(a.address);
+  }
+  // IPv4 first, as people usually look for it
+  return out.sort((a, b) => Number(a.includes(":")) - Number(b.includes(":")));
 }

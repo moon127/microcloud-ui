@@ -772,6 +772,11 @@ export interface InstanceFull {
   created_at?: string;
   last_used_at?: string;
   snapshots?: Snapshot[] | null;
+  /** LXD's live state: processes is -1 for a running VM whose agent isn't answering */
+  state?: {
+    processes?: number;
+    network?: Record<string, { addresses?: { family: string; address: string; scope: string }[] }> | null;
+  } | null;
 }
 
 const inst = (project: string, name: string) =>

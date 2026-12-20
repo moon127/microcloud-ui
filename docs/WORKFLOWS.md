@@ -1,13 +1,35 @@
 # Workflows
 
-How to do the common jobs in microcloud-ui: taking a member down for maintenance,
-backups, installing from an ISO, moving instances (between members, between Ceph and
-local storage, between projects), copying and moving volumes, peering OVN networks, and
-attaching a member's own folders, disks and USB devices to an instance.
+How to do the common jobs in microcloud-ui: opening a shell in an instance, taking a
+member down for maintenance, backups, installing from an ISO, moving instances (between
+members, between Ceph and local storage, between projects), copying and moving volumes,
+peering OVN networks, and attaching a member's own folders, disks and USB devices to an
+instance.
 
 Each section says who may do it (see [`USERS.md`](USERS.md) for the roles) and what LXD
 itself insists on. Everything here was checked on LXD 6.10 (MicroCloud 3.4); the
 screenshots come from the invented demo cluster.
+
+## Open a shell in an instance
+
+**Who:** a project operator or above.
+
+Open the instance from **Instances**. The line under its name answers the usual
+questions without a tab: its **Addresses** (while it's running), the **Image** it was
+made from, its **Limits** (CPU, memory, root disk) and its **Profiles**.
+
+![An instance's page: its addresses, image, limits and profiles, and the Terminal button](screenshots/instance.png)
+
+Choose **Terminal** to get a shell in it at once (the **Console** tab, as root).
+The Console tab also has a **Text console** (the instance's own console, where its boot
+messages and a login prompt appear) and, for VMs, a **Graphical console**.
+
+**A VM just started, or without LXD's agent:** the terminal and the file browser go
+through the agent inside the VM, which starts with its OS. Until it answers, the page
+says so, offers the text and graphical consoles instead, and checks again every few
+seconds: the Terminal button appears once it does. Ubuntu's
+images from LXD include the agent; an OS installed from an ISO needs it installed (see
+LXD's documentation on the `lxd-agent`).
 
 ## Take a member down for maintenance
 

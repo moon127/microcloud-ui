@@ -72,6 +72,101 @@ describe("state helpers", () => {
   });
 });
 
+describe("the instance page's summary and terminal (D115 U3.13)", () => {
+  const net = (addrs: [string, string][]) => ({ addresses: addrs.map(([address, scope]) => ({ family: address.includes(":") ? "inet6" : "inet", address, scope })) });
+
+  it("says where it's reached, what it runs and may use, and opens a terminal in one click", async () => {
+    open(
+      full({
+        config: { "image.description": "Ubuntu noble amd64", "limits.memory": "2GiB" },
+        expanded_config: { "limits.cpu": "2", "limits.memory": "2GiB" },
+        expanded_devices: { root: { type: "disk", path: "/", pool: "remote", size: "20GiB" } },
+        profiles: ["default", "web"],
+        state: {
+          processes: 12,
+          network: {
+            lo: net([["127.0.0.1", "local"]]),
+            eth0: net([["2001:db8::5", "global"], ["192.0.2.5", "global"], ["fe80::1", "link"]]),
+            docker0: net([["172.17.0.1", "global"]]),
+          },
+        },
+      }),
+    );
+    const sum = within(await screen.findByLabelText("Summary"));
+    expect(sum.getByText("192.0.2.5, 2001:db8::5")).toBeInTheDocument(); // IPv4 first; not lo, link-local or Docker's
+    expect(sum.getByText("Ubuntu noble amd64")).toBeInTheDocument();
+    expect(sum.getByText("2 CPU, 2GiB memory, 20GiB disk")).toBeInTheDocument();
+    expect(sum.getByRole("link", { name: "web" })).toHaveAttribute("href", "/profiles/default/web");
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
+    expect(screen.getByRole("button", { name: "Console" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByRole("button", { name: "Terminal", pressed: true })).toBeInTheDocument();
+  });
+
+  it("says a VM's agent isn't up, and offers the consoles instead of the terminal", async () => {
+    open(full({ type: "virtual-machine", state: { processes: -1, network: {} } }), { tab: "console" });
+    expect(await screen.findByText(/agent isn't answering yet/)).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Summary")).queryByText("Addresses")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Text console" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("stopped, or for a viewer: no terminal, no addresses, limits none set", async () => {
+    open(full({ status: "Stopped", config: {}, profiles: [], expanded_devices: {} }));
+    const sum = within(await screen.findByLabelText("Summary"));
+    expect(sum.queryByText("Addresses")).toBeNull();
+    expect(sum.getByText("none set")).toBeInTheDocument();
+    expect(sum.getByText("none")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
+  });
+
+  it("looks again until the VM's agent answers, then offers the terminal (review)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const f = vi.spyOn(api, "fetchInstance").mockResolvedValue(full({ type: "virtual-machine", state: { processes: -1, network: {} } }));
+      renderAt(
+        <Routes>
+          <Route path="/instances/:project/:name" element={<InstancePage />} />
+        </Routes>,
+        { url: "/instances/default/c1" },
+      );
+      expect(await screen.findByText(/agent isn't answering yet/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
+      f.mockResolvedValue(full({ type: "virtual-machine", state: { processes: 9, network: { eth0: net([["192.0.2.9", "global"]]) } } }));
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await screen.findByRole("button", { name: "Terminal" })).toBeInTheDocument();
+      expect(screen.queryByText(/agent isn't answering yet/)).toBeNull();
+      expect(screen.getByText("192.0.2.9")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a viewer: the summary, no Terminal, and no consoles to be sent to (review)", async () => {
+    open(full({ type: "virtual-machine", state: { processes: -1, network: { enp5s0: net([["192.0.2.7", "global"]]) } } }), { s: viewer() });
+    expect(await screen.findByText(/some of its details aren't known/)).toBeInTheDocument();
+    expect(screen.queryByText(/Text console/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
+    // LXD still knew this VM's address without its agent
+    expect(within(screen.getByRole("group", { name: "Summary" })).getByText("192.0.2.7")).toBeInTheDocument();
+  });
+
+  it("a CPU set reads as one, and a nested LXD's bridge isn't an address (review)", async () => {
+    open(full({ expanded_config: { "limits.cpu": "0-3" }, state: { processes: 5, network: { eth0: net([["192.0.2.8", "global"]]), lxdbr0: net([["10.0.3.1", "global"]]) } } }));
+    const sum = within(await screen.findByRole("group", { name: "Summary" }));
+    expect(sum.getByText("CPUs 0-3")).toBeInTheDocument();
+    expect(sum.getByText("192.0.2.8")).toBeInTheDocument();
+  });
+
+  it("a running instance with no address yet, and many", async () => {
+    const view = open(full({ state: { processes: 3, network: null } }));
+    expect(within(await screen.findByLabelText("Summary")).getByText("none yet")).toBeInTheDocument();
+    view.unmount();
+    const many: [string, string][] = ["192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.6"].map((a) => [a, "global"]);
+    open(full({ state: { processes: 3, network: { eth0: net(many) } } }));
+    expect(within(await screen.findByLabelText("Summary")).getByText(/192.0.2.4 and 1 more$/)).toBeInTheDocument();
+  });
+});
+
 describe("instance actions", () => {
   it("runs lifecycle actions for a running instance", async () => {
     const state = vi.spyOn(api, "changeState").mockResolvedValue(ok);

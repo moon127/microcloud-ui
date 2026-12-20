@@ -1,8 +1,10 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense } from "react";
+import { useParam } from "../../sortable";
 import { clearConsoleLog, fetchConsoleLog, startConsole, startExec, type InstanceFull } from "../../api";
 import { useActions } from "../../actions";
 import { useApi } from "../../useApi";
 import { useAccess } from "../../access";
+import { agentDown } from "./state";
 
 // xterm.js and spice-html5 are big; load them only when a console is opened.
 // spice-html5 (LGPL) thereby stays a separately loaded, unmodified module (D24).
@@ -19,14 +21,17 @@ export default function ConsoleTab({ inst }: { inst: InstanceFull }) {
   const modes: { id: Mode; label: string }[] = [
     ...(admin && running
       ? [
-          { id: "terminal" as const, label: "Terminal" },
+          // the terminal goes through the VM's agent: offered once it answers
+          ...(agentDown(inst) ? [] : [{ id: "terminal" as const, label: "Terminal" }]),
           { id: "console" as const, label: "Text console" },
           ...(vm ? [{ id: "vga" as const, label: "Graphical console" }] : []),
         ]
       : []),
     { id: "log", label: "Console log" },
   ];
-  const [mode, setMode] = useState<Mode>(modes[0].id);
+  // in the address, so the toolbar's Terminal opens the terminal from any mode (review)
+  const [asked, setMode] = useParam("mode");
+  const mode: Mode = modes.find((m) => m.id === asked)?.id ?? modes[0].id;
   const { project, name } = inst;
 
   return (

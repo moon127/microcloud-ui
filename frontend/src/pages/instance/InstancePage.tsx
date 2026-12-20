@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { fetchInstance } from "../../api";
 import { useActions } from "../../actions";
@@ -12,6 +13,8 @@ import HostDevicesTab from "./HostDevicesTab";
 import Graphs from "./Graphs";
 import LogsTab from "./LogsTab";
 import SnapshotsTab from "./SnapshotsTab";
+import Summary from "./Summary";
+import { addresses, agentDown } from "./state";
 import { useAccess } from "../../access";
 
 const TABS = [
@@ -33,8 +36,22 @@ export default function InstancePage() {
   // files and consoles can expose secrets: they need the operate right (D81)
   const tabs = TABS.filter((t) => (t.id !== "console" && t.id !== "files") || access.can(project, "operate"));
   const tab = tabs.find((t) => t.id === params.get("tab"))?.id ?? "overview";
-  const info = useApi(`instance:${project}/${name}:${version}`, () => fetchInstance(project, name));
+  // while a VM's agent or an instance's addresses are on their way, look again every few
+  // seconds, so the notice goes and Terminal appears without a reload (review)
+  const [waiting, setWaiting] = useState(false);
+  const info = useApi(`instance:${project}/${name}:${version}`, () => fetchInstance(project, name), waiting ? 5_000 : undefined);
   const inst = info.data;
+  const nic = !!inst && Object.values(inst.expanded_devices ?? {}).some((d) => d.type === "nic");
+  const wait = !!inst && (agentDown(inst) || (nic && inst.status === "Running" && addresses(inst).length === 0));
+  if (wait !== waiting) setWaiting(wait);
+  const show = (id: string, mode?: string) => {
+    const next = new URLSearchParams(params);
+    next.set("tab", id);
+    if (mode) next.set("mode", mode);
+    else next.delete("mode");
+    setParams(next);
+  };
+  const operate = access.can(project, "operate");
 
   return (
     <>
@@ -54,18 +71,29 @@ export default function InstancePage() {
         )}
       </h1>
       {info.error && <p role="alert">{info.error}</p>}
-      {inst && <Actions inst={inst} />}
+      {inst && <Summary inst={inst} />}
+      {inst && agentDown(inst) && (
+        <p className="notice" role="status">
+          {operate ? (
+            <>
+              The VM&apos;s agent isn&apos;t answering yet, so there&apos;s no terminal or file browser. It starts with the
+              VM&apos;s OS, if the OS has it; until then use the <strong>Text console</strong> or{" "}
+              <strong>Graphical console</strong> on the Console tab.
+            </>
+          ) : (
+            // a viewer has no consoles to be sent to (review)
+            <>The VM&apos;s agent isn&apos;t answering yet, so some of its details aren&apos;t known.</>
+          )}
+        </p>
+      )}
+      {inst && <Actions inst={inst} onTerminal={() => show("console", "terminal")} />}
       <nav className="tabs" aria-label="Instance sections">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             aria-pressed={t.id === tab}
-            onClick={() => {
-              const next = new URLSearchParams(params);
-              next.set("tab", t.id);
-              setParams(next);
-            }}
+            onClick={() => show(t.id)}
           >
             {t.label}
           </button>
@@ -73,7 +101,7 @@ export default function InstancePage() {
       </nav>
       {tab === "overview" && <Graphs project={project} name={name} />}
       {tab === "config" && inst && <ConfigTab inst={inst} />}
-      {tab === "console" && inst && <ConsoleTab key={`${inst.status}`} inst={inst} />}
+      {tab === "console" && inst && <ConsoleTab key={`${inst.status}:${agentDown(inst)}`} inst={inst} />}
       {tab === "files" && inst && <FilesTab inst={inst} />}
       {tab === "snapshots" && inst && <SnapshotsTab inst={inst} />}
       {tab === "backups" && inst && <BackupsTab inst={inst} />}
