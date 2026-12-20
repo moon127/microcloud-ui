@@ -266,7 +266,11 @@ export const PAGES: {
     wait: "Who has access",
     prepare: async (p) => {
       await p.getByRole("cell", { name: "ops-oncall" }).waitFor();
-      await p.getByRole("region", { name: "Who has access" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+      // the section ends the page, so it can't scroll to the top: show it under the title alone
+      await p.getByRole("region", { name: "Who has access" }).evaluate((el) => {
+        for (const sib of Array.from(el.parentElement?.children ?? []))
+          if (sib !== el && sib.tagName !== "H1") (sib as HTMLElement).style.display = "none";
+      });
     },
   },
   { file: "audit.png", path: "/audit", wait: "before-upgrade" },

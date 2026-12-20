@@ -21,7 +21,7 @@ authorization (identities, groups, OIDC). What follows from that:
   check each one, because of this.
 - **LXD still guards the host, but only in restricted projects.** In a
   `restricted=true` project, LXD refuses privileged instances, host disks and similar
-  even from the admin connection. That's why operator and admin grants need one.
+  even from the admin connection. That's why project operator and admin grants need one.
   Restrictions don't separate projects from each other, though; only the app does that.
 - **Whoever controls microcloud-ui controls the cluster.** The server's certificate and
   key, its config and its data directory are as sensitive as LXD's own admin access.
@@ -56,9 +56,9 @@ Every user has one of three roles:
 | **Cluster viewer** | everything, including the audit log | nothing |
 | **Project user** | only the projects granted to them | according to their role in each project |
 
-A project user has a **grant** per project, with one of three project roles. The app
-says **project** viewer, operator or admin, so a project admin isn't mistaken for a
-cluster admin:
+A project user has a **grant** per project, with one of three project roles. A project
+admin runs one project; a cluster admin runs everything. Not sure? Give **project
+operator**:
 
 | Project role | Can |
 |---|---|
@@ -66,7 +66,8 @@ cluster admin:
 | **project operator** | project viewer, plus start, stop, restart, freeze; consoles and the terminal; files; instance and volume snapshots; instance and volume backups (make, rename, delete, download) |
 | **project admin** | project operator, plus create, change, rename, copy, move (to another project only if admin there too), publish and delete instances, import volume backups, copy and move volumes (to another project only if admin there too), upload ISOs and attach them, and manage the project's own profiles, volumes, images, networks, ACLs, forwards, load balancers and placement groups, within its limits |
 
-Files, consoles and backup downloads need operator because they can expose secrets.
+Files, consoles and backup downloads need **project operator** at least, because they can
+expose secrets.
 
 **Instance backups are imported by cluster admins only.** A backup names its own
 devices, which the app can't check as the file streams through, so a project admin could
@@ -78,12 +79,13 @@ projects anyway; the way round is below (import, then move).
 Host paths and USB devices (and the other device types that reach a member's hardware:
 PCI, GPU, unix devices) are for **cluster admins only**, by default. A cluster admin can
 give a **project admin** the **host-devices** right too:
-- in the app: **Users → Projects**, then **Allow host devices** on an admin grant, or
-  **Also host paths and USB devices** when granting;
+- in the app: **Also host paths and USB devices** when you create the user or grant
+  a project (**Users → Create user** or **Users → Projects**), or **Allow host
+  devices** on an existing project admin grant;
 - with the CLI: `mcui user grant pat web admin --host-devices`.
 
-It's per project, and only on admin grants. Granting the project again without it, or
-with another role, takes it away. **Withdraw host devices** does the same.
+It's per project, and only on project admin grants. Granting the project again without
+it, or with another role, takes it away. **Withdraw host devices** does the same.
 
 With the right, a project admin can add and remove host paths and USB devices on the
 project's instances ([how](WORKFLOWS.md#attach-host-paths-and-usb-devices)). Without
@@ -122,25 +124,46 @@ share's folder as the only allowed path, then give that project's admins the rig
 Anyone with the right can attach any USB device a member has, so allow USB only where
 you trust the project's admins with the hardware.
 
+## Give someone access to a project
+
+**Before you start:** sign in as a cluster admin. If they'll do more than look, the
+project must be **restricted**: in the dialog below it reads "web (restricted)". If it
+isn't, open it from **Projects**, tick **Restricted** under **Restrictions** and save
+([why](#preparing-a-project)).
+
+1. **Users → Create user.**
+2. Enter a username and a password. Leave **Role** on **project user**.
+3. Under **Their first project**, choose the project and their role in it. Not sure?
+   **Project operator**: they can start and stop instances, use the console and files,
+   and make snapshots, but not create or delete instances.
+4. Choose **Create**.
+
+They now appear under **Who has access** at the end of the project's page. Send them the
+address (`https://<server>:8843`), their username and password; they can change the
+password after they sign in. To give an existing user another project, use **Projects**
+on their row.
+
+![Creating a project user with their first project](screenshots/create-user.png)
+
 ## Preparing a project
 
 **Project operator and project admin grants need a restricted project**
-(`restricted=true`). The app refuses them otherwise. A restricted project makes LXD
-itself refuse privileged containers, disks from host paths, `raw.lxc`, nesting, unix
-devices and similar, even from the app's admin connection, when an instance or a profile
-is created or changed. (As of LXD 6.10.) Without it, an operator or admin of the project
-could reach the host. Viewer grants work on any project.
+(`restricted=true`); the app refuses them otherwise. A restricted project makes LXD itself
+refuse anything that could reach the host (privileged containers, host folders, nesting,
+raw options). Without it, a project operator or admin could take over a member. Project
+viewer grants work on any project.
 
-Create a project for users from **Projects → Create project** with **Restricted**
-ticked, or with `lxc`:
+Not sure? Create a new project from **Projects → Create project** with **Restricted**
+ticked and leave the rest as it is: snapshots and backups are allowed, and it gets its
+own profiles, images and volumes. Or with `lxc`:
 
 ```
 lxc project create web -c restricted=true -c features.storage.volumes=true
 ```
 
-**Allow snapshots and backups if operators should make them.** A restricted project
-refuses both by default, even from the app, until `restricted.snapshots=allow` and
-`restricted.backups=allow` are set. Set them with
+**Allow snapshots and backups if project operators should make them.** A restricted
+project refuses both by default, even from the app, until `restricted.snapshots=allow`
+and `restricted.backups=allow` are set. Set them with
 `lxc project set web restricted.snapshots=allow restricted.backups=allow`, or on the
 project's page under **Restrictions**. **Create project** allows both when Restricted is
 ticked, unless you untick it.
@@ -150,11 +173,13 @@ ticked, unless you untick it.
 **The Restrictions form** on a project's page sets LXD's `restricted.*` keys; "default"
 leaves a key unset, which means LXD's default. Choices marked "reaches the host" (low-level
 options, privileged containers, host disks, unix, USB, PCI and GPU devices, nesting) undo
-what operator and admin grants rely on, and the page says so. With Disk devices allowed,
-the form also asks for the **allowed host paths**. For disk, USB, PCI, GPU and unix
-devices, the app additionally limits them to cluster admins and admins with the
-[host-devices right](#the-host-devices-right). Other keys (networks, idmaps) are in the
-YAML editor.
+what project operator and admin grants rely on, and the page says so. With Disk devices
+allowed, the form also asks for the **allowed host paths**. For disk, USB, PCI, GPU and
+unix devices, the app additionally limits them to cluster admins and project admins with
+the [host-devices right](#the-host-devices-right). Other keys (networks, idmaps) are in
+the YAML editor.
+
+### Advanced: imports, moves and other restrictions
 
 **Importing a backup into a restricted project doesn't work** on LXD 6.10. LXD counts the
 backup's own `volatile.*` keys as low-level options and refuses them in any project with
@@ -185,8 +210,8 @@ and volumes (`features.profiles`, `features.images`, `features.storage.volumes`,
 defaults for new projects).
 
 The project's own settings, `restricted` included, can only be changed by a cluster
-admin. If someone unsets `restricted` behind the app's back (with `lxc`), operators and
-admins of that project become read-only until it's set again. The app re-checks every 30
+admin. If someone unsets `restricted` behind the app's back (with `lxc`), its project
+operators and admins become read-only until it's set again. The app re-checks every 30
 seconds.
 
 LXD's other restriction keys (`restricted.devices.*`, `restricted.cluster.target`,
@@ -397,7 +422,7 @@ cluster admin becomes it.
 
 ![A project user's Overview](screenshots/project-user.png)
 
-![An operator's instance page](screenshots/project-user-instance.png)
+![A project operator's instance page](screenshots/project-user-instance.png)
 
 - **Menu:** Overview and Alerts at the top; Instances, Profiles and Images (Compute);
   Custom volumes (Storage); Networks (Networking); Projects, Operations and Audit
@@ -411,7 +436,7 @@ cluster admin becomes it.
 - **Project picker:** only their projects. "All projects" means all of theirs.
 - **Overview:** their instances only, with no hosts or members table.
 - **Instance pages:** actions and tabs by their role. A project viewer gets no Console
-  or Files tab, an operator no Rename, Copy, Move, Publish or Delete.
+  or Files tab, a project operator no Rename, Copy, Move, Publish or Delete.
 - **Lists:** instances, operations, network allocations, DHCP leases, metrics, the audit
   log and the live event stream all keep to their projects.
 - **Anything else** answers "not found", so it doesn't reveal what exists.
@@ -428,32 +453,39 @@ projects' changes.
 
 **In the UI:** **Users** (cluster admins only):
 
-- **Create user:** a username, a password and a role. For a project user, choose their
-  first project and their role in it in the same dialog (optional); if that grant would
-  be refused, nothing is created.
-- **Edit:** change the role, or reset the password (which signs them out).
+- **Create user:** a username, a password and a role. For a project user you can choose
+  their first project and their role in it in the same dialog. Leave it empty and they
+  can sign in but see nothing until you grant a project. If the grant would be refused,
+  nothing is created, and the dialog stays open with what you typed.
+- **Edit:** change the role, or reset the password (which signs them out). Giving a
+  project user a cluster role makes their project grants stop applying, but they're
+  kept: change them back to project user and the grants (and any host-devices right)
+  return. Remove the grants first (**Projects**) if you don't want that.
 - **Projects:** grant or remove projects for a project user. **Remove** asks you to
   confirm in the row.
 - **Delete** a user.
 
 Granting project operator or project admin needs a
-[restricted project](GLOSSARY.md#microcloud-and-lxd): until the project is restricted,
-**Grant** (and **Create**) is greyed out and links to the project's page, where you can
-restrict it (project viewer can still be granted).
+[restricted project](GLOSSARY.md#microcloud-and-lxd). If the project you choose isn't
+restricted, **Grant** (or **Create**) is greyed out and a message under the fields links
+to the project's page, where you can restrict it. You can still grant project viewer
+there.
 
-![Creating a project user with their first project](screenshots/create-user.png)
-
-**Who has access to a project:** each project's page (**Projects**, then the project)
-ends with **Who has access**, for cluster admins: the project users granted it, with
-their role there, and everyone with a cluster role, who reach every project.
+**Who has access to a project:** for cluster admins, each project's page (**Projects**,
+then the project) ends with **Who has access**. It lists the project users granted the
+project, with their role there ("+ host devices" if they have that right; "via …" for
+someone who signs in through a sign-in provider). Below that it names everyone with a
+cluster role: cluster admins can change every project, and cluster viewers can see every
+project. **Give someone access on Users** takes you to the Users page.
 
 ![Who has access to a project](screenshots/who-has-access.png)
 
 **From the command line** (on the server, as the service user):
 
 ```
-mcui user add pat --role project      # admin, viewer or project; prompts for a password
-mcui user grant pat web operator      # viewer, operator or admin
+mcui user add pat --role project      # admin = cluster admin, viewer = cluster viewer (the
+                                      # default), project = project user; prompts for a password
+mcui user grant pat web operator      # a project role: viewer, operator or admin
 mcui user revoke pat web
 mcui user list                        # role and grants
 mcui user passwd pat
@@ -472,7 +504,7 @@ section of the config.
 | Request | Does |
 |---|---|
 | `GET /api/users` | users, their role and grants |
-| `POST /api/users` | `{"username", "password", "role"}` |
+| `POST /api/users` | `{"username", "password", "role"}`, and for a project user optionally `"grants": {"web": {"role": "operator"}}` (`"host_devices": true` only on an admin grant). If any grant is refused, nothing is created. `role` is `admin` (cluster admin), `viewer` (cluster viewer) or `project`; left out, you get a **cluster viewer**, who can see every project |
 | `PATCH /api/users/{user}` | `{"role"}` and/or `{"password"}`; a password with `"confirm_password"` (yours) and `"confirm_code"` (if you have two-factor) |
 | `POST /api/users/{user}/2fa/reset` | `{"confirm_password", "confirm_code"}`: removes their two-factor and signs them out |
 | `PUT /api/users/{user}/grants/{project}` | `{"role": "viewer" \| "operator" \| "admin"}` |
