@@ -36,6 +36,17 @@ export const PAGES: {
 }[] = [
   { file: "overview.png", path: "/?range=86400", wait: "Hosts", full: true },
   { file: "instances.png", path: "/instances", wait: "db-primary" },
+  // the jump box (D115 U3.18): Ctrl+K (⌘K on a Mac), then part of a name
+  {
+    file: "jump.png",
+    path: "/instances",
+    wait: "db-primary",
+    prepare: async (p) => {
+      await p.keyboard.press("ControlOrMeta+k");
+      await p.getByRole("combobox", { name: /^Go to:/ }).fill("db");
+      await p.getByRole("option").first().waitFor();
+    },
+  },
   { file: "instance.png", path: "/instances/web/db-primary?range=86400", wait: "CPU (% of its CPUs)", full: true },
   {
     file: "create-instance.png",

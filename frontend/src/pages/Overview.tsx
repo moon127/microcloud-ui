@@ -12,7 +12,7 @@ import {
   type TopMetric,
   type TopResult,
 } from "../api";
-import { formatBytes, formatDuration, formatPercent, formatRate } from "../format";
+import { formatBytes, formatDuration, formatMemory, formatPercent, formatRate } from "../format";
 import { useRange } from "../range";
 import RangePicker from "../RangePicker";
 import { useSession } from "../session";
@@ -232,11 +232,6 @@ function MembersTable({ members }: { members: MemberLive[] }) {
   );
 }
 
-function memory(i: InstanceLive): string {
-  if (i.memory_used == null) return "–";
-  return i.memory_total ? `${formatBytes(i.memory_used)} / ${formatBytes(i.memory_total)}` : formatBytes(i.memory_used);
-}
-
 function InstancesTable({ rows }: { rows: InstanceLive[] }) {
   // busiest CPU first until a header is clicked (D115 U3.12)
   const { sorted, th } = useSort(rows, {
@@ -283,7 +278,7 @@ function InstancesTable({ rows }: { rows: InstanceLive[] }) {
               <td>{i.member}</td>
               <td>{i.type === "virtual-machine" ? "VM" : "container"}</td>
               <td className="num">{formatPercent(i.cpu_percent)}</td>
-              <td className="num">{memory(i)}</td>
+              <td className="num">{formatMemory(i.memory_used, i.memory_total)}</td>
               <td className="num">
                 {i.rootfs_used == null ? "–" : `${formatBytes(i.rootfs_used)} / ${formatBytes(i.rootfs_size)}`}
                 {i.rootfs_mountpoint && i.rootfs_mountpoint !== "/" && (

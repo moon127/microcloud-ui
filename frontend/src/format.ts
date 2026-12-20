@@ -57,3 +57,9 @@ export const RANGES: { label: string; seconds: number }[] = [
   { label: "30d", seconds: 2592000 },
   { label: "1y", seconds: 31536000 },
 ];
+
+/** Memory in use, out of the limit when there is one: "1.2 GiB / 4 GiB". */
+export function formatMemory(used: number | null | undefined, total?: number | null): string {
+  if (used == null) return "–";
+  return total ? `${formatBytes(used)} / ${formatBytes(total)}` : formatBytes(used);
+}

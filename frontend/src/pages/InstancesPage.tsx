@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { changeState, deleteInstance, fetchInstances, type Instance, type Started, type StateAction } from "../api";
+import { changeState, deleteInstance, fetchInstances, fetchLiveMetrics, type Instance, type InstanceLive, type Started, type StateAction } from "../api";
+import { formatMemory, formatPercent } from "../format";
 import { useActions } from "../actions";
 import Confirm from "../Confirm";
 import { InstanceLink, MemberLink } from "../links";
@@ -25,6 +26,10 @@ export default function InstancesPage() {
   const { runAll, version } = useActions();
   const { project } = useProject();
   const { data, error } = useApi(`instances:${version}`, fetchInstances, 30_000);
+  // CPU and memory from the collector's last reading, scoped like the list (D115 U3.18)
+  const live = useApi("metrics:live", fetchLiveMetrics, 30_000);
+  const usage = useMemo(() => new Map((live.data?.instances ?? []).map((m) => [`${m.project}/${m.name}`, m])), [live.data]);
+  const usageOf = (i: Instance): InstanceLive | undefined => (i.status === "Running" ? usage.get(key(i)) : undefined);
   // in the address, so a filtered list can be linked to and survives Back (D115 U3.12)
   const [text, setText] = useParam("q");
   const [statusParam, setStatus] = useParam("status");
@@ -61,13 +66,17 @@ export default function InstancesPage() {
         (!member || i.location === member) &&
         (!profile || (i.profiles ?? []).includes(profile)),
     );
-  }, [all, text, status, type, member, profile]);
+    // usage too: a new reading re-sorts by CPU or memory (useSort sorts when the rows change)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all, text, status, type, member, profile, usage]);
   const { sorted, th } = useSort(rows, {
     name: (i) => i.name,
     project: (i) => i.project,
     type: (i) => i.type,
     status: (i) => i.status,
     member: (i) => i.location,
+    cpu: (i) => usageOf(i)?.cpu_percent,
+    memory: (i) => usageOf(i)?.memory_used,
   });
   const chosen = rows.filter((i) => selected.has(key(i)));
 
@@ -175,6 +184,8 @@ export default function InstancesPage() {
                 {th("type", "Type")}
                 {th("status", "Status")}
                 {th("member", "Member")}
+                {th("cpu", "CPU", "num")}
+                {th("memory", "Memory", "num")}
                 <th>Profiles</th>
                 <th>Networks</th>
                 <th>Description</th>
@@ -200,6 +211,8 @@ export default function InstancesPage() {
                   <td>{i.type === "virtual-machine" ? "VM" : "container"}</td>
                   <td>{i.status}</td>
                   <td>{i.location ? <MemberLink name={i.location} /> : "–"}</td>
+                  <td className="num">{formatPercent(usageOf(i)?.cpu_percent)}</td>
+                  <td className="num">{formatMemory(usageOf(i)?.memory_used, usageOf(i)?.memory_total)}</td>
                   <td>{(i.profiles ?? []).join(", ")}</td>
                   <td>{Array.from(new Set(Object.values(i.nics))).join(", ") || "–"}</td>
                   <td>{i.description}</td>

@@ -1,5 +1,5 @@
-import { fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as api from "../api";
 import { renderAt } from "../test/render";
 import { plots } from "../test/uplotMock";
@@ -76,6 +76,45 @@ describe("InstancesPage", () => {
     expect(screen.queryByText("web box")).toBeNull();
     fireEvent.change(screen.getByLabelText("Filter instances"), { target: { value: "zzz" } });
     expect(screen.getByText("No instances.")).toBeInTheDocument();
+  });
+
+  it("shows each running instance's CPU and memory, sorts by them, and re-sorts on a new reading (D115 U3.18)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const live = (name: string, cpu: number | null, used: number | null, total: number | null) =>
+      ({ member: "m1", project: "default", name, type: "container", cpu_percent: cpu, memory_used: used, memory_total: total }) as api.InstanceLive;
+    const reading = (instances: api.InstanceLive[]): api.LiveMetrics => ({ scraped_at: 1, interval_seconds: 30, members: [], instances });
+    // listed in neither order, so only sorting puts them right (review)
+    vi.spyOn(api, "fetchInstances").mockResolvedValue([
+      { ...inst, name: "idle", description: "b" },
+      { ...inst, name: "off", status: "Stopped", description: "c" },
+      { ...inst, name: "busy", description: "a" },
+    ]);
+    const fetchLive = vi
+      .spyOn(api, "fetchLiveMetrics")
+      // a stopped instance's last reading isn't shown
+      .mockResolvedValueOnce(reading([live("busy", 80, 2 * 2 ** 30, 4 * 2 ** 30), live("idle", 1.5, 2 ** 20, null), live("off", 50, 1, null)]))
+      .mockResolvedValue(reading([live("busy", 2, 2 * 2 ** 30, 4 * 2 ** 30), live("idle", 90, 2 ** 20, null)]));
+    renderAt(<InstancesPage />, { url: "/instances?sort=cpu&dir=desc" });
+    const order = () => screen.getAllByRole("link", { name: /^(busy|idle|off)$/ }).map((l) => l.textContent);
+    const row = (name: string) => screen.getByRole("link", { name }).closest("tr")!;
+    await waitFor(() => expect(row("busy")).toHaveTextContent("80.0%"));
+    expect(row("busy")).toHaveTextContent("2.0 GiB / 4.0 GiB");
+    expect(row("idle")).toHaveTextContent("1.5%");
+    expect(row("idle")).toHaveTextContent("1.0 MiB");
+    expect(within(row("off")).getAllByText("–")).toHaveLength(2);
+    expect(order()).toEqual(["busy", "idle", "off"]);
+    expect(screen.getByRole("columnheader", { name: /CPU/ })).toHaveAttribute("aria-sort", "descending");
+    // by memory, smallest first; the stopped one (no reading) last
+    fireEvent.click(screen.getByRole("button", { name: /^Memory/ }));
+    expect(order()).toEqual(["idle", "busy", "off"]);
+    fireEvent.click(screen.getByRole("button", { name: /^CPU/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^CPU/ }));
+    expect(order()).toEqual(["busy", "idle", "off"]);
+    // the next reading turns them round
+    await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+    await waitFor(() => expect(order()).toEqual(["idle", "busy", "off"]));
+    expect(fetchLive).toHaveBeenCalledTimes(2);
   });
 
   it("shows errors", async () => {

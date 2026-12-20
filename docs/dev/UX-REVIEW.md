@@ -79,7 +79,7 @@ any change. Tick items off here as they land.
   projects filter's warning (no cluster-wide alerts).
 - [x] U3.17 **Toasts:** successes go after a few seconds, each links to what it changed; the
   header counts what's running.
-- [ ] U3.18 *(optional)* Ctrl+K jump box; CPU and memory columns on Instances.
+- [x] U3.18 *(optional)* Ctrl+K jump box; CPU and memory columns on Instances.
 
 ## U4: polish and accessibility
 

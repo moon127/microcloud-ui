@@ -230,3 +230,11 @@ fieldset.checklist > legend { margin-bottom: 0.25rem; }
 .checklist-items { max-height: 11rem; overflow-y: auto; display: grid; gap: 0.2rem; padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 4px; }
 .ntfy-subscribe { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
 .ntfy-subscribe p { flex: 1 1 16rem; margin: 0; }
+/* the jump box (D115 U3.18) */
+.topbar .jump-open { margin-right: auto; }
+.jump-open kbd { font: inherit; font-size: 0.85em; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 0.25rem; margin-left: 0.25rem; }
+.dialog.jump { width: min(32rem, 92vw); }
+.dialog.jump input { width: 100%; box-sizing: border-box; }
+.dialog.jump ul { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 60vh; overflow: auto; }
+.dialog.jump li { padding: 0.35rem 0.5rem; border-radius: 4px; cursor: pointer; display: flex; justify-content: space-between; gap: 1rem; }
+.dialog.jump li.current { background: var(--hover, rgb(127 127 127 / 0.15)); outline: 1px solid var(--line); }

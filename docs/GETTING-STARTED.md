@@ -228,7 +228,9 @@ once an admin switches on a beta feature (on **Settings → Features (beta)**).
   needs a look. Below them, the members, their load, and the busiest instances.
 - **Alerts:** what's wrong now, with links to where alerts are sent and their rules.
 - **Instances** (under Compute): create, start, stop, open a console or terminal, see
-  graphs. Graphs fill in over the first few minutes, as history is collected.
+  graphs. The list shows each running instance's CPU and memory, from the last reading
+  (sort by either to find the busiest). Graphs fill in over the first few minutes, as
+  history is collected.
 - **Storage pools**, **Custom volumes** and **Ceph** (under Storage): your pools and how
   full each one is on each member; custom volumes, the disks you make yourself and
   attach to instances, and uploaded ISOs; and Ceph's health.
@@ -247,6 +249,12 @@ and the top bar counts what's still going ("⏳ 2 changes running"), so you can 
 elsewhere. A success clears itself after a few seconds; pointing at it or tabbing into it
 keeps it. Where there's something new to see (a copy, a new instance), it has **Open**
 and stays longer. A failure, or a success with a warning, stays until you close it.
+
+To jump straight to a page, an instance or a project (or a member, for cluster roles),
+press **Ctrl+K** (**⌘K** on a Mac), or click **Go to…** at the top, and type part of its
+name: the arrow keys pick one and Enter opens it.
+
+![The Go to box, finding instances by part of their name](screenshots/jump.png)
 
 Click a table's column header to sort by it: **% used** on Ceph's disks, for example,
 puts the fullest first. Sorting and filters stay in the address, so you can bookmark or

@@ -11,7 +11,9 @@ import { featuresOn } from "./experimental";
 import { DEFAULT_NAME, useExperimental, useInstanceName, useKubernetes, useReplication } from "./serverInfo";
 import { ROLE_LABELS } from "./pages/manage/roles";
 import { ActionsContext } from "./actions";
-import { useContext } from "react";
+import { useContext, useMemo } from "react";
+import JumpBox from "./JumpBox";
+import type { Target } from "./jump";
 
 // who sees each page: everyone, a global role ("cluster"), or a cluster admin (D81)
 type Item = { to: string; label: string; end?: boolean; also?: string; who?: "cluster" | "admin"; badge?: "beta" | "experimental" };
@@ -80,6 +82,9 @@ export default function Layout() {
   ]
     .map((g) => ({ ...g, items: g.items.filter(sees) }))
     .filter((g) => g.items.length > 0);
+  const pageKey = groups.flatMap((g) => g.items.map((n) => `${n.to}|${n.label}`)).join(",");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const pages = useMemo<Target[]>(() => groups.flatMap((g) => g.items.map((n) => ({ to: n.to, label: n.label, kind: "Page" }))), [pageKey]);
   return (
     <div className="shell">
       {/* focuses the page without changing the address: Settings' tab follows its #hash (review) */}
@@ -149,7 +154,7 @@ export default function Layout() {
       </aside>
       <div className="page">
       <header className="topbar">
-
+        <JumpBox pages={pages} projects={projects.data ?? []} members={access.cluster} />
         <label className="project">
           Project{" "}
           <select value={project} onChange={(e) => setProject(e.target.value)}>
