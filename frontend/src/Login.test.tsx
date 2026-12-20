@@ -12,6 +12,21 @@ function fill() {
 }
 
 describe("Login", () => {
+  it("says where the first admin comes from, for the bundle and the container, but not where single sign-on is set up (D115 U4.24)", async () => {
+    const providers = vi.spyOn(api, "fetchSignInProviders").mockResolvedValue([]);
+    const a = render(<Login onLogin={() => {}} />);
+    const hint = await screen.findByText(/Setting up microcloud-ui\?/);
+    expect(hint).toHaveTextContent("sudo mcui user add admin --role admin");
+    expect(hint).toHaveTextContent("sudo podman exec -it mcui mcui user add admin --role admin");
+    expect(hint).toHaveTextContent("Everyone else gets an account from an admin.");
+    expect(screen.getByRole("link", { name: "Getting started" })).toHaveAttribute("href", expect.stringMatching(/docs\/GETTING-STARTED\.md$/));
+    a.unmount();
+    providers.mockResolvedValue([{ id: 1, name: "Example Ltd", kind: "google" }]);
+    render(<Login onLogin={() => {}} />);
+    expect(await screen.findByRole("button", { name: "Sign in with Example Ltd" })).toBeInTheDocument();
+    expect(screen.queryByText(/Setting up microcloud-ui\?/)).toBeNull();
+  });
+
   it("logs in and reports the user", async () => {
     const me = { user: { username: "alice", role: "admin" as const }, csrf: "c" };
     const spy = vi.spyOn(api, "login").mockResolvedValue(me);

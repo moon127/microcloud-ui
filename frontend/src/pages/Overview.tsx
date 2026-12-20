@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
+  fetchInstances,
   ApiError,
   fetchLiveMetrics,
   fetchServer,
@@ -132,7 +133,7 @@ export default function Overview() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
-        {live && <InstancesTable rows={instances} />}
+        {live && <InstancesTable rows={instances} any={(live.instances ?? []).length > 0} />}
         {live?.scraped_at != null && (
           <p className="muted">
             Updated {new Date(live.scraped_at * 1000).toLocaleTimeString()} · every {live.interval_seconds}s. Rates
@@ -230,7 +231,9 @@ function MembersTable({ members }: { members: MemberLive[] }) {
   );
 }
 
-function InstancesTable({ rows }: { rows: InstanceLive[] }) {
+/** ``any``: whether there are instances at all, so a filter that matches none isn't taken for
+ *  an empty cluster. */
+function InstancesTable({ rows, any }: { rows: InstanceLive[]; any: boolean }) {
   // busiest CPU first until a header is clicked (D115 U3.12)
   const { sorted, th } = useSort(rows, {
     name: (i) => i.name,
@@ -246,7 +249,8 @@ function InstancesTable({ rows }: { rows: InstanceLive[] }) {
     tx: (i) => i.net_tx_bps,
     procs: (i) => i.procs,
   });
-  if (rows.length === 0) return <p>No instances.</p>;
+  // read out as the filter changes (review)
+  if (rows.length === 0) return any ? <p role="status">No instances match the filter.</p> : <NoInstances />;
   return (
     <div className="scroll">
       <table>
@@ -297,5 +301,26 @@ function InstancesTable({ rows }: { rows: InstanceLive[] }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** An empty cluster's Overview points at the first step (D115 U4.24). Live metrics hold
+ *  running instances only, and none from a member they couldn't read, so emptiness is
+ *  judged from the instance list itself (review: a cluster all stopped, or with metrics
+ *  not readable, was offered its "first" instance). */
+function NoInstances() {
+  const access = useAccess();
+  const list = useApi("overview:instances", fetchInstances);
+  if (!list.data) return null;
+  if (list.data.length > 0) return <p>No running instances.</p>;
+  return (
+    <p>
+      No instances yet.{" "}
+      {access.canManageSomewhere() && (
+        <Link className="button primary" to="/instances/new">
+          Create your first instance
+        </Link>
+      )}
+    </p>
   );
 }

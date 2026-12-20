@@ -114,6 +114,24 @@ function renderDash(props: { onExpired?: () => void } = {}) {
 }
 
 describe("Overview", () => {
+  it("points an empty cluster at its first instance, for those who may make one (D115 U4.24)", async () => {
+    vi.spyOn(api, "fetchServer").mockResolvedValue(server);
+    vi.spyOn(api, "fetchLiveMetrics").mockResolvedValue({ ...live, instances: [] });
+    const list = vi.spyOn(api, "fetchInstances").mockResolvedValue([]);
+    const a = renderDash();
+    expect(await screen.findByText(/No instances yet/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Create your first instance" })).toHaveAttribute("href", "/instances/new");
+    a.unmount();
+    renderAt(<Overview />, { s: session({ user: { username: "v", role: "viewer" } }) });
+    expect(await screen.findByText(/No instances yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Create your first instance" })).toBeNull();
+    // live metrics hold running instances only: stopped ones aren't an empty cluster (review)
+    list.mockResolvedValue([{ project: "web", name: "off", type: "container", status: "Stopped", location: "m1", description: "", nics: {} }]);
+    renderDash();
+    expect(await screen.findAllByText("No running instances.")).not.toHaveLength(0);
+    expect(screen.queryByRole("link", { name: "Create your first instance" })).toBeNull();
+  });
+
   it("renders server, members and instances sorted by CPU", async () => {
     vi.spyOn(api, "fetchServer").mockResolvedValue(server);
     vi.spyOn(api, "fetchLiveMetrics").mockResolvedValue(live);
@@ -169,7 +187,8 @@ describe("Overview", () => {
     const region = within(screen.getByRole("region", { name: "Instances" }));
     expect(region.getAllByRole("row")).toHaveLength(2);
     fireEvent.change(filter, { target: { value: "zzz" } });
-    expect(region.getByText("No instances.")).toBeInTheDocument();
+    expect(region.getByRole("status")).toHaveTextContent("No instances match the filter."); // a filter, not an empty cluster
+    expect(region.queryByRole("link", { name: "Create your first instance" })).toBeNull();
   });
 
   it("polls at the server interval and recovers from errors", async () => {

@@ -12,18 +12,22 @@ const OIDC_REASONS: Record<string, string> = {
 };
 
 /** Sign-in buttons for the providers a cluster admin set up (D98). */
-function Providers() {
+function Providers({ onLoaded }: { onLoaded?: (count: number) => void }) {
   const [providers, setProviders] = useState<{ id: number; name: string }[]>([]);
   useEffect(() => {
     let live = true;
     fetchSignInProviders().then(
-      (p) => live && setProviders(p),
-      () => undefined, // none, or the server is away: the password form still works
+      (p) => {
+        if (!live) return;
+        setProviders(p);
+        onLoaded?.(p.length);
+      },
+      () => live && onLoaded?.(0), // none, or the server is away: the password form still works
     );
     return () => {
       live = false;
     };
-  }, []);
+  }, [onLoaded]);
   if (!providers.length) return null;
   return (
     <div className="providers">
@@ -53,6 +57,8 @@ function takeReason(): string | null {
 export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   const [why] = useState(takeReason);
   const name = useInstanceName();
+  // the sign-in providers, once known: the first-run hint waits for them (null: not yet)
+  const [providers, setProviders] = useState<number | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [ticket, setTicket] = useState<string | null>(null);
@@ -158,7 +164,7 @@ export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
     <form className="login" onSubmit={submit} aria-label="Sign in">
       <h1>{heading(name)}</h1>
       {why && OIDC_REASONS[why] && <p role="alert">{OIDC_REASONS[why]}</p>}
-      <Providers />
+      <Providers onLoaded={setProviders} />
       <label>
         Username
         <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
@@ -177,6 +183,19 @@ export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
       <button type="submit" disabled={busy}>
         {busy ? "Signing in…" : "Sign in"}
       </button>
+      {/* first run: the account comes from the machine, not this page (D115 U4.24) */}
+      {/* for whoever installs it: not on a server set up for single sign-on (review) */}
+      {providers === 0 && (
+      <p className="muted">
+        Setting up microcloud-ui? The first admin account is made on its machine:{" "}
+        <code>sudo mcui user add admin --role admin</code>, or in the container{" "}
+        <code>sudo podman exec -it mcui mcui user add admin --role admin</code> (
+        <a href="https://github.com/moon127/microcloud-ui/blob/main/docs/GETTING-STARTED.md" target="_blank" rel="noreferrer">
+          Getting started
+        </a>
+        ). Everyone else gets an account from an admin.
+      </p>
+      )}
     </form>
   );
 }

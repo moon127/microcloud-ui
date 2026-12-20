@@ -195,6 +195,11 @@ export const LIST: Instance[] = INSTANCES.map((d, n) => ({
   nics: (d.status === "Running" ? { eth0: `10.${d.project === "web" ? 20 : 10}.0.${10 + n}` } : {}) as Record<string, string>,
 }));
 
+// what each project holds, as LXD lists it: its instances (D115 U4.24: "Used by 0 objects"
+// on a project with five instances read as a bug)
+for (const p of PROJECTS)
+  p.used_by = LIST.filter((i) => i.project === p.name).map((i) => `/1.0/instances/${i.name}${p.name === "default" ? "" : `?project=${p.name}`}`);
+
 /** Host paths and USB devices (D86): the CI runner's NFS cache (on every member) and a
  * hardware signing token on its member. */
 const HOST_DEVICES: Record<string, Record<string, Record<string, string>>> = {

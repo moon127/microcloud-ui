@@ -95,7 +95,7 @@ any change. Tick items off here as they land.
   metrics port) to the member page.
 - [x] U4.23 **Consistency:** one button hierarchy and one status badge; "Close" instead of
   Cancel and Done where changes apply at once; project scoping worded the same everywhere.
-- [ ] U4.24 **Demo and first run:** the demo's projects get `used_by`; a first-run hint on
+- [x] U4.24 **Demo and first run:** the demo's projects get `used_by`; a first-run hint on
   sign-in; an empty Overview points to creating an instance.
 
 ## Left out
