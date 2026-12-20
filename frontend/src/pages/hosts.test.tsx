@@ -263,6 +263,37 @@ describe("MemberPage with node_exporter", () => {
   });
 });
 
+describe("LXD on a member's page (D115 U4.22)", () => {
+  it("shows its uptime, goroutines and where its metrics are read, moved from the Overview", async () => {
+    vi.spyOn(api, "fetchHosts").mockResolvedValue({ node_exporter: false, hosts: [] });
+    const member = (name: string, scrape: api.MemberLive["scrape"]): api.MemberLive =>
+      ({ name, scrape, daemon: { uptime_seconds: 90_000, goroutines: 610 } }) as unknown as api.MemberLive;
+    vi.spyOn(api, "fetchLiveMetrics").mockResolvedValue({
+      scraped_at: 1,
+      interval_seconds: 15,
+      instances: [],
+      members: [member("m1", { ok: true, port: 8444, fell_back: true } as api.MemberLive["scrape"]), member("m2", { ok: false, error: "HTTP 403" } as api.MemberLive["scrape"])],
+    });
+    const a = renderAt(<MemberPage />, { url: "/members/m1", path: "/members/:name" });
+    const lxd = within(await screen.findByRole("group", { name: "LXD on this member" }));
+    expect(lxd.getByText("1d 1h")).toBeInTheDocument();
+    expect(lxd.getByText(/^610/)).toBeInTheDocument();
+    expect(lxd.getByText("read on port 8444, the API port: the metrics port refused")).toBeInTheDocument();
+    expect(lxd.getByText(/LXD daemon chart below/)).toBeInTheDocument();
+    a.unmount();
+    renderAt(<MemberPage />, { url: "/members/m2", path: "/members/:name" });
+    expect(await screen.findByText("not read: HTTP 403")).toBeInTheDocument();
+  });
+
+  it("shows nothing of it to someone the live data leaves members out for (a project user)", async () => {
+    vi.spyOn(api, "fetchHosts").mockResolvedValue({ node_exporter: false, hosts: [] });
+    const live = vi.spyOn(api, "fetchLiveMetrics").mockResolvedValue({ scraped_at: 1, interval_seconds: 15, instances: [], members: [] });
+    renderAt(<MemberPage />, { url: "/members/m1", path: "/members/:name" });
+    await vi.waitFor(() => expect(live).toHaveBeenCalled());
+    expect(screen.queryByRole("group", { name: "LXD on this member" })).toBeNull();
+  });
+});
+
 describe("host chart helpers", () => {
   it("cpu modes as percentages", () => {
     const out = cpuModeSeries([

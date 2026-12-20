@@ -62,6 +62,8 @@ describe("SettingsPage (D87)", () => {
     const box = await screen.findByLabelText("Hidden folders");
     expect(box).toHaveValue("/home\n/etc");
     expect(screen.getByText(/Now: built-in default\./)).toBeInTheDocument();
+    // the limit of the check stays in sight, not folded under More (D115 U4.22 review)
+    expect(screen.getByText(/a symlink\s+in a folder instances can write to still can/).closest("details")).toBeNull();
     const save = screen.getByRole("button", { name: "Save" });
     expect(save).toBeDisabled();
     fireEvent.change(box, { target: { value: "/home\nsrv\n" } });

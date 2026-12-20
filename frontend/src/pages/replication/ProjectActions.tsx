@@ -1,4 +1,5 @@
 import { useState } from "react";
+import RestrictedHelp from "../../RestrictedHelp";
 import {
   acceptOffer,
   activateProject,
@@ -93,6 +94,7 @@ export function ProtectDialog({
         the same storage pools, networks and profiles by name: the page says which instances couldn&apos;t be copied, and why.
         The project needs its own profiles and volumes.
       </p>
+      <RestrictedHelp />
       {!known && !info.error && <p className="muted">Checking whether {project} is restricted…</p>}
       {offerRestrict && (
         <p>

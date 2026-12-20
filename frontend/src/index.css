@@ -149,7 +149,7 @@ a.button.primary { background: var(--accent-fill); color: #fff; }
 fieldset.inline { display: flex; gap: 1rem; align-items: end; }
 .create section { margin-bottom: 1.25rem; }
 .create details.advanced { margin-bottom: 1.25rem; border-top: 1px solid var(--line); padding-top: 0.75rem; }
-.create details.advanced > summary { cursor: pointer; font-weight: 600; margin-bottom: 0.75rem; }
+details.advanced > summary { cursor: pointer; font-weight: 600; margin-bottom: 0.75rem; }
 .create fieldset.profiles ol { margin: 0.25rem 0; padding-left: 1.5rem; }
 .create fieldset.profiles li button { padding: 0 0.4rem; margin-left: 0.25rem; }
 .image-list { max-height: 22rem; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
@@ -295,3 +295,10 @@ fieldset.checklist > legend { margin-bottom: 0.25rem; }
 }
 /* the Overview's top-five cards: a long name wraps rather than widening the page (review) */
 .chart td:first-child { white-space: normal; overflow-wrap: anywhere; }
+/* a page's explanation as one line and the rest behind "More" (D115 U4.22) */
+.more { margin: 0.5rem 0; }
+.more p { margin: 0 0 0.25rem; }
+.more details > summary, .restricted-help > summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; width: fit-content; }
+.more details > div { margin: 0.25rem 0 0.5rem; }
+.more details > div > p:first-child { margin-top: 0; }
+.restricted-help { margin: 0.25rem 0 0.75rem; }

@@ -2,7 +2,14 @@
  * which applies once ``restricted=true``. Allowing a "host" value lets the project's users
  * reach the host, which D81's operator and admin grants rely on LXD to prevent. */
 
+import { useState } from "react";
+import RestrictedHelp from "../../RestrictedHelp";
 import { DEVICE_KEYS, hostRoutes, KEYS, PATHS } from "./restrictionKeys";
+
+// the ones most projects change; the rest are folded under Advanced (D115 U4.22)
+const COMMON_KEYS = new Set(["restricted.snapshots", "restricted.backups", "restricted.cluster.target"]);
+const COMMON = KEYS.filter((k) => COMMON_KEYS.has(k.key));
+const rare = KEYS.filter((k) => !COMMON_KEYS.has(k.key));
 
 export default function Restrictions({
   config,
@@ -20,10 +27,33 @@ export default function Restrictions({
     else delete next[key];
     onChange(next);
   };
+  // set away from LXD's default; the fold opens when the page opens with one, and when one more
+  // is set (in the YAML below, say) (review)
+  const rareSet = rare.filter((k) => config[k.key] && config[k.key] !== k.default).length;
+  const [advancedOpen, setAdvancedOpen] = useState(rareSet > 0);
+  const [seen, setSeen] = useState(rareSet);
+  if (rareSet !== seen) {
+    setSeen(rareSet);
+    if (rareSet > seen) setAdvancedOpen(true);
+  }
   const risky = hostRoutes(config);
   const devices = risky.filter((k) => DEVICE_KEYS.has(k.key)).map((k) => k.label);
   const others = risky.filter((k) => !DEVICE_KEYS.has(k.key)).map((k) => k.label);
   const anyDisk = config["restricted.devices.disk"] === "allow";
+  const field = (k: (typeof KEYS)[number]) => (
+    <label className="field" key={k.key}>
+      {k.label}
+      <select value={config[k.key] ?? ""} onChange={(e) => set(k.key, e.target.value)}>
+        <option value="">default ({k.default})</option>
+        {k.options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+            {k.host?.includes(o) ? " (reaches the host)" : ""}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   return (
     <section aria-label="Restrictions">
       <h2>Restrictions</h2>
@@ -32,23 +62,16 @@ export default function Restrictions({
           <input type="checkbox" checked={restricted} onChange={(e) => set("restricted", e.target.checked ? "true" : "")} />{" "}
           Restricted: LXD keeps this project&apos;s instances away from the host (needed for project operator and project admin grants)
         </label>
+        <RestrictedHelp />
+        {restricted && <div className="form-row">{COMMON.map(field)}</div>}
         {restricted && (
-          <div className="form-row">
-            {KEYS.map((k) => (
-              <label className="field" key={k.key}>
-                {k.label}
-                <select value={config[k.key] ?? ""} onChange={(e) => set(k.key, e.target.value)}>
-                  <option value="">default ({k.default})</option>
-                  {k.options.map((o) => (
-                    <option key={o} value={o}>
-                      {o}
-                      {k.host?.includes(o) ? " (reaches the host)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </div>
+          // the rarely changed ones folded, open when one of them is set (D115 U4.22)
+          <details className="advanced" open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
+            <summary>
+              Advanced: what may reach the host ({rare.length} more{rareSet ? `, ${rareSet} set` : ""})
+            </summary>
+            <div className="form-row">{rare.map(field)}</div>
+          </details>
         )}
         {restricted && anyDisk && (
           <label className="field">

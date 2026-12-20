@@ -1,4 +1,6 @@
 import { useState } from "react";
+import More from "../../More";
+import RestrictedHelp from "../../RestrictedHelp";
 import Tabs from "../../Tabs";
 import { tabPanel } from "../../tabPanel";
 import {
@@ -262,14 +264,22 @@ function HostDevices({ s }: { s: HostDeviceSettings }) {
       </p>
 
       <h3>Folders hidden from project admins</h3>
-      <p className="muted">
-        One per line, with everything inside. Project admins don&apos;t see them in the folder browser or in the list of
-        mounted filesystems, and can&apos;t attach a path inside them. USB disks (<code>/dev/disk/by-id/usb-…</code>) are
-        always offered. Like a project&apos;s <code>restricted.devices.disk.paths</code> in LXD, it&apos;s a check on the
-        path as typed: a symlink in a folder an instance can write to can still point here, so allow folders instances
-        can&apos;t write to. The folder browser resolves links before it checks.{" "}
-        <span>Now: {SOURCE[s.hidden_source]}.</span>
-      </p>
+      <More
+        about="hidden folders"
+        lead={
+          <>
+            One per line, with everything inside: project admins can&apos;t browse to or type a path in them, though a symlink
+            in a folder instances can write to still can, so don&apos;t allow those. <span>Now: {SOURCE[s.hidden_source]}.</span>
+          </>
+        }
+      >
+        <p>
+          They don&apos;t see them in the folder browser or in the list of mounted filesystems. USB disks (
+          <code>/dev/disk/by-id/usb-…</code>) are always offered. Like a project&apos;s <code>restricted.devices.disk.paths</code>{" "}
+          in LXD, it&apos;s a check on the path as typed, which is why the symlink matters. The folder browser resolves links
+          before it checks.
+        </p>
+      </More>
       <label className="field">
         Hidden folders
         <textarea rows={Math.max(8, paths.length + 1)} value={text} onChange={(e) => setText(e.target.value)} />
@@ -296,19 +306,28 @@ function HostDevices({ s }: { s: HostDeviceSettings }) {
       </p>
 
       <h3>Folder browser</h3>
-      <p className="muted">
-        Lets people with the host-devices right browse a member&apos;s folders when adding a host path. LXD can&apos;t list a
-        member&apos;s files, so the app keeps a small helper container on each member, in its own project, with the
-        member&apos;s <code>/</code> mounted read-only. Helpers start when someone browses and stop after{" "}
-        {s.browse_idle_minutes} idle minutes. They see only what an ordinary user on the member could (not{" "}
-        <code>/root</code> or private home folders). Every listing is in the audit log. Switching it off deletes the helpers,
-        their image and the project. Now: {s.browse ? "on" : "off"} ({SOURCE[s.browse_source]}).
-      </p>
-      <p className="muted">
-        Helpers have no network and aren&apos;t updated in place: one older than {s.browse_refresh_days} days is made again
-        from the newest build of <code>{b?.image ?? "its image"}</code> the next time it starts. Rebuild helpers does it now
-        for all of them, after a security fix you don&apos;t want to wait for.
-      </p>
+      <More
+        label="How it works"
+        lead={
+          <>
+            Lets people with the host-devices right browse a member&apos;s folders when adding a host path. Now:{" "}
+            {s.browse ? "on" : "off"} ({SOURCE[s.browse_source]}).
+          </>
+        }
+      >
+        <p>
+          LXD can&apos;t list a member&apos;s files, so the app keeps a small helper container on each member, in its own
+          project, with the member&apos;s <code>/</code> mounted read-only. Helpers start when someone browses and stop after{" "}
+          {s.browse_idle_minutes} idle minutes. They see only what an ordinary user on the member could (not{" "}
+          <code>/root</code> or private home folders). Every listing is in the audit log. Switching it off deletes the helpers,
+          their image and the project.
+        </p>
+        <p>
+          Helpers have no network and aren&apos;t updated in place: one older than {s.browse_refresh_days} days is made again
+          from the newest build of <code>{b?.image ?? "its image"}</code> the next time it starts. Rebuild helpers does it now
+          for all of them, after a security fix you don&apos;t want to wait for.
+        </p>
+      </More>
       {b?.image_warning && <p role="alert">{b.image_warning}.</p>}
       {b?.error && <p role="alert">Helpers unavailable: {b.error}</p>}
       {b && !b.error && (
@@ -530,17 +549,18 @@ function Providers() {
   return (
     <>
       <h3>Single sign-on (OpenID Connect)</h3>
-      <p className="muted">
-        People sign in with their organisation&apos;s account: Google Workspace, Microsoft Entra ID, or any OpenID Connect
-        provider (Okta, Keycloak, Authentik and the like). Someone new arrives with no access, until a cluster admin gives
-        them a role on Users. Their two-factor is the provider&apos;s.
-        {list.data && (
-          <>
-            {" "}
-            Each provider has its own redirect URI to register with it, shown in its form and below.
-          </>
-        )}
-      </p>
+      <More lead="People sign in with their organisation's account: Google Workspace, Microsoft Entra ID, or any OpenID Connect provider.">
+        <p>
+          Okta, Keycloak, Authentik and the like work too. Someone new arrives with no access, until a cluster admin gives them
+          a role on Users. Their two-factor is the provider&apos;s.
+          {list.data && (
+            <>
+              {" "}
+              Each provider has its own redirect URI to register with it, shown in its form and below.
+            </>
+          )}
+        </p>
+      </More>
       {list.data?.warning && <p role="alert">{list.data.warning}.</p>}
       {list.error && <p role="alert">{list.error}</p>}
       {list.data && list.data.providers.length > 0 && (
@@ -815,6 +835,7 @@ function Kubernetes() {
             what you find. Off, it isn&apos;t in the menu and nothing of it runs; MicroCloud&apos;s instances, storage and networks are
             the same either way. Making a cluster still needs an unrestricted project.
           </p>
+          <RestrictedHelp />
           {locked && (
             <p className="muted" id="kubernetes-locked">
               It can&apos;t be switched off while there are clusters (in {s.data.clusters.join(", ")}): delete them first.

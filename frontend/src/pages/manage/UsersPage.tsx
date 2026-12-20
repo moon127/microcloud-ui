@@ -1,4 +1,5 @@
 import { useState } from "react";
+import RestrictedHelp from "../../RestrictedHelp";
 import { useSort } from "../../sortable";
 import { Link } from "react-router";
 import {
@@ -60,10 +61,8 @@ export default function UsersPage() {
   return (
     <>
       <h1>Users</h1>
-      <p className="muted">
-        A project user sees and changes only the LXD projects granted to them. Project operator and project admin grants
-        need a restricted project (<code>restricted=true</code>), so LXD itself blocks privileged instances and host access there.
-      </p>
+      <p className="muted">A project user sees and changes only the LXD projects granted to them.</p>
+      <RestrictedHelp />
       <p>
         <button type="button" className="primary" onClick={() => setDialog({ kind: "create" })}>
           Create user

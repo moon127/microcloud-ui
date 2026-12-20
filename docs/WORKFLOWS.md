@@ -472,7 +472,10 @@ on every route, the YAML editor included.
 **Who:** a cluster admin.
 
 A project's page has a **Restrictions** form for LXD's `restricted.*` keys, with what
-each choice means and a warning on those that reach the host. See
+each choice means and a warning on those that reach the host. Snapshots, backups and
+choosing a member are shown; the rest (devices, nesting, privileged containers and the
+like) are under **Advanced**, which opens by itself when one of them is set away from
+LXD's default. See
 [`USERS.md`](USERS.md#preparing-a-project).
 
 ![A project's restrictions](screenshots/restrictions.png)

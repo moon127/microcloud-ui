@@ -72,7 +72,7 @@ export default function ProjectPage() {
               <input value={description} onChange={(e) => setDescription(e.target.value)} />
             </label>
           </fieldset>
-          <Restrictions config={config} onChange={setConfig} disabled={!admin} />
+          <Restrictions key={name} config={config} onChange={setConfig} disabled={!admin} />
           <YamlEditor
             label="Config: features and limits (YAML)"
             value={config}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import More from "../../More";
 import { Link } from "react-router";
 import type { QueryResult } from "../../api";
 import MetricPanel from "../../chart/MetricPanel";
@@ -106,12 +107,14 @@ export default function HotPods({ project }: { project: string }) {
             </p>
           )}
           {d.more > 0 && <p className="muted">And {d.more} more, using less of both.</p>}
-          <p className="muted">
-            Now, from the cluster&apos;s metrics-server, against a pod&apos;s limit (when every container has one) or its request. A pod
-            near its memory limit is killed if it goes over (its restarts count up). One over its CPU request uses more than it
-            reserved: fine while the node has spare CPU, squeezed back to its share when the node is busy, and capped at its
-            limit. Memory is the working set, what counts towards the limit.
-          </p>
+          <More label="What these mean" lead="Now, from the cluster's metrics-server, against each pod's limit or request.">
+            <p>
+              Against a pod&apos;s limit when every container has one, otherwise its request. A pod near its memory limit is
+              killed if it goes over (its restarts count up). One over its CPU request uses more than it reserved: fine while
+              the node has spare CPU, squeezed back to its share when the node is busy, and capped at its limit. Memory is the
+              working set, what counts towards the limit.
+            </p>
+          </More>
         </>
       )}
     </section>

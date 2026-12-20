@@ -1,4 +1,5 @@
 import { useState } from "react";
+import RestrictedHelp from "../../RestrictedHelp";
 import { Link, useNavigate } from "react-router";
 import { createProject, fetchProjects } from "../../api";
 import { useActions } from "../../actions";
@@ -125,12 +126,10 @@ function CreateProject({ onClose }: { onClose: () => void }) {
       ))}
       <p className="muted">Features can't be changed once the project has instances or images.</p>
       <label>
-        <input type="checkbox" checked={restricted} onChange={(e) => setRestricted(e.target.checked)} /> Restricted
+        <input type="checkbox" checked={restricted} onChange={(e) => setRestricted(e.target.checked)} /> Restricted (needed for
+        project operator and project admin grants)
       </label>
-      <p className="muted">
-        LXD then refuses privileged instances, host disks and similar inside it. Project users can only be operators or
-        admins of a restricted project (docs/USERS.md).
-      </p>
+      <RestrictedHelp />
       {restricted && (
         <label>
           <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Allow snapshots and backups

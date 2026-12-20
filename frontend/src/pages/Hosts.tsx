@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import More from "../More";
 import { Link } from "react-router";
 import { fetchHosts, type Host } from "../api";
 import { formatBytes, formatNumber, formatPair, formatPercent, formatRate } from "../format";
@@ -99,6 +100,7 @@ function Allocated({ h, onUnlimited }: { h: Host; onUnlimited: (host: string) =>
 
 export function HostsTable({ hosts, onUnlimited }: { hosts: Host[]; onUnlimited: (host: string) => void }) {
   return (
+    <>
     <div className="scroll">
       <table>
         <thead>
@@ -150,6 +152,16 @@ export function HostsTable({ hosts, onUnlimited }: { hosts: Host[]; onUnlimited:
         </tbody>
       </table>
     </div>
+    {/* the columns' words, explained where they're read (D115 U4.22) */}
+    <More label="What the columns mean">
+      <p>
+        <strong>Instances use</strong>: the CPU and memory the running instances on the host use now.{" "}
+        <strong>Allocated (running)</strong>: the CPU and memory limits set on them, against the host&apos;s own; a VM without
+        one counts as LXD&apos;s default (1 CPU, 1 GiB), and a container without one isn&apos;t counted (it&apos;s listed below). <strong>Host disk (/)</strong>: the host&apos;s own root
+        filesystem, not its storage pools (those are on Storage).
+      </p>
+    </More>
+    </>
   );
 }
 

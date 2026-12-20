@@ -3,6 +3,7 @@ import { useState } from "react";
 import {
   evacuateMember,
   fetchHosts,
+  fetchLiveMetrics,
   fetchInstances,
   fetchMemberResources,
   fetchMembers,
@@ -24,7 +25,7 @@ import Confirm from "../Confirm";
 import MetricPanel from "../chart/MetricPanel";
 import { cpuModeSeries, nonZero, usedPercentSeries, type PanelQuery } from "../chart/panel";
 import { add, subtract } from "../chart/series";
-import { formatBytes, formatNumber, formatPercent, formatRate } from "../format";
+import { formatBytes, formatDuration, formatNumber, formatPercent, formatRate } from "../format";
 import { HOST_METRICS_DOC } from "./hostValues";
 import { evacuationRisks, membersOut, mixedCpus, restoreRisks, votersLeft } from "./evacuation";
 import { useRange } from "../range";
@@ -54,6 +55,7 @@ export default function MemberPage() {
       <h1>{name}</h1>
       <MemberActions name={name} />
       {res.error && <p role="alert">{res.error}</p>}
+      <Daemon name={name} />
       {res.data && <Hardware r={res.data} />}
       <RangePicker />
       {node?.ok && <NodePanels name={name} range={range} />}
@@ -503,5 +505,33 @@ function MemberActions({ name }: { name: string }) {
     </p>
     <NooutBanner name={name} info={ceph} admin={admin} evacuated={member.status === "Evacuated"} />
     </>
+  );
+}
+
+/** LXD on this member, from the collector's last reading: what the Overview's members table
+ *  used to show (D115 U4.22). */
+function Daemon({ name }: { name: string }) {
+  const live = useApi("metrics:live", fetchLiveMetrics, 30_000);
+  const m = live.data?.members.find((x) => x.name === name);
+  if (!m) return null;
+  return (
+    <dl className="summary" role="group" aria-label="LXD on this member">
+      <div>
+        <dt>LXD uptime</dt>
+        <dd>{formatDuration(m.daemon.uptime_seconds)}</dd>
+      </div>
+      <div>
+        <dt>Goroutines</dt>
+        <dd>
+          {m.daemon.goroutines ?? "–"} <span className="muted">(LXD&apos;s internal tasks; a steady climb on the LXD daemon chart below can mean a leak)</span>
+        </dd>
+      </div>
+      <div>
+        <dt>Metrics</dt>
+        <dd>
+          {m.scrape.ok ? m.scrape.fell_back ? `read on port ${m.scrape.port}, the API port: the metrics port refused` : `read on port ${m.scrape.port}` : `not read: ${m.scrape.error}`}
+        </dd>
+      </div>
+    </dl>
   );
 }

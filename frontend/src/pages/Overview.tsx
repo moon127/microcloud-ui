@@ -200,10 +200,8 @@ function MembersTable({ members }: { members: MemberLive[] }) {
             <th>Name</th>
             <th>Status</th>
             <th>Roles</th>
-            <th>Metrics</th>
             <th>Instances</th>
             <th>LXD uptime</th>
-            <th>Goroutines</th>
             <th>Warnings</th>
           </tr>
         </thead>
@@ -213,16 +211,16 @@ function MembersTable({ members }: { members: MemberLive[] }) {
               <td>
                 <Link to={`/members/${encodeURIComponent(m.name)}`}>{m.name}</Link>
               </td>
-              <td>{m.status}</td>
-              <td>{m.roles.join(", ")}</td>
               <td>
-                {m.scrape.ok
-                  ? `ok (${m.scrape.port}${m.scrape.fell_back ? ", fallback" : ""})`
-                  : `error: ${m.scrape.error}`}
+                {m.status}
+                {/* the metrics' port and LXD's goroutines are on the member's page (D115 U4.22); a
+                    failing scrape stays here, as it empties the figures */}
+                {!m.scrape.ok && <strong> · no metrics: {m.scrape.error}</strong>}
+                {m.scrape.ok && m.scrape.fell_back && <span className="muted"> · metrics on the API port (fallback)</span>}
               </td>
+              <td>{m.roles.join(", ")}</td>
               <td>{m.instances}</td>
               <td>{formatDuration(m.daemon.uptime_seconds)}</td>
-              <td>{m.daemon.goroutines ?? "–"}</td>
               <td>{m.daemon.warnings ? <Link to="/alerts?tab=lxd">{m.daemon.warnings}</Link> : (m.daemon.warnings ?? "–")}</td>
             </tr>
           ))}

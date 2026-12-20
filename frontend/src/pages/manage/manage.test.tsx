@@ -316,7 +316,7 @@ describe("projects", () => {
     fireEvent.change(dialog().getByLabelText("Name"), { target: { value: " new " } });
     fireEvent.change(dialog().getByLabelText("Description"), { target: { value: "d" } });
     fireEvent.click(dialog().getByLabelText("Own networks"));
-    fireEvent.click(dialog().getByLabelText("Restricted"));
+    fireEvent.click(dialog().getByLabelText(/^Restricted \(needed for project operator/));
     fireEvent.click(dialog().getByRole("button", { name: "Create" }));
     expect(create).toHaveBeenCalledWith("new", {
       description: "d",
@@ -342,7 +342,7 @@ describe("projects", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create project" }));
     fireEvent.change(dialog().getByLabelText("Name"), { target: { value: "tight" } });
     expect(dialog().queryByLabelText(/Allow snapshots and backups/)).toBeNull();
-    fireEvent.click(dialog().getByLabelText("Restricted"));
+    fireEvent.click(dialog().getByLabelText(/^Restricted \(needed for project operator/));
     fireEvent.click(dialog().getByLabelText(/Allow snapshots and backups/));
     fireEvent.click(dialog().getByRole("button", { name: "Create" }));
     expect(create.mock.calls[0][1].config).not.toHaveProperty("restricted.snapshots");

@@ -90,8 +90,8 @@ any change. Tick items off here as they land.
 - [x] U4.21 **Narrow screens (5):** Alerts, the Overview and an instance's page usable on a
   phone; the sidebar collapses and tables scroll inside themselves; tablets get as much as
   possible.
-- [ ] U4.22 **Less text per visit:** one-line summaries with "Why?" disclosures; glossary
-  tooltips; one plain explanation of "restricted"; developer-ish columns (goroutines,
+- [x] U4.22 **Less text per visit:** one-line summaries with "Why?" disclosures; glossary
+  tooltips (done as column legends, which work on touch); one plain explanation of "restricted"; developer-ish columns (goroutines,
   metrics port) to the member page.
 - [ ] U4.23 **Consistency:** one button hierarchy and one status badge; "Close" instead of
   Cancel and Done where changes apply at once; project scoping worded the same everywhere.

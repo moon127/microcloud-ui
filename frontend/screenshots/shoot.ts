@@ -157,7 +157,7 @@ export const PAGES: {
       await d.getByText("README.txt").waitFor();
     },
   },
-  { file: "settings.png", path: "/settings#host-devices", wait: "Folder browser", full: true },
+  { file: "settings.png", path: "/settings#host-devices", wait: "How it works", full: true },
   // sending alerts out (D94): the channels, and adding one
   { file: "notifications.png", path: "/settings#notifications", wait: "on-call phone" },
   {

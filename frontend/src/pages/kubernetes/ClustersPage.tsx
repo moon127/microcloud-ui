@@ -1,4 +1,5 @@
 import { useState } from "react";
+import More from "../../More";
 import Tabs from "../../Tabs";
 import { tabPanel } from "../../tabPanel";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -185,12 +186,14 @@ function Pools({ projects }: { projects: string[] }) {
   return (
     <section aria-label="Load balancer address pools">
       <h2>Load balancer address pools</h2>
-      <p className="muted">
-        Where clusters&apos; load balancers may take addresses on each uplink. A pool must be inside the uplink&apos;s routes
-        (<code>ipv4.routes</code>) and clear of the OVN routers&apos; range. One inside the uplink&apos;s subnet is answered there;
-        one outside it is reached through BGP, which LXD advertises each load balancer&apos;s address to. A cluster takes the first
-        address LXD doesn&apos;t already hold in any project: from its project&apos;s own pools first, then the shared ones.
-      </p>
+      <More about="address pools" lead="Where clusters' load balancers may take addresses on each uplink (the network OVN reaches the outside through).">
+        <p>
+          A pool must be inside the uplink&apos;s routes (<code>ipv4.routes</code>) and clear of the OVN routers&apos; range. One
+          inside the uplink&apos;s subnet is answered there; one outside it is reached through BGP, which LXD advertises each
+          load balancer&apos;s address to. A cluster takes the first address LXD doesn&apos;t already hold in any project: from its
+          project&apos;s own pools first, then the shared ones.
+        </p>
+      </More>
       {uplinks.data.map((u) => (
         <PoolGroup
           key={u.name}
@@ -210,12 +213,13 @@ function Pools({ projects }: { projects: string[] }) {
         />
       ))}
       <h3>Inside OVN networks</h3>
-      <p className="muted">
-        A network&apos;s own addresses, when it isn&apos;t NAT&apos;d and your router or BGP sends its subnet to it, for clusters on that network:
-        offered before the uplink&apos;s, and using none of the uplink&apos;s addresses. A pool must be clear of the network&apos;s DHCP
-        ranges (<code>ipv4.dhcp.ranges</code>; without them DHCP hands out the whole subnet). On a NAT&apos;d network they&apos;d be
-        reachable from inside it only, so they aren&apos;t used.
-      </p>
+      <More about="pools inside OVN networks" lead="A network's own addresses, for clusters on that network, offered before the uplink's.">
+        <p>
+          Only when the network isn&apos;t NAT&apos;d and your router or BGP sends its subnet to it: on a NAT&apos;d network they&apos;d
+          be reachable from inside it only, so they aren&apos;t used. They use none of the uplink&apos;s addresses. A pool must be
+          clear of the network&apos;s DHCP ranges (<code>ipv4.dhcp.ranges</code>; without them DHCP hands out the whole subnet).
+        </p>
+      </More>
       {networks.error && <p role="alert">{networks.error}</p>}
       {networks.data?.length === 0 && <p className="muted">No OVN networks.</p>}
       {usable.map((n) => (
@@ -383,11 +387,12 @@ function DnsZone() {
   return (
     <section aria-label="DNS for Let's Encrypt">
       <h2>DNS for Let&apos;s Encrypt</h2>
-      <p className="muted">
-        A zone on a DNS server that takes signed updates (RFC2136, e.g. bind9), for clusters&apos; DNS-01: each cluster may use
-        its own subdomain of it (<code>&lt;cluster&gt;.zone</code>), with a key made for that cluster which may only write
-        challenge records there. Its lines for bind9 are on the cluster&apos;s page.
-      </p>
+      <More about="the DNS zone" lead="A DNS zone that takes signed updates (e.g. bind9), so clusters can get Let's Encrypt certificates.">
+        <p>
+          For DNS-01 over RFC2136: each cluster may use its own subdomain of it (<code>&lt;cluster&gt;.zone</code>), with a key
+          made for that cluster which may only write challenge records there. Its lines for bind9 are on the cluster&apos;s page.
+        </p>
+      </More>
       {got.error && <p role="alert">{got.error}</p>}
       {got.data && (
         <p>{d ? `${d.zone}, through ${d.server} (keys ${d.alg}).` : "None set."}</p>

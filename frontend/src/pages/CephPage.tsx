@@ -1,4 +1,5 @@
 import { useState } from "react";
+import More from "../More";
 import { Link } from "react-router";
 import { fetchCeph, fetchMembers, fetchRbdTop, type CephMon, type CephOsd, type CephState, type RbdMetric, type RbdRow } from "../api";
 import MetricPanel from "../chart/MetricPanel";
@@ -232,6 +233,25 @@ function Now({ s }: { s: CephState }) {
           </tbody>
         </table>
       </div>
+      {/* the columns' words, explained where they're read (D115 U4.22) */}
+      <More label="What the columns mean">
+        <p>
+          <strong>PGs</strong>: placement groups, the shards Ceph splits each pool into and spreads over the disks.{" "}
+          {s.perf_counters !== false && (
+            <>
+              <strong>VAR</strong>: the disk&apos;s % used against the cluster&apos;s average (1.00 is average; flagged from 1.20).{" "}
+            </>
+          )}
+          {reweighted && (
+            <>
+              <strong>Reweight</strong>: a weight set by hand below 1.00, which moves data off the disk.{" "}
+            </>
+          )}
+          <strong>Apply</strong> and <strong>Commit</strong>: how long the disk takes to write, in milliseconds, as{" "}
+          <code>ceph osd perf</code> reports it (on BlueStore the two are the same). <strong>up</strong>/<strong>in</strong>:
+          running, and holding data.
+        </p>
+      </More>
       <HostFill hosts={hosts} replicas={mainReplicas(s.pools ?? [])} />
       <h2 id="pools">Pools</h2>
       <div className="scroll">

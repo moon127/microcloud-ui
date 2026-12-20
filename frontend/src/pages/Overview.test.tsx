@@ -122,9 +122,11 @@ describe("Overview", () => {
       "unavailable: storage_buckets, network_peers",
     );
     const members = within(await screen.findByRole("region", { name: "Members" }));
-    expect(members.getByText("ok (8443)")).toBeInTheDocument();
-    expect(members.getByText("error: HTTP 403")).toBeInTheDocument();
-    expect(members.getByText("ok (8443, fallback)")).toBeInTheDocument();
+    // the metrics' port is on the member's page now; a failing scrape stays here (D115 U4.22)
+    expect(members.queryByText(/8443/)).toBeNull();
+    expect(members.queryByRole("columnheader", { name: "Goroutines" })).toBeNull();
+    expect(members.getByText(/no metrics: HTTP 403/)).toBeInTheDocument();
+    expect(members.getByText(/metrics on the API port \(fallback\)/)).toBeInTheDocument(); // still seen across the cluster (review)
     expect(members.getAllByText("1d 1h")).toHaveLength(2);
 
     const rows = within(screen.getByRole("region", { name: "Instances" })).getAllByRole("row");

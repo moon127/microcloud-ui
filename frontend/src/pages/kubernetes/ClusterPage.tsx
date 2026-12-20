@@ -1,4 +1,5 @@
 import { useState } from "react";
+import RestrictedHelp from "../../RestrictedHelp";
 import Tabs from "../../Tabs";
 import { tabPanel } from "../../tabPanel";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -391,10 +392,13 @@ function CreateForm({ project, onMade }: { project: string; onMade: () => void }
     );
   if (options.data.restricted)
     return (
-      <p role="alert">
-        {project} is a restricted project. A cluster&apos;s volumes need an LXD fix first: until then, clusters go in
-        unrestricted projects only (see the k3s guide).
-      </p>
+      <>
+        <p role="alert">
+          {project} is a restricted project. A cluster&apos;s volumes need an LXD fix first: until then, clusters go in
+          unrestricted projects only (see the k3s guide).
+        </p>
+        <RestrictedHelp />
+      </>
     );
   return <Form project={project} o={options.data} channels={versions.data.channels} dflt={versions.data.default} onMade={onMade} />;
 }

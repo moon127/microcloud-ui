@@ -264,6 +264,10 @@ table.
 
 ![Alerts on a phone](screenshots/phone-alerts.png)
 
+Long explanations start as one line: **More** (or **What the columns mean**) opens the
+rest. The member's own page has its LXD details (uptime, goroutines, where its metrics are
+read).
+
 From the keyboard: in a page's row of tabs the arrow keys move between them and Enter
 opens one, and a dialog keeps the focus until you close it (Escape cancels it).
 
