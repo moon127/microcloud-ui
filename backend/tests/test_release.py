@@ -187,6 +187,8 @@ def test_builds():
     assert "needs.setup.outputs.mode != 'dry-run'" in jobs["merge"]["if"]
     assert "imagetools create" in jobs["merge"]["steps"][-1]["run"]
     assert "org.opencontainers.image.version=" in build["labels"]
+    # the runtime stage's upgrade isn't served from the cache (D76, issue #15)
+    assert build["no-cache-filters"] == "runtime"
 
 
 def test_publishing():

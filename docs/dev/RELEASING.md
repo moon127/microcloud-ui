@@ -93,8 +93,11 @@ Makefile's `pip-audit` line with a comment saying why, and remove it once a fix 
 
 **When the `rebuild-needed` issue appears**, cut a patch release (Steps above). The
 bundles and the image install current versions of the Python packages (the backend
-pins only minimums) and the image is built on a fresh `ubuntu:26.04`, so a rebuild picks
-up the fixes. The next weekly scan closes the issue once `:latest` is clean; run the
+pins only minimums), and the image starts from a fresh `ubuntu:26.04` and runs
+`apt-get upgrade` in its final stage, never from the build cache (the base image can lag
+Ubuntu's security fixes by weeks), so a rebuild picks up the fixes. To see a fix before
+releasing, run **Actions → Security** by hand with the edge build's tag (`edge-<sha>`):
+its findings go to the run's summary, and the issue is left to `latest`. The next weekly scan closes the issue once `:latest` is clean; run the
 workflow by hand to close it sooner. A fix in an npm package arrives as a Dependabot pull
 request first: merge it, then release.
 

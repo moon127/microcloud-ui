@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "17 6 * * 1"  # Mondays 06:17 UTC
   workflow_dispatch:
+    inputs:
+      tag:
+        # by hand: e.g. edge-<sha>, to see a fix in the image before a release (D76)
+        description: "Image tag to scan (latest is the release, and drives the issue)"
+        default: latest
 permissions:
   contents: read
 jobs:
@@ -32,8 +37,12 @@ jobs:
       issues: write
       security-events: write
     env:
-      IMAGE: ghcr.io/moon127/microcloud-ui:latest
+      # only a tag of this repository's image can be chosen; the schedule scans latest
+      TAG: ${{ inputs.tag || 'latest' }}
+      IMAGE: ghcr.io/moon127/microcloud-ui:${{ inputs.tag || 'latest' }}
     steps:
+      - name: A tag, nothing else
+        run: '[[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "not a tag: $TAG"; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # pinned to a commit, not a tag: trivy-action's tags were rewritten in March 2026
       # (the 0.x tags became v0.x); Dependabot keeps the pin current
@@ -53,11 +62,18 @@ jobs:
           severity: HIGH,CRITICAL
           format: sarif
           output: trivy.sarif
-      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: env.TAG == 'latest'
         with:
           sarif_file: trivy.sarif
           category: image
+      - name: Another tag's findings, in the run's summary (the issue is the release's)
+        if: env.TAG != 'latest'
+        run: |
+          body=$(python3 scripts/image_cves.py trivy.json "$IMAGE")
+          echo "${body:-No fixable HIGH or CRITICAL vulnerabilities in $IMAGE.}" >> "$GITHUB_STEP_SUMMARY"
       - name: Open, update or close the "Rebuild needed" issue
+        if: env.TAG == 'latest'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

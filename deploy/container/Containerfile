@@ -26,12 +26,19 @@ RUN python3 -m venv /opt/mcui \
     && /opt/mcui/bin/python -m pip uninstall --yes --quiet pip
 
 # --- 3. runtime ----------------------------------------------------------------
-FROM docker.io/library/ubuntu:26.04
+# "runtime": never taken from the build cache (release.yml's no-cache-filters), so its
+# upgrade runs on every build, not only when this stage's text or the base image changes
+FROM docker.io/library/ubuntu:26.04 AS runtime
 # python3 for the venv, openssl for the self-signed certificate, ca-certificates for
 # node_exporter over https with public CAs, ceph-common for Ceph maintenance (the `ceph`
 # command line, used only when it's switched on; owner, 2026-12-09, D111; it more than
 # doubles the image)
+# upgrade first: the base image lags Ubuntu's security updates (a weekly scan found glibc's
+# CVE-2026-136270 fixed in Ubuntu but not yet in ubuntu:26.04), and every build should
+# carry the day's fixes (--with-new-pkgs: a fix that needs a new package isn't held back;
+# nothing is removed, and no Recommends come in)
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs --no-install-recommends \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl ca-certificates ceph-common \
     && rm -rf /var/lib/apt/lists/* \
     && ceph --version \

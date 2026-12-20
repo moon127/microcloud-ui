@@ -93,9 +93,19 @@ def test_weekly_scan():
     assert all(re.fullmatch(r"aquasecurity/trivy-action@[0-9a-f]{40}", s["uses"]) for s in trivy)
     scans = [s["with"] for s in trivy]
     assert all(w["ignore-unfixed"] is True and w["severity"] == "HIGH,CRITICAL" for w in scans)
-    assert image["env"]["IMAGE"] == "ghcr.io/moon127/microcloud-ui:latest"
-    issue = image["steps"][-1]["run"]
-    assert "scripts/image_cves.py trivy.json" in issue and "gh issue close" in issue
+    # by hand, any tag of this image (an edge build, before a release); scheduled, latest
+    assert sec["on"]["workflow_dispatch"]["inputs"]["tag"]["default"] == "latest"
+    assert image["env"]["TAG"] == "${{ inputs.tag || 'latest' }}"
+    assert image["env"]["IMAGE"] == "ghcr.io/moon127/microcloud-ui:${{ inputs.tag || 'latest' }}"
+    assert "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$" in image["steps"][0]["run"]  # a tag only
+    issue = image["steps"][-1]
+    assert "scripts/image_cves.py trivy.json" in issue["run"] and "gh issue close" in issue["run"]
+    # the issue and the Security tab are the release's: another tag goes to the run's summary
+    assert issue["if"] == "env.TAG == 'latest'"
+    sarif = next(s for s in image["steps"] if "upload-sarif" in s.get("uses", ""))
+    assert sarif["if"] == "env.TAG == 'latest'"
+    other = next(s for s in image["steps"] if s.get("if") == "env.TAG != 'latest'")
+    assert "GITHUB_STEP_SUMMARY" in other["run"]
 
 
 def test_dependabot():
@@ -109,6 +119,21 @@ def test_dependabot():
     # majors are planned upgrades; security updates (repository setting) still bring them
     major = {"dependency-name": "*", "update-types": ["version-update:semver-major"]}
     assert all(u["ignore"] == [major] for u in cfg["updates"])
+
+
+def test_image_takes_the_days_security_updates():
+    """The base image lags Ubuntu's fixes (issue #15, a glibc CVE): the final stage upgrades
+    its packages, in the apt-get update's layer, before installing, as root (D76)."""
+    containerfile = (ROOT / "deploy/container/Containerfile").read_text()
+    assert "FROM docker.io/library/ubuntu:26.04 AS runtime" in containerfile
+    final = containerfile.rsplit("FROM ", 1)[1]
+    i = final.index("apt-get upgrade -y --with-new-pkgs --no-install-recommends")
+    update, install, user = (
+        final.index(t) for t in ("apt-get update", "apt-get install", "USER mcui")
+    )
+    assert update < i < install < user
+    run = final[final.index("RUN apt-get update") :]
+    assert i - final.index("RUN apt-get update") < run.index("\nCOPY")  # one RUN
 
 
 def test_image_drops_pip():
