@@ -3,11 +3,20 @@
 For developers. Users' guide to templates: [templates](../kubernetes/templates.md).
 
 A template is a YAML file in `backend/mcui/kubernetes/templates/`, named after its `id`.
-The twelve files are examples, and `backend/mcui/kubernetes/templates.py` describes the
+The files there are examples, and `backend/mcui/kubernetes/templates.py` describes the
 format. In short:
 
-- **`questions`:** kinds `text`, `password`, `host`, `size`, `share`, `bool` and
-  `address`, with `default`, `required`, `help`, and `when` naming a tick question.
+- **`category`** (required): one of `CATEGORIES` in `templates.py`, its group in the
+  gallery (D116). **`tested`:** `end-to-end`, `deployed` or `untried` (the default), said
+  on its card: move it on only when it's true. **`community`:** who maintains its images
+  when it isn't the software's own makers (e.g. `itzg (not Mojang)`); leave it out for
+  official images.
+- **`questions`:** kinds `text`, `password`, `host`, `size`, `share`, `bool`, `address`
+  and `agree`, with `default`, `required`, `help`, and `when` naming a tick question.
+  An **`agree`** question is a licence the software asks the user to accept (an EULA),
+  with its `link` (https): always asked, never ticked for the user, needed to deploy, and
+  listed in the template's audit entry. It takes no `default`, and isn't a condition
+  (it's always ticked): set the variable that accepts the licence unconditionally.
 - **`secrets`:** stack secrets generated when missing.
 - **`https: true`** if a host name needs HTTPS.
 - **`apps`**, in order, each as the deploy form has it: `name`, `image`, `env` (`value`,

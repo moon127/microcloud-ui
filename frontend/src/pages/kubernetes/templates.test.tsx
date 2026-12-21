@@ -12,6 +12,10 @@ const JELLYFIN: api.TemplateCard = {
   name: "Jellyfin",
   version: 1,
   summary: "A media server.",
+  category: "media",
+  category_name: "Media",
+  tested: "deployed",
+  community: "",
   notes: "Add the media share first.",
   apps: [{ name: "jellyfin", image: "jellyfin/jellyfin:12", when: "" }],
   questions: [
@@ -51,7 +55,7 @@ describe("k3s templates (D102, K5c)", () => {
     });
     const deploy = vi.spyOn(api, "deployTemplate").mockResolvedValue({ deployed: ["jellyfin"], failed: null });
     renderAt(<TemplatesPage />, at);
-    const cards = within(await screen.findByRole("list", { name: "Templates" }));
+    const cards = within(await screen.findByRole("list", { name: "Media templates" }));
     expect(await cards.findByText(/a \(a:1\) optional/)).toBeInTheDocument(); // its card fills in after the list
     fireEvent.click(cards.getByRole("button", { name: "Use Jellyfin" }));
     const form = within(screen.getByRole("form", { name: "Deploy Jellyfin" }));
@@ -142,7 +146,7 @@ describe("k3s templates (D102, K5c)", () => {
     const view = renderAt(<TemplatesPage />, at);
     fireEvent.click(await screen.findByRole("button", { name: "Use Jellyfin" }));
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByRole("list", { name: "Templates" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Media templates" })).toBeInTheDocument();
     view.unmount();
     renderAt(<TemplatesPage />, { ...at, s: session({ user: { username: "vic", role: "viewer" } }) });
     expect(await screen.findByText(/Deploying needs manage in lab/)).toBeInTheDocument();
@@ -171,5 +175,70 @@ describe("k3s templates (D102, K5c)", () => {
     expect(await form.findByText(/the cluster's share tv added to media/)).toBeInTheDocument();
     fireEvent.click(form.getByRole("button", { name: "Deploy" }));
     expect(await screen.findByText(/Added to media: the cluster's share tv/)).toBeInTheDocument();
+  });
+
+  it("groups the cards by category, says what's been tried and whose images, and finds them (D116)", async () => {
+    vi.spyOn(api, "fetchTemplates").mockResolvedValue([
+      { ...JELLYFIN },
+      { ...JELLYFIN, id: "pg", name: "PostgreSQL", summary: "A database.", category: "building-blocks", category_name: "Building blocks", tested: "untried", apps: [{ name: "postgresql", image: "postgres:18", when: "" }] },
+      { ...JELLYFIN, id: "mc", name: "Minecraft", summary: "A game server.", category: "games", category_name: "Games", tested: "end-to-end", community: "itzg (not Mojang)", hidden: true },
+      { ...JELLYFIN, id: "lm", name: "Luanti", summary: "Another game.", category: "games", category_name: "Games", hidden: true },
+    ]);
+    renderAt(<TemplatesPage />, { ...at, s: session() });
+    const media = within(await screen.findByRole("region", { name: "Media" }));
+    expect(media.getByRole("heading", { name: "Media" })).toBeInTheDocument();
+    const jellyfin = within(media.getByRole("listitem", { name: "Jellyfin" }));
+    expect(jellyfin.getByText("Deployed, not checked end to end")).toBeInTheDocument();
+    expect(jellyfin.getByText("Official image")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Building blocks" })).toHaveTextContent("Not yet tried on a real cluster");
+    // games hidden on Settings: not listed, named once, and a cluster admin can change it
+    expect(screen.queryByRole("region", { name: "Games" })).toBeNull();
+    expect(screen.getByText(/Hidden on Settings: Games\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Change it" })).toHaveAttribute("href", "/settings#kubernetes");
+    // a search: by name, what it does, its category or an image
+    const find = screen.getByLabelText("Find a template");
+    fireEvent.change(find, { target: { value: "POSTGRES" } });
+    expect(screen.queryByRole("region", { name: "Media" })).toBeNull();
+    expect(screen.getByRole("listitem", { name: "PostgreSQL" })).toBeInTheDocument();
+    fireEvent.change(find, { target: { value: "minecraft" } }); // hidden: not found, but said
+    expect(screen.getByText("No template matches.")).toBeInTheDocument();
+    expect(screen.getByText("1 more matches in the hidden categories.")).toBeInTheDocument();
+    fireEvent.change(find, { target: { value: "game" } });
+    expect(screen.getByText("2 more match in the hidden categories.")).toBeInTheDocument();
+  });
+
+  it("tells a project admin who can unhide a category, and when everything is hidden", async () => {
+    vi.spyOn(api, "fetchTemplates").mockResolvedValue([{ ...JELLYFIN, hidden: true }]);
+    renderAt(<TemplatesPage />, { ...at, s: session({ user: { username: "pat", role: "project", grants: { lab: "admin" } } }) });
+    expect(await screen.findByText("Every category is hidden.")).toBeInTheDocument();
+    expect(screen.getByText(/A cluster admin can change it\./)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Change it" })).toBeNull();
+  });
+
+  it("a licence to accept is the user's to tick, with a link to read it, before Check it (D116)", async () => {
+    const MC: api.TemplateCard = {
+      ...JELLYFIN,
+      id: "mc",
+      name: "Minecraft",
+      community: "itzg (not Mojang)",
+      // a default in the file is ignored: never ticked for them (review)
+      questions: [{ id: "eula", kind: "agree", label: "I accept the Minecraft EULA", default: true, required: true, help: "", link: "https://www.minecraft.net/eula" }],
+    };
+    vi.spyOn(api, "fetchTemplates").mockResolvedValue([MC]);
+    const preview = vi.spyOn(api, "previewTemplate").mockResolvedValue({ apps: [], secrets: [] });
+    renderAt(<TemplatesPage />, at);
+    fireEvent.click(await screen.findByRole("button", { name: "Use Minecraft" }));
+    const form = within(screen.getByRole("form", { name: "Deploy Minecraft" }));
+    expect(form.getByText("Community image: itzg (not Mojang)")).toBeInTheDocument();
+    expect(form.getByText(/not from the software's own makers/)).toBeInTheDocument();
+    const box = form.getByRole("checkbox", { name: "I accept the Minecraft EULA" });
+    expect(box).not.toBeChecked(); // never ticked for them
+    expect(form.getByRole("link", { name: "Read the licence (opens in a new tab)" })).toHaveAttribute("href", "https://www.minecraft.net/eula");
+    const check = form.getByRole("button", { name: "Check it" });
+    expect(check).toBeDisabled();
+    fireEvent.click(box);
+    expect(check).toBeEnabled();
+    fireEvent.click(check);
+    await waitFor(() => expect(preview).toHaveBeenCalledWith("lab", "mc", "mc", expect.objectContaining({ eula: true })));
   });
 });

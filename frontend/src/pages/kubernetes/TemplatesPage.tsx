@@ -40,25 +40,83 @@ export default function TemplatesPage() {
       ) : chosen ? (
         <TemplateForm project={project} t={chosen} onBack={() => setChosen(null)} />
       ) : (
-        <div className="grid" role="list" aria-label="Templates">
-          {(list.data ?? []).map((t) => (
-            <section className="card" role="listitem" key={t.id}>
-              <h2>{t.name}</h2>
-              <p>{t.summary}</p>
-              <p className="muted">{t.apps.map((a) => `${a.name} (${a.image})${a.when ? " optional" : ""}`).join(", ")}</p>
-              <button type="button" aria-label={`Use ${t.name}`} onClick={() => setChosen(t)}>
-                Use it
-              </button>
-            </section>
-          ))}
-        </div>
+        list.data && <Gallery cards={list.data} admin={access.clusterAdmin} onUse={setChosen} />
       )}
     </>
   );
 }
 
+const TRIED: Record<TemplateCard["tested"], string> = {
+  "end-to-end": "Tested end to end",
+  deployed: "Deployed, not checked end to end",
+  untried: "Not yet tried on a real cluster",
+};
+
+/** The cards by category (D116), the hidden categories left out and named, a search. */
+function Gallery({ cards, admin, onUse }: { cards: TemplateCard[]; admin: boolean; onUse: (t: TemplateCard) => void }) {
+  const [find, setFind] = useState("");
+  const words = find.trim().toLowerCase();
+  const matches = (t: TemplateCard) =>
+    !words || [t.name, t.summary, t.category_name, ...t.apps.map((a) => a.image)].some((x) => x.toLowerCase().includes(words));
+  const shown = cards.filter((t) => !t.hidden && matches(t));
+  const elsewhere = words ? cards.filter((t) => t.hidden && matches(t)).length : 0;
+  const hidden = [...new Set(cards.filter((t) => t.hidden).map((t) => t.category_name))];
+  const groups: { name: string; cards: TemplateCard[] }[] = [];
+  for (const t of shown) {
+    const last = groups[groups.length - 1];
+    if (last?.name === t.category_name) last.cards.push(t);
+    else groups.push({ name: t.category_name, cards: [t] });
+  }
+  return (
+    <>
+      <label className="field">
+        Find a template
+        <input type="search" value={find} placeholder="a name, what it does, or an image" onChange={(e) => setFind(e.target.value)} />
+      </label>
+      {hidden.length > 0 && (
+        <p className="muted">
+          Hidden on Settings: {hidden.join(", ")}.{" "}
+          {admin ? <Link to="/settings#kubernetes">Change it</Link> : "A cluster admin can change it."}
+        </p>
+      )}
+      {groups.length === 0 && <p>{words ? "No template matches." : "Every category is hidden."}</p>}
+      {elsewhere > 0 && (
+        <p className="muted">
+          {elsewhere === 1 ? "1 more matches" : `${elsewhere} more match`} in the hidden categories.
+        </p>
+      )}
+      {groups.map((g) => (
+        <section key={g.name} aria-label={g.name}>
+          <h2>{g.name}</h2>
+          <div className="grid" role="list" aria-label={`${g.name} templates`}>
+            {g.cards.map((t) => (
+              <section className="card" role="listitem" key={t.id} aria-label={t.name}>
+                <h3>{t.name}</h3>
+                <p>{t.summary}</p>
+                <p className="chips">
+                  <span className="chip">{TRIED[t.tested]}</span>
+                  <span className="chip" title={t.community ? `Maintained by ${t.community}` : "Each project's own images"}>
+                    {t.community ? `Community image: ${t.community}` : "Official image"}
+                  </span>
+                </p>
+                <p className="muted">{t.apps.map((a) => `${a.name} (${a.image})${a.when ? " optional" : ""}`).join(", ")}</p>
+                <button type="button" aria-label={`Use ${t.name}`} onClick={() => onUse(t)}>
+                  Use it
+                </button>
+              </section>
+            ))}
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}
+
 function initial(t: TemplateCard): Answers {
-  return Object.fromEntries(t.questions.map((q) => [q.id, q.default ?? (q.kind === "bool" ? false : "")]));
+  // an agree question starts unticked, whatever the file says (review)
+  return Object.fromEntries(
+    t.questions.map((q) => [q.id, q.kind === "agree" ? false : (q.default ?? (q.kind === "bool" ? false : ""))]),
+  );
 }
 
 function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard; onBack: () => void }) {
@@ -93,6 +151,7 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
   };
   const all: Answers = { ...answers, _tls: anyHost ? tls : "", _class: klass };
   const stackOk = new RegExp(`^${STACK_NAME}$`).test(stack);
+  const agreed = t.questions.every((q) => q.kind !== "agree" || answers[q.id] === true);
   const check = async () => {
     setError("");
     try {
@@ -138,6 +197,15 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
     >
       <h2>{t.name}</h2>
       <p>{t.summary}</p>
+      <p className="chips">
+        <span className="chip">{TRIED[t.tested]}</span>
+        <span className="chip">{t.community ? `Community image: ${t.community}` : "Official image"}</span>
+      </p>
+      {t.community && (
+        <p className="muted">
+          Its images come from {t.community}, not from the software&apos;s own makers: check you&apos;re happy to run them.
+        </p>
+      )}
       {t.notes && (
         <p className="muted" style={{ whiteSpace: "pre-line" }}>
           {t.notes}
@@ -216,10 +284,10 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
         </div>
       )}
       <p className="actions">
-        <button type="button" disabled={!stackOk} onClick={() => void check()}>
+        <button type="button" disabled={!stackOk || !agreed} onClick={() => void check()}>
           Check it
         </button>
-        <button type="submit" className="primary" disabled={!preview}>
+        <button type="submit" className="primary" disabled={!preview || !agreed}>
           Deploy
         </button>
         <button type="button" onClick={onBack}>
@@ -244,6 +312,20 @@ function Question({
   onChange: (v: Answers[string]) => void;
 }) {
   const label = `${q.label}${q.required || q.kind === "bool" || q.kind === "size" ? "" : " (optional)"}`;
+  if (q.kind === "agree")
+    // a licence the user accepts by ticking it: never ticked for them (D116)
+    return (
+      <p>
+        <label>
+          <input type="checkbox" required checked={value === true} onChange={(e) => onChange(e.target.checked)} /> {q.label}
+        </label>{" "}
+        <a href={q.link} target="_blank" rel="noreferrer">
+          Read the licence{" "}
+          <span className="visually-hidden">(opens in a new tab)</span>
+        </a>
+        {q.help && <span className="muted"> {q.help}</span>}
+      </p>
+    );
   if (q.kind === "bool")
     return (
       <label>

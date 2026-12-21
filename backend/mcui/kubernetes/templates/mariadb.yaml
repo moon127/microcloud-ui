@@ -2,6 +2,8 @@ id: mariadb
 name: MariaDB
 version: 1
 summary: A MariaDB 11.8 (LTS) database on its own volume, for other apps in the stack.
+category: building-blocks
+tested: untried
 notes: |
   Other apps in the stack reach it as mariadb:3306. Its passwords are the generated stack
   secrets mariadb-password (the user's) and mariadb-root-password.

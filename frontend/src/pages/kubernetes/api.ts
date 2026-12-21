@@ -517,19 +517,30 @@ export const deleteSnapshot = (project: string, stack: string, snapshot: string)
 /** An app template (K5c): a ready-made stack of apps and the questions it asks. */
 export interface TemplateQuestion {
   id: string;
-  kind: "text" | "password" | "host" | "size" | "share" | "bool" | "address";
+  kind: "text" | "password" | "host" | "size" | "share" | "bool" | "address" | "agree";
   label: string;
   default: string | number | boolean | null;
   required: boolean;
   help: string;
   /** asked only when this bool question is ticked */
   when?: string;
+  /** an agree question's licence (D116) */
+  link?: string;
 }
 export interface TemplateCard {
   id: string;
   name: string;
   version: number;
   summary: string;
+  /** its group in the gallery (D116) */
+  category: string;
+  category_name: string;
+  /** what's been tried: on its card */
+  tested: "end-to-end" | "deployed" | "untried";
+  /** who maintains its images, when it isn't the project itself ("" for official ones) */
+  community: string;
+  /** its category is hidden on Settings */
+  hidden?: boolean;
   notes: string;
   /** a host name needs HTTPS */
   https?: boolean;

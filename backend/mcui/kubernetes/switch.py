@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from mcui.api.deps import AdminDep, ServicesDep
+from mcui.kubernetes.templates import CATEGORIES, catalogue
 
 if TYPE_CHECKING:
     from mcui.services import Services
@@ -27,6 +28,8 @@ log = logging.getLogger(__name__)
 KEY = "kubernetes.enabled"
 FEATURE = "k3s"  # its experimental name (the config line carried over once)
 RULES_MOVED = "kubernetes.rules_moved"  # its alerts' rule carried over once (D105)
+# the template categories an admin hid (D116): the hidden ones, so a new category shows
+HIDDEN = "kubernetes.template_categories_hidden"
 
 router = APIRouter(prefix="/api/settings")
 
@@ -91,12 +94,34 @@ class Change(BaseModel):
     enabled: bool
 
 
+class Categories(BaseModel):
+    hidden: list[str]
+
+
+def hidden_categories(services: Services) -> list[str]:
+    """The template categories hidden in the gallery (one a release dropped left out)."""
+    got = services.store.get_setting(HIDDEN)
+    return [c for c in CATEGORIES if isinstance(got, list) and c in got]
+
+
 def _view(services: Services) -> dict[str, Any]:
     k = services.kubernetes
     return {
         "enabled": is_on(services),
         "clusters": [r["project"] for r in k.rows()] if k is not None else [],
+        "categories": _categories(services),
     }
+
+
+def _categories(services: Services) -> list[dict[str, Any]]:
+    hidden = hidden_categories(services)
+    count = {c: 0 for c in CATEGORIES}
+    for t in catalogue().values():
+        count[t.category] += 1
+    return [
+        {"id": c, "name": name, "hidden": c in hidden, "templates": count[c]}
+        for c, name in CATEGORIES.items()
+    ]
 
 
 @router.get("/kubernetes")
@@ -134,5 +159,21 @@ async def change_kubernetes(
             await k.pause()
     services.store.audit(
         session.user.username, "settings.kubernetes", None, detail={"enabled": body.enabled}
+    )
+    return _view(services)
+
+
+@router.put("/kubernetes/template-categories")
+async def change_categories(
+    body: Categories, session: AdminDep, services: ServicesDep
+) -> dict[str, Any]:
+    """Which template categories the gallery leaves out (D116): decluttering, not access
+    control; deployed apps stay as they are."""
+    if unknown := sorted(set(body.hidden) - set(CATEGORIES)):
+        raise HTTPException(400, f"no category {unknown[0]}")
+    hidden = [c for c in CATEGORIES if c in body.hidden]
+    services.store.set_setting(HIDDEN, hidden)
+    services.store.audit(
+        session.user.username, "settings.template-categories", None, detail={"hidden": hidden}
     )
     return _view(services)

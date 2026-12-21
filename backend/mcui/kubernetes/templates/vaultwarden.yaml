@@ -2,6 +2,8 @@ id: vaultwarden
 name: Vaultwarden
 version: 1
 summary: Vaultwarden, a Bitwarden-compatible password manager; needs a host name with HTTPS.
+category: security
+tested: untried
 https: true
 notes: |
   Bitwarden apps and the web vault need HTTPS with a certificate the devices trust: Let's

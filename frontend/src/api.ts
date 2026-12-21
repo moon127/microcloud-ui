@@ -479,9 +479,19 @@ export const fetchGeneralSettings = () => api<GeneralSettings>("/api/settings/ge
 export interface KubernetesSetting {
   enabled: boolean;
   clusters: string[];
+  /** the app templates' categories, in the gallery's order; an admin hides some (D116) */
+  categories?: TemplateCategory[];
+}
+export interface TemplateCategory {
+  id: string;
+  name: string;
+  hidden: boolean;
+  templates: number;
 }
 export const fetchKubernetesSetting = () => api<KubernetesSetting>("/api/settings/kubernetes");
 export const updateKubernetesSetting = (enabled: boolean) => send<KubernetesSetting>("PUT", "/api/settings/kubernetes", { enabled });
+export const updateTemplateCategories = (hidden: string[]) =>
+  send<KubernetesSetting>("PUT", "/api/settings/kubernetes/template-categories", { hidden });
 /** Ceph maintenance (beta, D111): on or off, and why it can't go off now, if it can't. */
 export interface CephMaintenanceSetting {
   enabled: boolean;

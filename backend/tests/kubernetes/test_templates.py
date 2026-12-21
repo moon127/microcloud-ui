@@ -128,7 +128,7 @@ def test_conditions_and_answers():
     assert len(g) == 32 and g.isalnum()  # never a leading - (review)
 
 
-HEAD = "id: bad\nname: X\nversion: 1\nsummary: s\n"
+HEAD = "id: bad\nname: X\nversion: 1\nsummary: s\ncategory: websites\n"
 
 
 @pytest.mark.parametrize(
@@ -136,7 +136,8 @@ HEAD = "id: bad\nname: X\nversion: 1\nsummary: s\n"
     [
         ("- not a mapping", "not a mapping"),
         (
-            "id: other\nname: X\nversion: 1\nsummary: s\napps: [{name: a, image: x:1}]",
+            "id: other\nname: X\nversion: 1\nsummary: s\ncategory: games\n"
+            "apps: [{name: a, image: x:1}]",
             "its file's name",
         ),
         (HEAD + "apps: []", "need names"),
@@ -183,6 +184,52 @@ HEAD = "id: bad\nname: X\nversion: 1\nsummary: s\n"
         ),
         ("id: bad\nname: X\nversion: 1\napps: [{name: a, image: x:1}]", "summary"),
         ("id: bad\nname: [unclosed", "bad.yaml"),
+        # D116: a category, what's been tried, and agree questions with their licence
+        ("id: bad\nname: X\nversion: 1\nsummary: s\napps: [{name: a, image: x:1}]", "category"),
+        (HEAD.replace("websites", "toys") + "apps: [{name: a, image: x:1}]", "category toys"),
+        (HEAD + "tested: mostly\napps: [{name: a, image: x:1}]", "tested mostly"),
+        (HEAD + "colour: red\napps: [{name: a, image: x:1}]", "unknown .'colour'."),
+        (
+            HEAD + "questions: [{id: e, kind: agree, label: E}]\napps: [{name: a, image: x:1}]",
+            "with an https link",
+        ),
+        (
+            HEAD + "questions: [{id: e, kind: agree, label: E, link: 'http://x.example'}]\n"
+            "apps: [{name: a, image: x:1}]",
+            "with an https link",
+        ),
+        (
+            HEAD + "questions: [{id: e, kind: bool, label: E, link: 'https://x.example'}]\n"
+            "apps: [{name: a, image: x:1}]",
+            "with an https link",
+        ),
+        (
+            HEAD + "questions: [{id: t, kind: bool, label: T}, "
+            "{id: e, kind: agree, label: E, link: 'https://x.example', when: t}]\n"
+            "apps: [{name: a, image: x:1}]",
+            "always asked",
+        ),
+        # review: never accepted for the user, and no condition (always true)
+        (
+            HEAD + "questions: [{id: e, kind: agree, label: E, link: 'https://x.example', "
+            "default: true}]\napps: [{name: a, image: x:1}]",
+            "has no default",
+        ),
+        (
+            HEAD + "questions: [{id: e, kind: agree, label: E, link: 'https://x.example'}]\n"
+            "apps: [{name: a, image: x:1, unless: e}]",
+            "unless e isn't a question",
+        ),
+        (
+            HEAD + "questions: [{id: e, kind: agree, label: E, link: 'https://x.example'}]\n"
+            "apps: [{name: a, image: x:1, ports: [{port: 1, public: e}]}]",
+            "isn't a tick question",
+        ),
+        (
+            HEAD + "questions: [{id: e, kind: agree, label: E, link: 'https://x.example'}, "
+            "{id: q, kind: text, label: Q, when: e}]\napps: [{name: a, image: x:1}]",
+            "when e isn't a tick question",
+        ),
     ],
 )
 def test_bad_files(tmp_path, doc, says):
@@ -214,7 +261,18 @@ async def test_routes(svc, k8s):  # noqa: F811
         k._set("web", kubeconfig=KUBECONFIG)
         listed = (await c.get(f"{base}/templates")).json()
         assert len(listed) == len(templates.catalogue())
-        assert {"id", "apps", "questions"} <= listed[0].keys()
+        assert {"id", "apps", "questions", "category", "tested", "hidden"} <= listed[0].keys()
+        assert not any(t["hidden"] for t in listed)
+        # the gallery's order: by category, then name
+        assert [t["id"] for t in listed][:4] == ["mariadb", "postgresql", "valkey", "wordpress"]
+        assert listed[0]["category_name"] == "Building blocks"
+        # a hidden category: said on its cards, which still come (not access control, D116)
+        from mcui.kubernetes import switch
+
+        svc.store.set_setting(switch.HIDDEN, ["media"])
+        listed = (await c.get(f"{base}/templates")).json()
+        assert {t["id"] for t in listed if t["hidden"]} == {"plex", "jellyfin", "immich"}
+        svc.store.set_setting(switch.HIDDEN, [])
         r = await c.post(f"{base}/templates/wordpress/preview", json=body, headers=h)
         assert r.status_code == 200, r.text
         assert [a["name"] for a in r.json()["apps"]] == ["wordpress-db", "wordpress"]
@@ -287,6 +345,7 @@ async def test_routes(svc, k8s):  # noqa: F811
         }
         k.stacks.deploy = real
         rows = [str(e) for e in svc.store.audit_entries() if e["action"] == "k3s.template"]
+        assert all("'agreed': []" in r for r in rows)  # no licence to accept in these
         assert any("'failed': 'nextcloud'" in r for r in rows) and not any(
             "'pw'" in r for r in rows
         )
@@ -296,3 +355,34 @@ async def test_routes(svc, k8s):  # noqa: F811
         assert (
             await c.post(f"{base}/templates/wordpress/deploy", json=body, headers=h)
         ).status_code == 403
+
+
+def test_categories_and_labels():
+    """D116: every shipped template in a category, saying what's been tried; an agree
+    question is the user's to tick, never given for them, and works as a tick."""
+    cat = templates.catalogue()
+    assert {t.category for t in cat.values()} <= set(templates.CATEGORIES)
+    assert all(t.tested in templates.TESTED for t in cat.values())
+    assert cat["plex"].tested == "end-to-end" and cat["vaultwarden"].category == "security"
+    card = cat["plex"].card()
+    assert (card["category"], card["tested"], card["community"]) == ("media", "end-to-end", "")
+
+
+def test_agree(tmp_path):
+    p = tmp_path / "game.yaml"
+    p.write_text(
+        "id: game\nname: G\nversion: 1\nsummary: s\ncategory: games\n"
+        "community: someone (not the publisher)\n"
+        "questions: [{id: eula, kind: agree, label: I accept, link: 'https://x.example/eula'}]\n"
+        "apps: [{name: g, image: x:1, env: [{name: EULA, value: 'TRUE'}]}]\n"
+    )
+    t = templates._load(p)
+    assert t.card()["community"] == "someone (not the publisher)"
+    assert t.card()["questions"][0]["link"] == "https://x.example/eula"
+    for given in ({}, {"eula": False}, {"eula": "true"}, {"eula": 1}):
+        with pytest.raises(ValueError, match="I accept: needed"):
+            templates.answers_of(t, given)
+    answers = templates.answers_of(t, {"eula": True})
+    assert answers["eula"] is True
+    env = templates.render(t, "s", answers)[0]["env"]
+    assert env == [{"name": "EULA", "value": "TRUE", "from_secret": ""}]

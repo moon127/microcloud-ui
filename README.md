@@ -78,7 +78,8 @@ upgrades.
 **Your MicroCloud can run Kubernetes too.** Switch it on in **Settings → Features (beta)**, pick a project, and a
 few minutes later you have a Kubernetes cluster ([k3s](https://k3s.io)) running on your
 MicroCloud's virtual machines. Then run apps on it without writing YAML: fill in a form,
-import a `docker-compose.yml`, install a Helm chart, or pick one of twelve templates:
+import a `docker-compose.yml`, install a Helm chart, or pick a template, grouped by what
+it's for (media, files, developer tools, games and more; hide the ones you don't need):
 **Nextcloud, Immich, Jellyfin, Plex, Paperless-ngx, Vaultwarden, Forgejo, WordPress,
 Uptime Kuma**, PostgreSQL, MariaDB and Valkey.
 

@@ -2,6 +2,8 @@ id: paperless
 name: Paperless-ngx
 version: 1
 summary: Paperless-ngx 3.5, scanned documents made searchable, with PostgreSQL and Valkey.
+category: productivity
+tested: deployed
 notes: |
   Documents are kept on its volume, or on a read-write network share. A share as its
   consume folder takes in files dropped there (a scanner's folder, say). Office documents

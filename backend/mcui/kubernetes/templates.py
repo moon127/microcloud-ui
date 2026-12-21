@@ -9,6 +9,9 @@ A file::
     name: WordPress
     version: 1                  # bumped when it changes; kept on the apps it made
     summary: One line, on its card.
+    category: websites          # one of CATEGORIES (D116)
+    tested: deployed            # end-to-end, deployed or untried: said on its card
+    community: ""               # who maintains its images, if not the project itself
     notes: |                    # optional: shown before deploying
       ...
     questions:                  # what to ask; answers fill "{{id}}" in the apps
@@ -33,7 +36,11 @@ Question kinds:
   it yet), or a claim of the stack; optional unless ``required``; a volume
   ``claim: "{{id}}"`` uses it instead of a new volume;
 - ``bool``: a tick; apps, env entries and mounts can be ``when: id`` or ``unless: id``;
-- ``address``: a MicroCloud address for public ports ("" for the next free).
+- ``address``: a MicroCloud address for public ports ("" for the next free);
+- ``agree``: a licence the software asks you to accept (``link`` to it): a tick the user
+  must give, never given for them (no ``default``), and listed in the audit. Always
+  asked and always ticked, so it's no condition: set the variable that accepts the
+  licence unconditionally (review).
 
 The form adds ``_class`` (new volumes' storage class) and ``_tls`` (HTTPS for host names).
 """
@@ -50,7 +57,25 @@ from typing import Any
 import yaml
 
 DIR = Path(__file__).with_name("templates")
-KINDS = ("text", "password", "host", "size", "share", "bool", "address")
+KINDS = ("text", "password", "host", "size", "share", "bool", "address", "agree")
+# the gallery's groups, in its order (D116); an admin hides some on Settings
+CATEGORIES = {
+    "building-blocks": "Building blocks",
+    "websites": "Websites",
+    "productivity": "Files and productivity",
+    "home-life": "Home life",
+    "media": "Media",
+    "developer": "Developer tools",
+    "monitoring": "Monitoring",
+    "security": "Security and sign-in",
+    "communication": "Communication",
+    "network": "Network",
+    "home-automation": "Home automation",
+    "games": "Games",
+}
+TESTED = ("end-to-end", "deployed", "untried")  # what's been tried, on its card
+TOP_KEYS = {"id", "name", "version", "summary", "category", "tested", "community", "notes",
+            "questions", "secrets", "https", "apps"}  # fmt: skip
 ID = re.compile(r"^[a-z][a-z0-9-]{0,30}[a-z0-9]$")
 SLOT = re.compile(r"\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}")
 SECRET_LENGTH = 32  # generated stack secrets: letters and digits (never a leading -; review)
@@ -82,6 +107,7 @@ class Question:
     required: bool = False
     help: str = ""
     when: str = ""  # asked only when this bool question is ticked
+    link: str = ""  # an agree question's licence
 
 
 @dataclass
@@ -94,6 +120,9 @@ class Template:
     questions: list[Question]
     secrets: list[str]
     apps: list[dict[str, Any]]
+    category: str = ""
+    tested: str = "untried"
+    community: str = ""  # who maintains its images, when it isn't the project itself
     https: bool = False  # a host name needs HTTPS (Vaultwarden's web vault)
     images: list[str] = field(default_factory=list)
 
@@ -104,6 +133,10 @@ class Template:
             "name": self.name,
             "version": self.version,
             "summary": self.summary,
+            "category": self.category,
+            "category_name": CATEGORIES[self.category],
+            "tested": self.tested,
+            "community": self.community,
             "notes": self.notes,
             "https": self.https,
             "apps": [
@@ -121,6 +154,8 @@ def _load(path: Path) -> Template:
         raise TemplateError(f"{path.name}: {e}") from e
     if not isinstance(doc, dict):
         raise TemplateError(f"{path.name}: not a mapping")
+    if extra := sorted(set(doc) - TOP_KEYS):
+        raise TemplateError(f"{path.name}: unknown {extra}")
     try:
         qs = [Question(**q) for q in doc.get("questions") or []]
         t = Template(
@@ -132,16 +167,31 @@ def _load(path: Path) -> Template:
             questions=qs,
             secrets=[str(s) for s in doc.get("secrets") or []],
             apps=list(doc["apps"]),
+            category=str(doc["category"]),
+            tested=str(doc.get("tested") or "untried"),
+            community=str(doc.get("community") or ""),
             https=bool(doc.get("https", False)),
         )
     except (KeyError, TypeError, ValueError) as e:
         raise TemplateError(f"{path.name}: {e}") from e
     if not ID.match(t.id) or path.stem != t.id:
         raise TemplateError(f"{path.name}: its id must be its file's name")
+    if t.category not in CATEGORIES:
+        raise TemplateError(f"{path.name}: category {t.category}? ({', '.join(CATEGORIES)})")
+    if t.tested not in TESTED:
+        raise TemplateError(f"{path.name}: tested {t.tested}? ({', '.join(TESTED)})")
     ids = {q.id for q in qs}
     for q in qs:
         if q.kind not in KINDS or q.id.startswith("_"):
             raise TemplateError(f"{path.name}: question {q.id}: kind {q.kind}?")
+        if q.kind == "agree" and q.default is not None:  # never accepted for them (review)
+            raise TemplateError(f"{path.name}: question {q.id}: an agree question has no default")
+        if q.kind == "agree" and q.when:  # always asked: it can't be needed otherwise
+            raise TemplateError(f"{path.name}: question {q.id}: an agree question is always asked")
+        if (q.kind == "agree") != bool(q.link) or (q.link and not q.link.startswith("https://")):
+            raise TemplateError(
+                f"{path.name}: question {q.id}: an agree question, with an https link"
+            )
     if len(ids) != len(qs):
         raise TemplateError(f"{path.name}: a question twice")
     names = [a.get("name") for a in t.apps]
@@ -157,6 +207,7 @@ def _check_apps(file: str, t: Template, qs: dict[str, Question]) -> None:
     would be in plain sight), conditions and public naming questions, secrets listed."""
     pw = {q for q, x in qs.items() if x.kind == "password"}
     ticks = {q for q, x in qs.items() if x.kind == "bool"}
+    agree = {q for q, x in qs.items() if x.kind == "agree"}  # always true: no condition
 
     def slots(where: str, value: Any, allowed: bool) -> None:
         for slot in SLOT.findall(
@@ -176,7 +227,7 @@ def _check_apps(file: str, t: Template, qs: dict[str, Question]) -> None:
             extra = sorted(set(item) - allowed) if isinstance(item, dict) else item
             raise TemplateError(f"{file}: {where}: unknown {extra}")
         for key in ("when", "unless"):
-            if key in item and item[key] not in set(qs) | {"_tls"}:
+            if key in item and item[key] not in (set(qs) - agree) | {"_tls"}:
                 raise TemplateError(f"{file}: {where}: {key} {item[key]} isn't a question")
         return item
 
@@ -241,6 +292,11 @@ def answers_of(t: Template, given: dict[str, Any]) -> dict[str, Any]:
         v = given.get(q.id, q.default)
         if q.when and not given.get(q.when):  # not asked: its default
             v = q.default
+        if q.kind == "agree":  # given by the user, never for them (D116)
+            if given.get(q.id) is not True:
+                raise ValueError(f"{q.label}: needed")
+            out[q.id] = True
+            continue
         if q.kind == "bool":
             if v is not None and not isinstance(v, bool):  # never "false" as ticked (review)
                 raise ValueError(f"{q.label}: true or false")

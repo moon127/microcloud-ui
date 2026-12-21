@@ -14,6 +14,8 @@ import {
   fetchReplicationSetting,
   updateCephMaintenanceSetting,
   updateKubernetesSetting,
+  updateTemplateCategories,
+  type TemplateCategory,
   updateReplicationSetting,
   fetchSignInSettings,
   saveOidcProvider,
@@ -841,9 +843,78 @@ function Kubernetes() {
               It can&apos;t be switched off while there are clusters (in {s.data.clusters.join(", ")}): delete them first.
             </p>
           )}
+          {on && s.data.categories && <TemplateCategories categories={s.data.categories} />}
         </>
       )}
     </section>
+  );
+}
+
+// the shortcuts' sets (D116): what each shows; everything else is hidden
+const SETS: Record<string, string[]> = {
+  Home: ["building-blocks", "productivity", "home-life", "media", "monitoring", "security", "network", "home-automation", "games"],
+  Work: ["building-blocks", "websites", "productivity", "developer", "monitoring", "security", "communication"],
+};
+
+/** Which app template categories the gallery shows (D116): tidying, not access control. */
+function TemplateCategories({ categories: loaded }: { categories: TemplateCategory[] }) {
+  const { run } = useActions();
+  const [busy, setBusy] = useState(false);
+  // what the last save answered: the page's reload can lag behind it, and a quick second
+  // click must build on the first, not undo it (review)
+  const [saved, setSaved] = useState<TemplateCategory[] | null>(null);
+  const categories = saved ?? loaded;
+  const save = (what: string, hidden: string[]) => {
+    setBusy(true);
+    void run(what, () =>
+      updateTemplateCategories(hidden).then((r) => {
+        if (r.categories) setSaved(r.categories);
+      }),
+    ).finally(() => setBusy(false));
+  };
+  const hiddenNow = categories.filter((c) => c.hidden).map((c) => c.id);
+  return (
+    <fieldset>
+      <legend>App template categories</legend>
+      <p className="muted" id="template-categories-help">
+        Which categories the Templates page shows, to keep a work cloud free of games or a home one free of developer tools. It only
+        tidies the list: apps already deployed stay, and anyone who can deploy can still use a hidden template through the API.
+      </p>
+      <p className="actions">
+        {Object.entries(SETS).map(([name, shown]) => (
+          <button
+            key={name}
+            type="button"
+            disabled={busy}
+            onClick={() => save(`Show the ${name} categories`, categories.filter((c) => !shown.includes(c.id)).map((c) => c.id))}
+          >
+            {name}
+          </button>
+        ))}
+        <button type="button" disabled={busy || hiddenNow.length === 0} onClick={() => save("Show every category", [])}>
+          All
+        </button>
+      </p>
+      {categories.map((c) => (
+        <div key={c.id}>
+        <label>
+          <input
+            type="checkbox"
+            checked={!c.hidden}
+            disabled={busy}
+            aria-describedby="template-categories-help"
+            onChange={(e) =>
+              save(
+                `${e.target.checked ? "Show" : "Hide"} ${c.name}`,
+                e.target.checked ? hiddenNow.filter((h) => h !== c.id) : [...hiddenNow, c.id],
+              )
+            }
+          />{" "}
+          {c.name} <span className="muted">({c.templates === 1 ? "1 template" : `${c.templates} templates`})</span>
+        </label>
+        </div>
+      ))}
+    </fieldset>
   );
 }
 

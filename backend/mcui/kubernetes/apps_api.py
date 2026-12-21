@@ -29,6 +29,7 @@ from mcui.kubernetes.kube import KubeError
 from mcui.kubernetes.service import K3s
 from mcui.kubernetes.service import Problem as ClusterProblem
 from mcui.kubernetes.stacks import Problem
+from mcui.kubernetes.switch import hidden_categories
 from mcui.lxd.client import LXDError
 from mcui.streams import Stream, session_key
 
@@ -1009,8 +1010,20 @@ async def helm_uninstall(
 
 
 @router.get("/templates")
-async def list_templates(project: ProjectName, _: ProjectReadDep) -> list[dict[str, Any]]:
-    return [t.card() for t in templates.catalogue().values()]
+async def list_templates(
+    project: ProjectName, _: ProjectReadDep, services: ServicesDep
+) -> list[dict[str, Any]]:
+    """Every template, in the gallery's order (by category, then name), each saying
+    whether its category is hidden on Settings (D116)."""
+    hidden = set(hidden_categories(services))
+    order = list(templates.CATEGORIES)
+    return [
+        {**t.card(), "hidden": t.category in hidden}
+        for t in sorted(
+            templates.catalogue().values(),
+            key=lambda t: (order.index(t.category), t.name.lower()),
+        )
+    ]
 
 
 async def _template_apps(
@@ -1135,6 +1148,8 @@ async def deploy_template(
         detail={
             "template": f"{t.id}@{t.version}",
             "stack": body.stack,
+            # the licences the user accepted, by ticking them (D116)
+            "agreed": [q.id for q in t.questions if q.kind == "agree"],
             "apps": done,
             "failed": failed["app"] if failed else "",
         },

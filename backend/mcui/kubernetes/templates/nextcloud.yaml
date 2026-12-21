@@ -2,6 +2,8 @@ id: nextcloud
 name: Nextcloud
 version: 1
 summary: Nextcloud 35 with MariaDB and Valkey (files, calendars, contacts).
+category: productivity
+tested: deployed
 notes: |
   Its first start installs it, which takes a few minutes: the admin account is the one
   asked for here. Nextcloud upgrades one major version at a time (35, then 36): use

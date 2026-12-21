@@ -2,6 +2,8 @@ id: uptime-kuma
 name: Uptime Kuma
 version: 1
 summary: Uptime Kuma 2, a status page and monitor, on its own volume.
+category: monitoring
+tested: deployed
 notes: |
   Its first page creates the admin account.
 questions:

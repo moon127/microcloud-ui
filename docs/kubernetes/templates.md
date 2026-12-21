@@ -7,26 +7,42 @@ Ready-made stacks of apps you deploy by answering a few questions. Back to the
 
 ## The templates
 
+Templates are grouped by what they're for: building blocks, websites, files and
+productivity, home life, media, developer tools, monitoring, security and sign-in,
+communication, network, home automation and games. Find one by name, by what it does or
+by its image with the search box. A cluster admin can hide categories you don't need
+([below](#show-only-the-categories-you-use)).
+
+Every card says two things:
+
+- **How well it's been tried:** *Tested end to end* (deployed on a real cluster and
+  used), *Deployed, not checked end to end* (its apps started on a real cluster, but
+  nobody checked everything works), or *Not yet tried on a real cluster* (it passes the
+  automated tests only). The less tried, the
+  more likely it needs a fix: please report what you find.
+- **Whose images it runs:** *Official image* (the software's own makers publish it) or
+  *Community image*, naming who maintains it. A community image is someone else's build
+  of the software: check you're happy to run it.
+
 **Where to start:** Uptime Kuma for a first app (one container, nothing to answer), and
-Plex for media (tested end to end). The others pass the automated tests but have had less
-use on real clusters, so they may need fixes: please report what you find.
+Plex for media (tested end to end).
 
-| Template | What it is | Needs | Status |
-|---|---|---|---|
-| PostgreSQL | Database, for your own apps | | Not yet tried on a real cluster |
-| MariaDB | Database (MySQL-compatible) | | Not yet tried on a real cluster |
-| Valkey | Cache (Redis-compatible) | | Not yet tried on a real cluster |
-| WordPress | Website and blog | A host name or MicroCloud address | Deployed; not checked end to end |
-| Nextcloud | Files, calendar, contacts | A host name with HTTPS is best ([example](networking.md#example-nextcloud-at-a-name-with-a-padlock)); an admin password; minutes to install on first start | Deployed; not checked end to end |
-| Uptime Kuma | Status page and monitoring | | Deployed; not checked end to end |
-| Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet tried on a real cluster |
-| Vaultwarden | Password manager (Bitwarden-compatible) | A host name with HTTPS your devices trust ([how](networking.md#web-addresses-and-https)) | Not yet tried on a real cluster |
-| Plex | Media server | A network share with your media; a MicroCloud address; a claim token ([example below](#example-plex-with-your-nass-films)). Software transcoding only (no GPU yet) | **Tested end to end** (on an SMB share) |
-| Jellyfin | Media server | A network share with your media. Software transcoding only (no GPU yet) | Deployed; not checked end to end |
-| Immich | Photo library | 2 to 4 GiB of memory for its machine learning (on the CPU: no GPU yet); a volume or a writable share for uploads | Not yet tried on a real cluster |
-| Paperless-ngx | Document archive | An admin password; optionally shares for documents and a scans folder | Deployed; not checked end to end |
+| Category | Template | What it is | Needs | Tried |
+|---|---|---|---|---|
+| Building blocks | MariaDB | Database (MySQL-compatible) | | Not yet |
+| Building blocks | PostgreSQL | Database, for your own apps | | Not yet |
+| Building blocks | Valkey | Cache (Redis-compatible) | | Not yet |
+| Websites | WordPress | Website and blog | A host name or MicroCloud address | Deployed |
+| Files and productivity | Nextcloud | Files, calendar, contacts | A host name with HTTPS is best ([example](networking.md#example-nextcloud-at-a-name-with-a-padlock)); an admin password; minutes to install on first start | Deployed |
+| Files and productivity | Paperless-ngx | Document archive | An admin password; optionally shares for documents and a scans folder | Deployed |
+| Media | Immich | Photo library | 2 to 4 GiB of memory for its machine learning (on the CPU: no GPU yet); a volume or a writable share for uploads | Not yet |
+| Media | Jellyfin | Media server | A network share with your media. Software transcoding only (no GPU yet) | Deployed |
+| Media | Plex | Media server | A network share with your media; a MicroCloud address; a claim token ([example below](#example-plex-with-your-nass-films)). Software transcoding only (no GPU yet) | **End to end** (on an SMB share) |
+| Developer tools | Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet |
+| Monitoring | Uptime Kuma | Status page and monitoring | | Deployed |
+| Security and sign-in | Vaultwarden | Password manager (Bitwarden-compatible) | A host name with HTTPS your devices trust ([how](networking.md#web-addresses-and-https)) | Not yet |
 
-"Deployed" means its apps started on a real cluster.
+All of these use official images.
 
 **How big a cluster:** a rough guide, for one node (each node of a three-node cluster
 needs the same):
@@ -48,6 +64,26 @@ are each project's official ones: `postgres:18`, `mariadb:11.8` (LTS), `valkey/v
 `plexinc/pms-docker:public`, `jellyfin/jellyfin:12`, `ghcr.io/immich-app/immich-server:v3`
 and `ghcr.io/paperless-ngx/paperless-ngx:3.5`, with their databases.
 
+## Show only the categories you use
+
+A cluster used for work doesn't need game servers, and a home one may not need developer
+tools. A cluster admin chooses which categories the Templates page shows:
+
+1. Go to **Settings → Features (beta)**, under **Kubernetes** (it's there once Kubernetes
+   is switched on).
+2. Under **App template categories**, untick the ones to hide. Or choose **Home** or
+   **Work** to tick a ready-made set, then adjust it; **All** shows everything again.
+
+Each change is saved straight away, for everyone using this microcloud-ui. The Templates
+page names the hidden categories, so nobody wonders where a template went.
+
+This only tidies the list. **It doesn't stop anyone deploying:** apps already deployed
+from a hidden category keep running, and anyone allowed to deploy can still use a hidden
+template through the API. To limit who can deploy, use project access
+([users and roles](../USERS.md)).
+
+A category added in a later release is shown until you hide it.
+
 ## Deploy one
 
 1. On a ready cluster's **Apps** tab, choose **From a template**, then **Use it** on one.
@@ -57,7 +93,10 @@ and `ghcr.io/paperless-ngx/paperless-ngx:3.5`, with their databases.
      address. Ticking **on a MicroCloud address** fills in the next free one, which some
      apps (Plex, Nextcloud, Forgejo) need to know;
    - sizes, network shares, and where new volumes go (`ceph`, or `local` where the cluster
-     has it).
+     has it);
+   - **a licence**, if the software asks you to accept one (a game server's EULA, say):
+     read it (**Read the licence**), and tick the box to accept it. It's never accepted for you,
+     **Check it** waits until you have, and the audit log records who accepted it.
 3. **Check it** runs every check the deploy form would, for every app, and lists what it
    will make. Nothing is deployed yet. Change an answer and you need to check again.
 4. **Deploy** makes the stack secrets, then the apps, dependencies first.

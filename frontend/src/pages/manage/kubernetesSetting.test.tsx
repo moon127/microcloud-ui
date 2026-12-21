@@ -91,3 +91,59 @@ describe("the menu follows the switch (D105)", () => {
     expect(screen.queryByRole("link", { name: /^Kubernetes/ })).toBeNull();
   });
 });
+
+describe("App template categories on Settings (D116)", () => {
+  const CATS: api.TemplateCategory[] = [
+    { id: "building-blocks", name: "Building blocks", hidden: false, templates: 3 },
+    { id: "media", name: "Media", hidden: false, templates: 3 },
+    { id: "developer", name: "Developer tools", hidden: true, templates: 1 },
+    { id: "games", name: "Games", hidden: false, templates: 0 },
+  ];
+
+  it("hides and shows categories one by one, or by the Home and Work sets", async () => {
+    vi.spyOn(api, "fetchKubernetesSetting").mockResolvedValue({ enabled: true, clusters: [], categories: CATS });
+    const put = vi.spyOn(api, "updateTemplateCategories").mockResolvedValue({ enabled: true, clusters: [], categories: CATS });
+    renderAt(<SettingsPage />, { s: session(), url: "/settings#kubernetes" });
+    const g = within(await screen.findByRole("group", { name: "App template categories" }));
+    expect(g.getByText(/only\s+tidies the list/)).toBeInTheDocument();
+    expect(g.getByRole("checkbox", { name: /Media \(3 templates\)/ })).toBeChecked();
+    expect(g.getByRole("checkbox", { name: /Developer tools \(1 template\)/ })).not.toBeChecked();
+    fireEvent.click(g.getByRole("checkbox", { name: /Games/ })); // hide one more
+    await waitFor(() => expect(put).toHaveBeenLastCalledWith(["developer", "games"]));
+    await waitFor(() => expect(g.getByRole("checkbox", { name: /Developer tools/ })).toBeEnabled());
+    fireEvent.click(g.getByRole("checkbox", { name: /Developer tools/ })); // show it again
+    await waitFor(() => expect(put).toHaveBeenLastCalledWith([]));
+    await waitFor(() => expect(g.getByRole("button", { name: "Home" })).toBeEnabled());
+    fireEvent.click(g.getByRole("button", { name: "Home" }));
+    await waitFor(() => expect(put).toHaveBeenLastCalledWith(["developer"]));
+    await waitFor(() => expect(g.getByRole("button", { name: "Work" })).toBeEnabled());
+    fireEvent.click(g.getByRole("button", { name: "Work" }));
+    await waitFor(() => expect(put).toHaveBeenLastCalledWith(["media", "games"]));
+    await waitFor(() => expect(g.getByRole("button", { name: "All" })).toBeEnabled());
+    fireEvent.click(g.getByRole("button", { name: "All" }));
+    await waitFor(() => expect(put).toHaveBeenLastCalledWith([]));
+  });
+
+  it("a second click builds on the first, even before the page reloads (review)", async () => {
+    const get = vi.spyOn(api, "fetchKubernetesSetting").mockResolvedValueOnce({ enabled: true, clusters: [], categories: CATS });
+    get.mockReturnValue(new Promise(() => {})); // the reload after a save never lands
+    const games = CATS.map((c) => (c.id === "games" ? { ...c, hidden: true } : c));
+    const put = vi.spyOn(api, "updateTemplateCategories").mockResolvedValue({ enabled: true, clusters: [], categories: games });
+    renderAt(<SettingsPage />, { s: session(), url: "/settings#kubernetes" });
+    const g = within(await screen.findByRole("group", { name: "App template categories" }));
+    fireEvent.click(g.getByRole("checkbox", { name: /Games/ }));
+    await waitFor(() => expect(put).toHaveBeenLastCalledWith(["developer", "games"]));
+    await waitFor(() => expect(g.getByRole("checkbox", { name: /Media/ })).toBeEnabled());
+    expect(g.getByRole("checkbox", { name: /Games/ })).not.toBeChecked();
+    fireEvent.click(g.getByRole("checkbox", { name: /Media/ }));
+    await waitFor(() => expect(put).toHaveBeenLastCalledWith(["developer", "games", "media"]));
+  });
+
+  it("isn't offered while Kubernetes is off", async () => {
+    vi.spyOn(api, "fetchKubernetesSetting").mockResolvedValue({ enabled: false, clusters: [], categories: CATS });
+    renderAt(<SettingsPage />, { s: session(), url: "/settings#kubernetes" });
+    await within(await screen.findByRole("region", { name: "Kubernetes" })).findByRole("checkbox");
+    expect(screen.queryByRole("group", { name: "App template categories" })).toBeNull();
+  });
+});
+

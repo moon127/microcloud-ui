@@ -1,0 +1,65 @@
+# Kubernetes app templates: categories and more of them (D116)
+
+The owner's go-ahead, 2026-12-21: "+1 to implement". Towards **0.10.0**. Users' guide:
+[templates](../kubernetes/templates.md); writing one: [TEMPLATES.md](TEMPLATES.md).
+
+## Decisions (owner, 2026-12-21)
+
+- **Categories**, one per template, that a cluster admin can hide on Settings
+  (Kubernetes), with **Home** and **Work** shortcuts that tick a set. Hiding declutters
+  the gallery; it isn't access control (deployed apps stay; roles are their own future
+  review). The setting keeps the *hidden* ones, so a category a release adds shows.
+- **Community images are fine** (Minecraft's, from itzg), **labelled** "Community image"
+  with who maintains it; templates with the project's own images say "Official image".
+- **A licence the software asks you to accept** (Minecraft's EULA) is shown to the user
+  with its link and must be ticked (`agree` questions), never accepted silently; the
+  audit records who accepted it.
+- **What's been tried** is on every card: tested end to end, deployed, or not yet tried.
+  Many templates, honestly labelled, rather than few.
+- Minecraft Bedrock first, with a guide to bringing an existing world and config.
+- Car mileage: LubeLogger in the first batch; Traccar and TeslaMate later.
+
+## Categories
+
+| id | Name | Home | Work | Today's templates |
+|---|---|---|---|---|
+| `building-blocks` | Building blocks | ✓ | ✓ | PostgreSQL, MariaDB, Valkey |
+| `websites` | Websites | | ✓ | WordPress |
+| `productivity` | Files and productivity | ✓ | ✓ | Nextcloud, Paperless-ngx |
+| `home-life` | Home life | ✓ | | |
+| `media` | Media | ✓ | | Plex, Jellyfin, Immich |
+| `developer` | Developer tools | | ✓ | Forgejo |
+| `monitoring` | Monitoring | ✓ | ✓ | Uptime Kuma |
+| `security` | Security and sign-in | ✓ | ✓ | Vaultwarden |
+| `communication` | Communication | | ✓ | |
+| `network` | Network | ✓ | | |
+| `home-automation` | Home automation | ✓ | | |
+| `games` | Games | ✓ | | |
+
+## Steps
+
+**T1, categories and labels:** the template format's `category`, `tested`, `community`
+and the `agree` question kind (with `link`); the gallery grouped by category, with a
+search box and the labels; Settings → Features → Kubernetes: the categories to show, and
+Home / Work; the guide grouped by category; GLOSSARY; screenshots.
+
+**T2, seeding a volume plus Minecraft Bedrock:** a template can start a new volume from a
+share's files (copied once, on the first start, only into an empty volume); Minecraft
+Bedrock (`itzg/minecraft-bedrock-server`, UDP 19132 on a MicroCloud address, EULA
+`agree`), and a guide to moving an existing server's world and config; live in
+`mcui-test` (seeding from a test share; a real Bedrock client is the owner's LIVE-TESTS).
+
+**T3, more templates in batches of about ten**, each at least deployed by a script in
+`mcui-test` where the images allow (the OSD guard on; image-heavy ones need the owner's
+say-so):
+
+| Batch | Templates |
+|---|---|
+| Home | Minecraft Java, Luanti, AdGuard Home, Mosquitto, Node-RED, Mealie, LubeLogger, Audiobookshelf, Navidrome, Grafana, ntfy |
+| Work | Ghost, Umami, Woodpecker CI, a container registry, code-server, Keycloak, Mattermost, BookStack, n8n, Vikunja |
+| The rest | MongoDB, RabbitMQ, NATS, Garage; a static site; Stirling-PDF, Syncthing, FreshRSS, Karakeep, Collabora Online; Actual Budget, Grocy; Kavita, Calibre-Web; JupyterLab; Prometheus, Gatus, Healthchecks; Authentik, Pocket ID; Matrix; Pi-hole, Unbound; Zigbee2MQTT, ESPHome; Terraria, Valheim, Factorio; Traccar, TeslaMate, evcc |
+
+**Left out:** apps needing privileges the deploy form doesn't give (WireGuard's
+`NET_ADMIN`, a Forgejo Actions runner's Docker-in-Docker), a GPU (Frigate; GPUs parked),
+or host networking to work (Home Assistant: an LXD VM instead, and the guide says so);
+Jitsi and GitLab (too big or fiddly for a template); download managers.

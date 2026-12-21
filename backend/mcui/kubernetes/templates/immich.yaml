@@ -2,6 +2,8 @@ id: immich
 name: Immich
 version: 1
 summary: Immich 3, photos and videos, with machine learning, its own PostgreSQL and Valkey.
+category: media
+tested: untried
 notes: |
   Heavy: machine learning wants 2 to 4 GiB of memory. Uploads go on a new volume, or on a
   read-write network share. Existing photos on a share can be added as an external

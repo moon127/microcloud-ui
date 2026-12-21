@@ -110,6 +110,10 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Container image** | The packaged app a container runs, named `registry/name:tag`, such as `busybox:1.37` (from Docker Hub). Not the same as an LXD image |
 | **Replaced (pod)** | Kubernetes throws a pod away and starts a fresh one from its image: on a restart, an update or a move to another node. Changes made inside the old one are lost |
 | **Stack** | A group of apps that belong together, like a Docker Compose project. Kubernetes calls it a namespace |
+| **App template** | A ready-made stack of apps you deploy by answering a few questions ([templates](kubernetes/templates.md)) |
+| **Template category** | The group a template is listed under (media, games, developer tools and so on). A cluster admin can hide categories on Settings; that tidies the list, it doesn't stop anyone deploying |
+| **Official image, community image** | A container image published by the software's own makers, or one someone else builds and maintains |
+| **EULA** | End User License Agreement: the terms some software (a game server, say) asks you to accept before it runs |
 | **Claim** (PVC) | An app's request for disk space, which becomes a volume. Kubernetes calls it a PersistentVolumeClaim |
 | **Mounted** | A claim a running pod has attached, as a folder (or a disk) inside its containers. Only a mounted claim can be measured |
 | **Raw block claim** | A claim given to the app as a bare disk, with no filesystem; the app formats and manages it itself |

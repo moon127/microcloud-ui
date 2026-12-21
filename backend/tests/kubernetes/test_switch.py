@@ -86,9 +86,10 @@ async def test_switched_on_and_off_on_settings(tmp_path):
         assert (await c.put(url, json={"enabled": True}, headers=h)).status_code == 403
     async with client(app) as c:
         h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
-        assert (await c.get(url)).json() == {"enabled": False, "clusters": []}
+        got = (await c.get(url)).json()
+        assert (got["enabled"], got["clusters"]) == (False, [])
         r = await c.put(url, json={"enabled": True}, headers=h)
-        assert r.json() == {"enabled": True, "clusters": []}
+        assert (r.json()["enabled"], r.json()["clusters"]) == (True, [])
         assert started == ["start"] and k.enabled()
         assert (await c.get("/api/health")).json()["kubernetes"] is True
         assert (await c.get("/api/kubernetes/clusters")).status_code == 200  # no restart
@@ -262,3 +263,34 @@ async def test_a_failing_kubernetes_never_stops_the_rest_closing(tmp_path, monke
         monkeypatch.setattr(services.notifier, "aclose", notifier_close)
     await services.aclose()
     assert services.notifier is None or closed == ["notifier"]
+
+
+async def test_template_categories(tmp_path):
+    """D116: an admin hides template categories; the setting keeps the hidden ones (a
+    category a release adds shows), and the gallery's cards say which are hidden."""
+    from mcui.kubernetes.templates import CATEGORIES
+
+    app, services = app_with(tmp_path, ["k3s"])
+    url = "/api/settings/kubernetes/template-categories"
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "viewer", "viewerpw")}
+        assert (await c.put(url, json={"hidden": ["games"]}, headers=h)).status_code == 403
+    async with client(app) as c:
+        h = {CSRF_HEADER: await login(c, "admin", "adminpw")}
+        cats = (await c.get("/api/settings/kubernetes")).json()["categories"]
+        assert [x["id"] for x in cats] == list(CATEGORIES)  # the gallery's order
+        assert not any(x["hidden"] for x in cats)  # all shown at first
+        media = next(x for x in cats if x["id"] == "media")
+        assert (media["name"], media["templates"]) == ("Media", 3)
+        r = await c.put(url, json={"hidden": ["media", "games", "media"]}, headers=h)
+        assert [x["id"] for x in r.json()["categories"] if x["hidden"]] == ["media", "games"]
+        r = await c.put(url, json={"hidden": ["toys"]}, headers=h)
+        assert r.status_code == 400 and "no category toys" in r.text
+        assert switch.hidden_categories(services) == ["media", "games"]
+        # one a later release dropped is left out, not an error
+        services.store.set_setting(switch.HIDDEN, ["games", "gone"])
+        assert switch.hidden_categories(services) == ["games"]
+    entries = [
+        e for e in services.store.audit_entries() if e["action"] == "settings.template-categories"
+    ]
+    assert len(entries) == 1
