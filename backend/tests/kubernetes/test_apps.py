@@ -282,3 +282,19 @@ def test_a_volume_made_over_to_the_apps_user():
     ):
         with pytest.raises(ValueError, match=says):
             apps.check(AppSpec("mon", "g", "x:1", volume=bad), {})
+
+
+def test_a_check_that_only_takes_it_out_of_service():
+    """Owner, 2026-12-21: templates' health checks make an app Ready, never restart it
+    (a liveness probe restarted slow starters part-way); the form's keep restarting by
+    default, and older stored forms read as they were."""
+    on = AppSpec("s", "a", "x:1", check=Check("tcp", 80))
+    c = apps.deployment(on)["spec"]["template"]["spec"]["containers"][0]
+    assert "readinessProbe" in c and "livenessProbe" in c
+    off = AppSpec("s", "a", "x:1", check=Check("tcp", 80, restart=False))
+    c = apps.deployment(off)["spec"]["template"]["spec"]["containers"][0]
+    assert "readinessProbe" in c and "livenessProbe" not in c
+    form = apps.form_of(apps.deployment(off))
+    assert form and apps.spec_of("s", form).check == Check("tcp", 80, "/", False)
+    old = {"name": "a", "image": "x:1", "check": {"kind": "tcp", "port": 80, "path": "/"}}
+    assert apps.spec_of("s", old).check.restart is True

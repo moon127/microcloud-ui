@@ -172,7 +172,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
         memory: "",
         command: [],
         args: [],
-        check: { kind: "http", port: 8080, path: "/" },
+        check: { kind: "http", port: 8080, path: "/", restart: true },
         pull: "",
         registry: "",
         registry_username: "",
@@ -319,6 +319,24 @@ describe("k3s apps and stacks (D102, K3a)", () => {
         registry_password: "", // kept
       }),
     );
+  });
+
+  it("keeps a template's Ready-only health check, and shows it (owner, 2026-12-21)", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue({
+      ...DETAIL,
+      form: { ...DETAIL.form!, check: { kind: "tcp", port: 5432, path: "/", restart: false } },
+    });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([DB]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: ["db-password"] });
+    const edit = vi.spyOn(api, "editApp").mockResolvedValue({ status: "updated", notes: [] });
+    renderAt(<EditPage />, { url: "/kubernetes/lab/apps/shop/db/edit", path: "/kubernetes/:project/apps/:stack/:app/edit" });
+    const form = within(await screen.findByRole("form", { name: "Edit db" }));
+    const box = form.getByRole("checkbox", { name: /Also restart it when the check keeps failing/ });
+    expect(box).not.toBeChecked();
+    fireEvent.change(form.getByLabelText("Health check port"), { target: { value: "5433" } });
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(edit).toHaveBeenCalled());
+    expect(edit.mock.calls[0][3].check).toEqual({ kind: "tcp", port: 5433, path: "/", restart: false });
   });
 
   it("lets go of the claim a volume's first files came from (D116)", async () => {

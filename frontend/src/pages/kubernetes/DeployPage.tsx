@@ -722,7 +722,9 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
         <select
           aria-label="Health check"
           value={check?.kind ?? ""}
-          onChange={(e) => setCheck(e.target.value ? { kind: e.target.value as "http" | "tcp", port: ports[0]?.port ?? 80, path: "/" } : null)}
+          onChange={(e) =>
+            setCheck(e.target.value ? { kind: e.target.value as "http" | "tcp", port: ports[0]?.port ?? 80, path: "/", restart: check?.restart ?? true } : null)
+          }
         >
           <option value="">none</option>
           <option value="http">HTTP</option>
@@ -735,6 +737,20 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
             {check.kind === "http" && (
               <input aria-label="Health check path" value={check.path} required pattern="/.*" title="a path, starting with /" onChange={(e) => setCheck({ ...check, path: e.target.value })} />
             )}
+            <br />
+            <label>
+              <input
+                type="checkbox"
+                checked={check.restart !== false}
+                aria-describedby="check-restart-help"
+                onChange={(e) => setCheck({ ...check, restart: e.target.checked })}
+              />{" "}
+              Also restart it when the check keeps failing
+            </label>{" "}
+            <span className="muted" id="check-restart-help">
+              When off, a failing check only takes it out of service (not <strong>Ready</strong>). When on, an app that starts slowly can be restarted
+              part-way.
+            </span>
           </>
         )}
       </fieldset>

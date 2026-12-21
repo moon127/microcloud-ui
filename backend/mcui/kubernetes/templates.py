@@ -437,9 +437,15 @@ def render(t: Template, stack: str, answers: dict[str, Any]) -> list[dict[str, A
         check = None
         if chk:
             check = (
-                {"kind": "tcp", "port": int(chk["tcp"]), "path": "/"}
+                {"kind": "tcp", "port": int(chk["tcp"]), "path": "/", "restart": False}
                 if "tcp" in chk
-                else {"kind": "http", "port": int(chk["port"]), "path": chk.get("path", "/")}
+                else {
+                    "kind": "http",
+                    "port": int(chk["port"]),
+                    "path": chk.get("path", "/"),
+                    # Ready only: no liveness probe (owner, 2026-12-21)
+                    "restart": False,
+                }
             )
         out.append(
             {

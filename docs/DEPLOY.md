@@ -396,6 +396,11 @@ sudo snap refresh lxd --cohort=+      # later, when you choose
 
 Upgrading usually needs nothing beyond the usual steps. Note:
 
+- **Kubernetes apps from templates, before 0.10.0:** their health checks also restart
+  the app when it keeps failing. From 0.10.0 a template's check only marks the app
+  **Ready**. To change one made earlier, **Edit** it and untick **Also restart it when
+  the check keeps failing**.
+
 - **Disaster recovery set up with LXD's commands from an earlier guide:** that guide gave
   the link's group `server admin`. It needs much less: give `dr-link` `can_view` and
   `operator` on each protected project (`lxc auth group permission add dr-link project

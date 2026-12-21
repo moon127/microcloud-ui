@@ -100,6 +100,7 @@ class CheckIn(BaseModel):
     kind: Literal["http", "tcp"]
     port: int = Field(ge=1, le=65535)
     path: str = Field(default="/", max_length=1024)
+    restart: bool = True  # a liveness probe too (templates: off, D116)
 
 
 class Deploy(BaseModel):
@@ -179,7 +180,7 @@ class Deploy(BaseModel):
             memory=self.memory.strip(),
             command=self.command,
             args=self.args,
-            check=apps.Check(self.check.kind, self.check.port, self.check.path)
+            check=apps.Check(self.check.kind, self.check.port, self.check.path, self.check.restart)
             if self.check
             else None,
             files=[apps.File(f.path, f.content) for f in self.files],

@@ -87,7 +87,10 @@ Pods stuck in `ImagePullBackOff` or `ErrImagePull`:
   volume that can't be made (a full pool, or the project's disk limit), or a crash in the
   app itself.
 - **Keeps restarting:** check **What pods use** for **near its memory limit**: a pod that
-  goes over is killed.
+  goes over is killed. A health check with **Also restart it when the check keeps
+  failing** ticked restarts an app that's slow to answer too: untick it (**Edit**).
+- **Running, but never Ready:** its health check is failing. Look at the pod's **logs**
+  for why it doesn't answer; a template's checks don't restart it, so it waits as it is.
 
 ## A chart keeps failing
 

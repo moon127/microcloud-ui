@@ -206,8 +206,9 @@ them, snapshot their volumes.
 - **Per app:** see [Setting up each app](#setting-up-each-app) for the newer templates. Nextcloud upgrades one major version at a time. Vaultwarden: turn sign-ups
   off once your accounts exist. Immich reads existing photos read-only at `/mnt/photos`.
   WordPress and Uptime Kuma set up their admin account on their first page.
-- **No health checks on Nextcloud and Paperless:** their first start installs or migrates
-  for minutes before they answer, and a check would restart them part-way.
+- **Health checks only mark an app Ready:** a template's check never restarts it, so an
+  app that takes minutes to start (installing, migrating, downloading) isn't restarted
+  part-way. Some, such as Nextcloud and Paperless, have none.
 - **Shares and file owners:** Jellyfin and Immich run as root, so on an NFS export with
   `root_squash` they can read but not write. SMB shares appear as user 1000 (Plex and
   Paperless run as 1000 here). Paperless checks a consume folder on a share every minute,

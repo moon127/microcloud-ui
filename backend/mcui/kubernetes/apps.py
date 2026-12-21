@@ -108,6 +108,9 @@ class Check:
     kind: str  # "http" | "tcp"
     port: int
     path: str = "/"
+    # also restart the app when it fails (a liveness probe); off: Ready only. Templates
+    # are off (owner, 2026-12-21: a probe restarted slow starters part-way)
+    restart: bool = True
 
 
 @dataclass
@@ -453,7 +456,8 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
         container["resources"] = res
     if spec.check:
         container["readinessProbe"] = _probe(spec.check)
-        container["livenessProbe"] = {**_probe(spec.check), "initialDelaySeconds": 30}
+        if spec.check.restart:
+            container["livenessProbe"] = {**_probe(spec.check), "initialDelaySeconds": 30}
     pod: dict[str, Any] = {"containers": [container]}
     mounts: list[dict[str, Any]] = []
     volumes: list[dict[str, Any]] = []

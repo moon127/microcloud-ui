@@ -57,7 +57,11 @@ def test_every_template_renders_and_passes(tid):
             assert ":" in tail and not tail.endswith(":latest"), b["image"]
             # password answers only ever as write-only secret values, never in the form
             assert "pw-1234" not in str({**b, "secret_env": {}})
-            ann = apps.deployment(d.spec())["metadata"]["annotations"][apps.SPEC_ANNOTATION]
+            dep = apps.deployment(d.spec())
+            ann = dep["metadata"]["annotations"][apps.SPEC_ANNOTATION]
+            if dep["kind"] in ("Deployment", "StatefulSet"):  # Ready only (owner, 2026-12-21)
+                c = dep["spec"]["template"]["spec"]["containers"][0]
+                assert "livenessProbe" not in c, (tid, b["name"])
             assert "pw-1234" not in ann and "pw" not in str(d.spec().env)
     assert t.card()["apps"]
 

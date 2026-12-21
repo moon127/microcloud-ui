@@ -318,7 +318,8 @@ export interface AppForm {
   memory: string;
   command: string[];
   args: string[];
-  check: { kind: "http" | "tcp"; port: number; path: string } | null;
+  /** restart: also restart the app when it fails (a liveness probe); templates' are off */
+  check: { kind: "http" | "tcp"; port: number; path: string; restart?: boolean } | null;
   /** config files, mounted read-only (K3b) */
   files?: { path: string; content: string }[];
   /** other claims of the stack, mounted too (network shares, kept claims; K5c) */
