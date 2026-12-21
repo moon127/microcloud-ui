@@ -45,8 +45,8 @@ Home / Work; the guide grouped by category; GLOSSARY; screenshots.
 
 **T2, seeding a volume plus Minecraft Bedrock:** a template can start a new volume from a
 share's files (copied once, on the first start, only into an empty volume); Minecraft
-Bedrock (`itzg/minecraft-bedrock-server`, UDP 19132 on a MicroCloud address, EULA
-`agree`), and a guide to moving an existing server's world and config; live in
+Bedrock (`itzg/minecraft-bedrock-server`; NetherNet since 1.26.50: TCP 19132 to join,
+UDP 19140-19149 to play, on a MicroCloud address; EULA `agree`), and a guide to moving an existing server's world and config; live in
 `mcui-test` (seeding from a test share; a real Bedrock client is the owner's LIVE-TESTS).
 
 **T3, more templates in batches of about ten**, each at least deployed by a script in

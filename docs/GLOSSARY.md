@@ -113,6 +113,7 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **App template** | A ready-made stack of apps you deploy by answering a few questions ([templates](kubernetes/templates.md)) |
 | **Template category** | The group a template is listed under (media, games, developer tools and so on). A cluster admin can hide categories on Settings; that tidies the list, it doesn't stop anyone deploying |
 | **Official image, community image** | A container image published by the software's own makers, or one someone else builds and maintains |
+| **Allow list** | A game server's list of the players allowed to join (by their gamertag); anyone else is turned away |
 | **EULA** | End User License Agreement: the terms some software (a game server, say) asks you to accept before it runs |
 | **Claim** (PVC) | An app's request for disk space, which becomes a volume. Kubernetes calls it a PersistentVolumeClaim |
 | **Mounted** | A claim a running pod has attached, as a folder (or a disk) inside its containers. Only a mounted claim can be measured |
