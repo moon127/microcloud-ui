@@ -1,0 +1,38 @@
+id: gatus
+name: Gatus
+version: 1
+summary: Gatus 5, a status page that checks your sites and services, configured in one file.
+category: monitoring
+tested: deployed
+notes: |
+  It starts by watching one address; add the rest by editing the app's config file
+  (Edit the app, Config files: /config/config.yaml), as Gatus's own docs show. Its
+  history is kept on its volume. The status page has no sign-in: anyone who reaches it
+  sees what you watch.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. status.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8080)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: watch, kind: text, label: "An address to watch first", default: "https://example.org", required: true}
+  - {id: size, kind: size, label: Its history (GiB), default: 1}
+apps:
+  - name: gatus
+    image: twinproduction/gatus:v5.38.0
+    env:
+      - {name: GATUS_CONFIG_PATH, value: /config/config.yaml}
+    files:
+      - path: /config/config.yaml
+        content: |
+          storage:
+            type: sqlite
+            path: /data/data.db
+          endpoints:
+            - name: first
+              url: "{{watch}}"
+              interval: 5m
+              conditions:
+                - "[STATUS] == 200"
+    ports: [{port: 8080, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /data, size: "{{size}}"}
+    check: {tcp: 8080}

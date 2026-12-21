@@ -271,6 +271,7 @@ Switch it on (Settings, as [`../KUBERNETES.md`](../KUBERNETES.md) says), in an u
 | K35 | (D116) Minecraft Bedrock from its template on a MicroCloud address, started from your old server's files on a NAS share (or a new world); join from a phone or Windows by the address, port 19132; play a minute with two players; untick **Keep mounting** and restart | The world (and its name) is yours, not a new one; both players in and moving (each on a UDP port of 19140 to 19149); after the restart, the world as you left it. The session checked everything short of a client (below, 2026-12-21) |
 | K36 | (D116) The first Home batch, each from its template: AdGuard Home as your devices' DNS for a day; Mosquitto with a device publishing; Mealie importing a recipe; LubeLogger with a fill-up; Audiobookshelf and Navidrome on your NAS's shares; Grafana with a data source; ntfy on your phone, then as an alert channel; Minecraft Java with your world | Each does its job; the session deployed and reached each (above, 2026-12-21) |
 | K37 | (D116) The Work batch, each from its template: Ghost with a post and email set up; Umami counting a page; code-server behind a host name with HTTPS; Keycloak on a host name with HTTPS as microcloud-ui's sign-in; Mattermost with the phone app; BookStack, n8n and Vikunja each used a little | Each does its job; Keycloak signs you in to microcloud-ui. The session deployed and reached all but Keycloak (above, 2026-12-21) |
+| K38 | (D116) The third batch, each from its template: Node-RED with a flow, then its password changed as the guide says; the registry behind a host name with HTTPS, a `docker push` and pull, its password changed; Pocket ID on a host name with HTTPS as microcloud-ui's sign-in; Traccar with the phone app reporting; Gatus and Prometheus with your own targets | Each does its job; the changed passwords work and the old ones don't. The session deployed and reached all but Pocket ID (above, 2026-12-21) |
 | K28 | A small one-node cluster: add a worker, deploy an app with two replicas; remove the worker; (with the headroom) make a one-node cluster highly available | The worker Ready with no control-plane role, a pod on it; removed: drained, gone from `kubectl get nodes` and LXD; HA: three servers, etcd three members, the API's load balancer on all three |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
@@ -295,6 +296,17 @@ and the real browser on your own install, is yours. **Your OSDs run near full: c
 | CM8 | After CM1, put the previous release back (bundle or image), then 0.7.0 again | The old one refuses the database (0.6.5 restarts with a traceback, as DEPLOY says); 0.7.0 starts again with everything as it was |
 
 ## Already verified live by the session (for reference)
+
+App templates, the third batch (2026-12-21, D116, `k3s_templates.py --batch third`, a
+one-node cluster in `mcui-test`; OSDs at 61%, everything removed after): passes. Node-RED
+(1880) refused a wrong password and took the right one (its bcrypt hash read from its
+secret values); the registry (5000) refused no password (401) and took the right one
+(200), its htpasswd written from its secret values at start; Stirling-PDF (8080, 153 s:
+the first run's liveness probe restarted it part-way, so it has none), FreshRSS (80),
+Actual Budget (5006), Traccar (8082), Gatus (8080, config from a file) and Prometheus
+(9090, config from a file, volume made over to 65534) Ready and reached; the guide's
+`kubectl exec ... /app/vikunja/vikunja user create` runs (Vikunja's image has no shell).
+Pocket ID (HTTPS needed) isn't covered: K38.
 
 App templates, the Work batch (2026-12-21, D116, `k3s_templates.py --batch work`, a
 one-node cluster in `mcui-test`; OSDs at 61%, everything removed after): passes. Each

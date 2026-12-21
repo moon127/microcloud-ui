@@ -1,0 +1,26 @@
+id: freshrss
+name: FreshRSS
+version: 1
+summary: FreshRSS, a news and blog feed reader, with apps for your phone.
+category: productivity
+tested: deployed
+notes: |
+  Open it straight after deploying: its first page sets it up and makes the admin
+  account, and until then anyone who reaches it can. It fetches feeds every 20 minutes.
+  Phone apps connect through its API, which you turn on in its settings.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. news.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 80)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its feeds and articles (GiB), default: 2}
+apps:
+  - name: freshrss
+    image: freshrss/freshrss:1.31.0
+    env:
+      - {name: TZ, value: "{{tz}}"}
+      - {name: CRON_MIN, value: "*/20"}
+    ports: [{port: 80, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /var/www/FreshRSS/data, size: "{{size}}"}
+    check: {tcp: 80}

@@ -21,6 +21,10 @@ dependencies = [
   # PyCA cryptography for the signatures
   "webauthn>=3.0.1",
   "pyyaml>=6",  # Compose files (K3c; also uvicorn[standard]'s)
+  # bcrypt hashes of app templates' passwords (Node-RED's admin, a registry's htpasswd;
+  # owner agreed 2026-12-21, D116): PyCA's; 5 refuses passwords over 72 bytes rather than
+  # cutting them short (review)
+  "bcrypt>=5",
 ]
 
 [project.optional-dependencies]

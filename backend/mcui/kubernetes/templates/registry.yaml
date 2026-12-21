@@ -1,0 +1,36 @@
+id: registry
+name: Container registry
+version: 1
+summary: A private container registry (CNCF Distribution 3) for your own images, behind a user name and password.
+category: developer
+tested: deployed
+notes: |
+  Push and pull with the user name and password you give here (the password is kept
+  only as a hash, in its write-only secret values). Docker and Podman want HTTPS: give it a host name with HTTPS they
+  trust. On a MicroCloud address it's plain http, and each client must be told to allow
+  it (an "insecure registry"). Deleting images doesn't free space until a garbage
+  collection is run from a shell in its pod.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. registry.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 5000; plain http: clients must allow it as insecure)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: user, kind: text, label: User name, default: admin, required: true}
+  - {id: password, kind: password, label: Password, required: true}
+  - {id: size, kind: size, label: Its images (GiB), default: 50}
+apps:
+  - name: registry
+    image: registry:3
+    # its password file written at each start from the hash in its secret values (review:
+    # never a config file, which anyone who can see the project can read)
+    command: ["/bin/sh", "-c", "printf '%s:%s\\n' \"$REGISTRY_USER\" \"$REGISTRY_HASH\" > /tmp/htpasswd && exec registry serve /etc/distribution/config.yml"]
+    env:
+      - {name: REGISTRY_USER, value: "{{user}}"}
+      - {name: REGISTRY_HASH, answer: password, hash: bcrypt}
+      - {name: REGISTRY_AUTH, value: htpasswd}
+      - {name: REGISTRY_AUTH_HTPASSWD_REALM, value: Registry}
+      - {name: REGISTRY_AUTH_HTPASSWD_PATH, value: /tmp/htpasswd}
+      - {name: REGISTRY_STORAGE_DELETE_ENABLED, value: "true"}
+    ports: [{port: 5000, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /var/lib/registry, size: "{{size}}"}
+    check: {tcp: 5000}

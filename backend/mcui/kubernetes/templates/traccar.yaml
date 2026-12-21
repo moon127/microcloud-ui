@@ -1,0 +1,24 @@
+id: traccar
+name: Traccar
+version: 1
+summary: Traccar 6, GPS tracking for your vehicles and phones, with trips, distances and mileage reports.
+category: home-life
+tested: deployed
+notes: |
+  Open it straight after deploying to make the first account, which becomes the admin:
+  until then, anyone who reaches it can. Phones report with the Traccar Client app, to
+  this address on port 5055 (its page names it); cheap GPS trackers use other ports,
+  added by editing the app. It holds where your family's devices have been, over plain
+  http on its address: give it a strong password, and keep it on your own network.
+questions:
+  - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
+  - {id: size, kind: size, label: Its positions and reports (GiB), default: 10}
+apps:
+  - name: traccar
+    image: traccar/traccar:6.18
+    ports:
+      - {port: 8082, protocol: TCP, name: web, public: true}
+      - {port: 5055, protocol: TCP, name: osmand, public: true}
+    address: "{{address}}"
+    volume: {path: /opt/traccar/data, size: "{{size}}"}
+    check: {tcp: 8082}

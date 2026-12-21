@@ -303,7 +303,37 @@ BATCHES = {
              "audiobookshelf", "navidrome", "grafana", "ntfy"],
     # Keycloak needs a host name with HTTPS: not here (the test cluster has no web address)
     "work": ["ghost", "umami", "code-server", "mattermost", "bookstack", "n8n", "vikunja"],
+    # Pocket ID needs a host name with HTTPS: not here
+    "third": ["node-red", "registry", "stirling-pdf", "freshrss", "actual-budget", "traccar",
+              "gatus", "prometheus", "vikunja"],
 }  # fmt: skip
+
+
+def node_red_signs_in(base: str, answers: dict[str, Any]) -> str:
+    """Its editor asks for a password, refuses a wrong one, takes the right one (the
+    settings file's bcrypt hash: D116)."""
+    if httpx.get(f"{base}/auth/login", timeout=10).json().get("type") != "credentials":
+        raise Fail("node-red: its editor isn't behind a password")
+    form = {"client_id": "node-red-editor", "grant_type": "password", "scope": "*",
+            "username": "admin"}  # fmt: skip
+    if httpx.post(f"{base}/auth/token", data={**form, "password": "wrong"}).status_code < 400:
+        raise Fail("node-red: a wrong password was taken")
+    r = httpx.post(f"{base}/auth/token", data={**form, "password": answers["password"]})
+    if r.status_code != 200 or "access_token" not in r.json():
+        raise Fail(f"node-red: its password refused ({r.status_code})")
+    return "a wrong password refused, the right one signed in"
+
+
+def registry_signs_in(base: str, answers: dict[str, Any]) -> str:
+    if httpx.get(f"{base}/v2/", timeout=10).status_code != 401:
+        raise Fail("registry: open without a password")
+    r = httpx.get(f"{base}/v2/", auth=("admin", answers["password"]), timeout=10)
+    if r.status_code != 200:
+        raise Fail(f"registry: its password refused ({r.status_code})")
+    return "no password refused (401), the right one in (200)"
+
+
+SIGN_IN = {"node-red": node_red_signs_in, "registry": registry_signs_in}
 
 
 def least_answers(card: dict[str, Any]) -> dict[str, Any]:
@@ -334,7 +364,7 @@ def run_batch(
 ) -> list[str]:
     done: list[str] = []
     try:
-        return batch(c, args, guard, done)
+        return batch(c, args, guard, done, kube)
     except Fail as e:  # what passed, and what the failing one said, before the teardown
         info = ""
         with contextlib.suppress(Fail):
@@ -346,12 +376,12 @@ def run_batch(
 
 
 def batch(
-    c: httpx.Client, args: argparse.Namespace, guard: common.Guard, done: list[str]
+    c: httpx.Client, args: argparse.Namespace, guard: common.Guard, done: list[str], kube: Path
 ) -> list[str]:
     cards = {t["id"]: t for t in ok(c.get(f"{K}/templates"), "templates")}
     for tid in BATCHES[args.batch]:
         card = cards[tid]
-        body = {"stack": STACK, "answers": least_answers(card)}
+        body: dict[str, Any] = {"stack": STACK, "answers": least_answers(card)}
         got = ok(c.post(f"{K}/templates/{tid}/deploy", json=body), f"deploy {tid}")
         if got["failed"]:
             raise Fail(f"{tid}: {got['failed']}")
@@ -367,6 +397,15 @@ def batch(
             if tcp:
                 until(f"{tid} on {tcp[0]}", lambda p=tcp[0]: reached(args.service_address, p), 600)
                 how = f"ready, TCP {tcp[0]} reached on its address"
+                if tid in SIGN_IN:
+                    base = f"http://{args.service_address}:{tcp[0]}"
+                    how += "; " + SIGN_IN[tid](base, body["answers"])
+        if tid == "vikunja" and args.batch == "third":  # the guide's kubectl command
+            out = kubectl(kube, "exec", "deploy/vikunja", "--", "/app/vikunja/vikunja",
+                          "user", "create", "--help")  # fmt: skip
+            if "--username" not in out or "--email" not in out:
+                raise Fail(f"vikunja user create: {out[:300]!r}")
+            how += "; `vikunja user create` runs by kubectl exec (-u, -e)"
         done.append(f"{tid}: {how} ({time.monotonic() - start:.0f} s)")
         for name in got["deployed"]:
             ok(

@@ -1,0 +1,28 @@
+id: pocket-id
+name: Pocket ID
+version: 1
+summary: Pocket ID 2, simple single sign-on with passkeys (OpenID Connect) for your apps.
+category: security
+tested: untried
+https: true
+notes: |
+  Needs a host name with HTTPS your browsers trust: passkeys work only there. Open
+  /setup straight after deploying to make the admin account and its passkey: until
+  then, anyone who reaches it can. microcloud-ui itself can sign in through it
+  (Settings, Sign-in).
+questions:
+  - {id: host, kind: host, label: Host name, required: true, help: "e.g. id.example.com"}
+  - {id: size, kind: size, label: Its users and keys (GiB), default: 1}
+secrets: [pocket-id-encryption-key]
+apps:
+  - name: pocket-id
+    image: ghcr.io/pocket-id/pocket-id:v2.5.0
+    env:
+      - {name: APP_URL, value: "https://{{host}}"}
+      # HTTPS ends at the cluster's web address, which passes the request on
+      - {name: TRUST_PROXY, value: "true"}
+      - {name: ENCRYPTION_KEY, secret: pocket-id-encryption-key}
+    ports: [{port: 1411, host: "{{host}}"}]
+    # it runs as user 65532: its new volume is made over to it first
+    volume: {path: /app/data, size: "{{size}}", owner: "65532:65532"}
+    check: {tcp: 1411}

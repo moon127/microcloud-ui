@@ -1,0 +1,21 @@
+id: stirling-pdf
+name: Stirling-PDF
+version: 1
+summary: Stirling-PDF 3, merge, split, convert, compress and OCR PDFs in your browser.
+category: productivity
+tested: deployed
+notes: |
+  Anyone who can reach it can use it: it keeps no documents (each is processed and
+  handed back), but keep it on your own network or behind a host name only your people
+  know. Converting office documents and OCR take a lot of CPU and memory.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. pdf.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8080)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+apps:
+  - name: stirling-pdf
+    image: ghcr.io/stirling-tools/stirling-pdf:3.6.2
+    ports: [{port: 8080, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    # no health check: on a small node it takes over two minutes to start, and a liveness
+    # probe restarted it part-way (live, 2026-12-21)

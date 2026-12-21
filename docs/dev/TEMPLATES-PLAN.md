@@ -55,8 +55,8 @@ say-so):
 
 | Batch | Templates |
 |---|---|
-| Home (built 2026-12-21) | Minecraft Java, AdGuard Home, Mosquitto, Mealie, LubeLogger, Audiobookshelf, Navidrome, Grafana, ntfy. **Held back:** Node-RED (its editor runs code and has no password without a settings file, which templates can't carry yet: a `files` key first), Luanti (the image ships no game since Minetest Game was unbundled: a game to install first) |
-| Work (built 2026-12-21) | Ghost, Umami, code-server, Keycloak, Mattermost, BookStack, n8n, Vikunja. **Held back:** Woodpecker CI (its agent needs the Docker socket or rights to make pods), a container registry (open to anyone pushing without a password file: a `files` key first) |
+| Home (built 2026-12-21) | Minecraft Java, AdGuard Home, Mosquitto, Mealie, LubeLogger, Audiobookshelf, Navidrome, Grafana, ntfy. Node-RED built later (2026-12-21, with `files` and a hashed password). **Held back:** Luanti (the image ships no game since Minetest Game was unbundled: a game to install first) |
+| Work (built 2026-12-21) | Ghost, Umami, code-server, Keycloak, Mattermost, BookStack, n8n, Vikunja. **Held back:** Woodpecker CI (its agent needs the Docker socket or rights to make pods), a container registry built later (2026-12-21) |
 | The rest | MongoDB, RabbitMQ, NATS, Garage; a static site; Stirling-PDF, Syncthing, FreshRSS, Karakeep, Collabora Online; Actual Budget, Grocy; Kavita, Calibre-Web; JupyterLab; Prometheus, Gatus, Healthchecks; Authentik, Pocket ID; Matrix; Pi-hole, Unbound; Zigbee2MQTT, ESPHome; Terraria, Valheim, Factorio; Traccar, TeslaMate, evcc |
 
 **Left out:** apps needing privileges the deploy form doesn't give (WireGuard's

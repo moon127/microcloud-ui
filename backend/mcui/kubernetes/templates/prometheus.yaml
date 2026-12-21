@@ -1,0 +1,35 @@
+id: prometheus
+name: Prometheus
+version: 1
+summary: Prometheus 3, metrics collected from your own exporters and apps, kept for a month.
+category: monitoring
+tested: deployed
+notes: |
+  It starts by collecting its own metrics; add your exporters by editing the app's
+  config file (Edit the app, Config files: /etc/prometheus/prometheus.yml). It has no
+  sign-in: keep it on your own network. Grafana in the same stack reaches it as
+  http://prometheus:9090. microcloud-ui's own charts don't need it.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. metrics.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 9090)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: retention, kind: text, label: "How long to keep metrics (e.g. 30d)", default: 30d, required: true}
+  - {id: size, kind: size, label: Its metrics (GiB), default: 20}
+apps:
+  - name: prometheus
+    image: prom/prometheus:v3.17.0
+    args: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time={{retention}}"]
+    files:
+      - path: /etc/prometheus/prometheus.yml
+        content: |
+          global:
+            scrape_interval: 30s
+          scrape_configs:
+            - job_name: prometheus
+              static_configs:
+                - targets: ["localhost:9090"]
+    ports: [{port: 9090, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    # it runs as nobody (65534): its new volume is made over to it first
+    volume: {path: /prometheus, size: "{{size}}", owner: "65534:65534"}
+    check: {port: 9090, path: /-/ready}

@@ -42,6 +42,12 @@ Question kinds:
   asked and always ticked, so it's no condition: set the variable that accepts the
   licence unconditionally (review).
 
+Apps may carry ``files``: ``{path, content}`` config files, ``when``/``unless`` too, with
+``{{slots}}`` in the content but never a password's: a ConfigMap is readable by anyone
+who can see the project. A password an app wants as a hash is an env entry with
+``answer:`` and ``hash: bcrypt``: the hash goes into the app's write-only secret values
+(Node-RED's admin, a registry's htpasswd; review, D116).
+
 The form adds ``_class`` (new volumes' storage class) and ``_tls`` (HTTPS for host names).
 """
 
@@ -54,6 +60,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+import bcrypt
 import yaml
 
 DIR = Path(__file__).with_name("templates")
@@ -78,6 +85,7 @@ TOP_KEYS = {"id", "name", "version", "summary", "category", "tested", "community
             "questions", "secrets", "https", "apps"}  # fmt: skip
 ID = re.compile(r"^[a-z][a-z0-9-]{0,30}[a-z0-9]$")
 SLOT = re.compile(r"\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}")
+BCRYPT_ROUNDS = 10
 SECRET_LENGTH = 32  # generated stack secrets: letters and digits (never a leading -; review)
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 CLASSES = ("ceph", "local")  # a template's new volumes: one writer each
@@ -85,11 +93,13 @@ TLS = ("", "cluster", "letsencrypt", "default")  # "upload" needs a PEM: the dep
 # what each part of a file may have, and where {{slots}} are filled (review: a slot
 # anywhere else, or an unknown key, is a mistake in the file, said when it's loaded)
 APP_KEYS = {"name", "image", "when", "unless", "env", "ports", "address", "volume", "mounts",
-            "check", "command", "args", "cpu", "memory", "replicas"}  # fmt: skip
-ENV_KEYS = {"name", "value", "secret", "answer", "when", "unless"}
+            "check", "command", "args", "cpu", "memory", "replicas", "files"}  # fmt: skip
+# hash: "bcrypt" on an answer: its bcrypt hash, not the password, in the app's secret values
+ENV_KEYS = {"name", "value", "secret", "answer", "hash", "when", "unless"}
 PORT_KEYS = {"port", "protocol", "name", "public", "host", "when", "unless"}
 VOLUME_KEYS = {"path", "size", "claim", "class", "seed", "owner"}
 MOUNT_KEYS = {"claim", "path", "read_only", "when", "unless"}
+FILE_KEYS = {"path", "content", "when", "unless"}  # a config file, from the app's ConfigMap
 CHECK_KEYS = {"tcp", "port", "path"}
 VOLUME_CLASSES = ("ceph", "cephfs", "local")
 
@@ -125,6 +135,7 @@ class Template:
     community: str = ""  # who maintains its images, when it isn't the project itself
     https: bool = False  # a host name needs HTTPS (Vaultwarden's web vault)
     images: list[str] = field(default_factory=list)
+    hashed: list[str] = field(default_factory=list)  # passwords given as a bcrypt hash
 
     def card(self) -> dict[str, Any]:
         """What the page shows before one is chosen."""
@@ -199,6 +210,12 @@ def _load(path: Path) -> Template:
         raise TemplateError(f"{path.name}: its apps need names, each once")
     _check_apps(path.name, t, {q.id: q for q in qs})
     t.images = sorted({str(a["image"]) for a in t.apps})
+    t.hashed = sorted(
+        {e["answer"] for a in t.apps for e in a.get("env") or [] if e.get("hash") == "bcrypt"}
+    )
+    for q in qs:  # a hash of nothing would be no password at all (review)
+        if q.id in t.hashed and not q.required:
+            raise TemplateError(f"{path.name}: question {q.id}: a hash needs a required password")
     return t
 
 
@@ -245,6 +262,10 @@ def _check_apps(file: str, t: Template, qs: dict[str, Question]) -> None:
             slots(f"{where} env {env.get('name')}", env.get("value", ""), True)
             if "secret" in env and env["secret"] not in t.secrets:
                 raise TemplateError(f"{file}: secret {env['secret']} isn't in its secrets")
+            if "hash" in env and (env["hash"] != "bcrypt" or "answer" not in env):
+                raise TemplateError(
+                    f"{file}: {where} env {env.get('name')}: hash: bcrypt, of an answer"
+                )
             if "answer" in env and env["answer"] not in pw:
                 raise TemplateError(f"{file}: answer {env['answer']} isn't a password question")
         for p in app.get("ports") or []:
@@ -264,6 +285,10 @@ def _check_apps(file: str, t: Template, qs: dict[str, Question]) -> None:
             )
             if v.get("class", "ceph") not in VOLUME_CLASSES:
                 raise TemplateError(f"{file}: {where}: class {v.get('class')}?")
+        for f in app.get("files") or []:  # plain text in a ConfigMap: never a password
+            keys(f"{where} file", f, FILE_KEYS)
+            slots(f"{where} file path", f.get("path", ""), False)
+            slots(f"{where} file {f.get('path')}", f.get("content", ""), True)
         for m in app.get("mounts") or []:
             keys(f"{where} mount", m, MOUNT_KEYS)
             slots(f"{where} mount path", m.get("path", ""), False)
@@ -318,6 +343,8 @@ def answers_of(t: Template, given: dict[str, Any]) -> dict[str, Any]:
         s = "" if v is None else str(v).strip()
         if q.required and not s:
             raise ValueError(f"{q.label}: needed")
+        if q.id in t.hashed and len(s.encode()) > 72:  # bcrypt's limit (review)
+            raise ValueError(f"{q.label}: at most 72 bytes")
         if q.kind != "password" and ("{{" in s or "\n" in s or len(s) > 253):
             raise ValueError(f"{q.label}: not that")
         out[q.id] = s if q.kind != "host" else s.lower()
@@ -348,8 +375,11 @@ def render(t: Template, stack: str, answers: dict[str, Any]) -> list[dict[str, A
             if "secret" in e:
                 env.append({"name": e["name"], "value": "", "from_secret": e["secret"]})
             elif "answer" in e:
-                if answers.get(e["answer"]):
-                    secret_env[e["name"]] = str(answers[e["answer"]])
+                if got := answers.get(e["answer"]):
+                    if e.get("hash") == "bcrypt":  # the hash only: the password never kept
+                        got = bcrypt.hashpw(str(got).encode(), bcrypt.gensalt(BCRYPT_ROUNDS))
+                        got = got.decode()
+                    secret_env[e["name"]] = str(got)
             else:
                 env.append(
                     {
@@ -431,6 +461,11 @@ def render(t: Template, stack: str, answers: dict[str, Any]) -> list[dict[str, A
                 "cpu": str(a.get("cpu", "")),
                 "memory": str(a.get("memory", "")),
                 "check": check,
+                "files": [
+                    {"path": f["path"], "content": _fill(f.get("content", ""), answers)}
+                    for f in a.get("files") or []
+                    if _on(f, answers)
+                ],
                 "template": f"{t.id}@{t.version}",
             }
         )

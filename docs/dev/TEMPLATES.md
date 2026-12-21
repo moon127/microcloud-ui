@@ -19,6 +19,10 @@ format. In short:
   (it's always ticked): set the variable that accepts the licence unconditionally.
 - **`secrets`:** stack secrets generated when missing.
 - **`https: true`** if a host name needs HTTPS.
+- **A password an app wants hashed** (Node-RED's admin, a registry's htpasswd): an env
+  entry with `answer:` and `hash: bcrypt`. Its bcrypt hash goes into the app's
+  write-only secret values. Never put a password in `files`: a config file is readable
+  by anyone who can see the project.
 - **`apps`**, in order, each as the deploy form has it: `name`, `image`, `env` (`value`,
   `secret` for a stack secret, or `answer` for a password question), `ports` (`port`,
   `protocol`, `name`, `host`, `public`), `address`, `volume` (`path`, `size`, `claim`,

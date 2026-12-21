@@ -1,0 +1,22 @@
+id: actual-budget
+name: Actual Budget
+version: 1
+summary: Actual Budget, envelope budgeting for the household, synced between your devices.
+category: home-life
+tested: deployed
+notes: |
+  Open it straight after deploying to set its server password: until then, anyone who
+  reaches it can. Your budgets are kept on its volume. It works in the browser; most
+  of the work happens on your device, which keeps a copy.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. budget.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 5006)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Its budgets (GiB), default: 2}
+apps:
+  - name: actual-budget
+    image: actualbudget/actual-server:26.12.0
+    ports: [{port: 5006, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /data, size: "{{size}}"}
+    check: {tcp: 5006}

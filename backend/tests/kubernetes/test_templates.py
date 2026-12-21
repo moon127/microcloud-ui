@@ -516,3 +516,66 @@ def test_the_guide_names_every_template_and_image():
         assert f"| {t.name} |" in guide, t.name
         for image in t.images:
             assert f"`{image}`" in guide, (t.id, image)
+
+
+def test_config_files(tmp_path):
+    """A template's config files (for Prometheus, Gatus...): slots filled, conditions
+    kept, and never a password (a ConfigMap is plain text)."""
+    p = tmp_path / "cfg.yaml"
+    p.write_text(
+        "id: cfg\nname: C\nversion: 1\nsummary: s\ncategory: monitoring\n"
+        "questions: [{id: target, kind: text, label: T, default: x:1},"
+        " {id: extra, kind: bool, label: O}]\n"
+        "apps: [{name: c, image: x:1, files: [{path: /etc/c.yml, content: 'scrape: {{target}}'},"
+        " {path: /etc/extra.yml, content: e, when: extra}]}]\n"
+    )
+    t = templates._load(p)
+    b = templates.render(t, "s", templates.answers_of(t, {"target": "h:9"}))[0]
+    assert b["files"] == [{"path": "/etc/c.yml", "content": "scrape: h:9"}]
+    apps.check(Deploy(**b).spec(), {})
+    bad = p.read_text().replace(
+        "{id: extra, kind: bool, label: O}", "{id: extra, kind: password, label: O}"
+    )
+    p.write_text(
+        bad.replace("'scrape: {{target}}'", "'pw: {{extra}}'").replace(", when: extra", "")
+    )
+    with pytest.raises(templates.TemplateError, match="a password goes in as answer"):
+        templates._load(p)
+
+
+def test_a_password_given_as_its_hash(tmp_path):
+    """hash: bcrypt on an answer (Node-RED's admin, a registry's htpasswd): the app's
+    write-only secret values get the hash, never the password; a config file never
+    takes a password at all, as anyone who can see the project can read it (review)."""
+    import bcrypt
+
+    head = (
+        "id: hh\nname: H\nversion: 1\nsummary: s\ncategory: developer\n"
+        "questions: [{id: pw, kind: password, label: P, required: true}]\n"
+    )
+    p = tmp_path / "hh.yaml"
+    p.write_text(
+        head + "apps: [{name: h, image: x:1, env: [{name: H, answer: pw, hash: bcrypt}]}]\n"
+    )
+    t = templates._load(p)
+    assert t.hashed == ["pw"]
+    b = templates.render(t, "s", templates.answers_of(t, {"pw": "s3cret-pw"}))[0]
+    digest = b["secret_env"]["H"]
+    assert bcrypt.checkpw(b"s3cret-pw", digest.encode()) and digest.startswith("$2b$10$")
+    assert "s3cret-pw" not in str(b)
+    with pytest.raises(ValueError, match="P: at most 72 bytes"):  # bcrypt's limit
+        templates.answers_of(t, {"pw": "é" * 37})
+    for bad, says in (
+        ("files: [{path: /f, content: '{{pw}}'}]", "a password goes in as answer"),
+        ("env: [{name: H, value: x, hash: bcrypt}]", "hash: bcrypt, of an answer"),
+        ("env: [{name: H, answer: pw, hash: md5}]", "hash: bcrypt, of an answer"),
+    ):
+        p.write_text(head + f"apps: [{{name: h, image: x:1, {bad}}}]\n")
+        with pytest.raises(templates.TemplateError, match=says):
+            templates._load(p)
+    p.write_text(  # a hash of nothing: refused unless the password is required
+        head.replace(", required: true", "")
+        + "apps: [{name: h, image: x:1, env: [{name: H, answer: pw, hash: bcrypt}]}]\n"
+    )
+    with pytest.raises(templates.TemplateError, match="needs a required password"):
+        templates._load(p)
