@@ -1,0 +1,24 @@
+id: navidrome
+name: Navidrome
+version: 1
+summary: Navidrome, your music collection from a network share, streamed to a browser or Subsonic apps.
+category: media
+tested: deployed
+notes: |
+  Choose your music: one of the cluster's network shares (read-only is fine). Its first
+  page creates the admin account. Phone apps that speak Subsonic connect to the same
+  address.
+questions:
+  - {id: music, kind: share, label: Music (a network share), required: true}
+  - {id: host, kind: host, label: Host name, help: "e.g. music.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 4533)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Its database and covers (GiB), default: 5}
+apps:
+  - name: navidrome
+    image: deluan/navidrome:0.65.0
+    ports: [{port: 4533, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /data, size: "{{size}}"}
+    mounts: [{claim: "{{music}}", path: /music, read_only: true}]
+    check: {port: 4533, path: /ping}

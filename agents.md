@@ -171,7 +171,13 @@ history.
   `scripts/live/k3s_templates.py`): passes**, Bedrock 1.26.71 joined over TCP 19132 with
   the copied world; the template is "deployed". The owner's client check is K35. Open
   (older than D116): the template form pre-fills the next free address from the pages'
-  cache, so two users deploying at once can name the same one. Next: T3 batches.
+  cache, so two users deploying at once can name the same one (fixed 2026-12-21: a typed
+  address is checked, owner's ask). **T3 first Home batch done (2026-12-21):** Minecraft
+  Java, AdGuard Home, Mosquitto, Mealie, LubeLogger, Audiobookshelf, Navidrome, Grafana,
+  ntfy, all deployed and reached live (`k3s_templates.py --batch`); a volume `owner`
+  step (never a pod-wide fsGroup: it would rewrite read-write NFS shares). Held back:
+  Node-RED (needs a settings file: a template `files` key), Luanti (no game in the
+  image). Next: the Work batch.
 
 - **Releases:** 0.6.4 is the latest (2026-12-08: a cluster's own health, D109: known k3s
   fixes applied by the app, charts failing reported, nodes running hot alerted; live-checked

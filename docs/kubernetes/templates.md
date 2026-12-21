@@ -35,16 +35,25 @@ Plex for media (tested end to end).
 | Websites | WordPress | Website and blog | A host name or MicroCloud address | Deployed, not checked end to end |
 | Files and productivity | Nextcloud | Files, calendar, contacts | A host name with HTTPS is best ([example](networking.md#example-nextcloud-at-a-name-with-a-padlock)); an admin password; minutes to install on first start | Deployed, not checked end to end |
 | Files and productivity | Paperless-ngx | Document archive | An admin password; optionally shares for documents and a scans folder | Deployed, not checked end to end |
+| Home life | LubeLogger | Your vehicles' mileage, fuel, services and running costs | Turn on its sign-in after deploying | Deployed, not checked end to end |
+| Home life | Mealie | Recipes, meal plans and shopping lists | Change its first sign-in at once | Deployed, not checked end to end |
 | Media | Immich | Photo library | 2 to 4 GiB of memory for its machine learning (on the CPU: no GPU yet); a volume or a writable share for uploads | Not yet tried |
 | Media | Jellyfin | Media server | A network share with your media. Software transcoding only (no GPU yet) | Deployed, not checked end to end |
 | Media | Plex | Media server | A network share with your media; a MicroCloud address; a claim token ([example below](#example-plex-with-your-nass-films)). Software transcoding only (no GPU yet) | **Tested end to end** (on an SMB share) |
+| Media | Audiobookshelf | Audiobooks and podcasts, your place kept on every device | A network share with your audiobooks | Deployed, not checked end to end |
+| Media | Navidrome | Your music, in a browser or Subsonic phone apps | A network share with your music | Deployed, not checked end to end |
 | Developer tools | Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet tried |
 | Monitoring | Uptime Kuma | Status page and monitoring | | Deployed, not checked end to end |
+| Monitoring | Grafana | Dashboards for your own data sources | An admin password | Deployed, not checked end to end |
+| Monitoring | ntfy | Push notifications to your phone, from scripts and microcloud-ui's alerts | | Deployed, not checked end to end |
 | Security and sign-in | Vaultwarden | Password manager (Bitwarden-compatible) | A host name with HTTPS your devices trust ([how](networking.md#web-addresses-and-https)) | Not yet tried |
+| Network | AdGuard Home | DNS for your network that blocks ads and trackers | A MicroCloud address (port 53); your router's DHCP pointed at it | Deployed, not checked end to end |
+| Home automation | Mosquitto | MQTT broker for your devices | A MicroCloud address (port 1883); your own network only (no password) | Deployed, not checked end to end |
 | Games | Minecraft Bedrock | A server for Minecraft's phone, tablet, Windows and console edition, new or with your existing world ([example below](#example-minecraft-bedrock-with-your-existing-world)) | A MicroCloud address (TCP 19132 to join, UDP 19140 to 19149 to play); accepting Minecraft's EULA. Community image (itzg) | Deployed, not checked end to end |
+| Games | Minecraft Java | A server for Minecraft's Java edition (PC and Mac), new or with your existing world | A MicroCloud address (port 25565); accepting Minecraft's EULA; memory for Java. Community image (itzg) | Deployed, not checked end to end |
 
-All of them use official images except Minecraft Bedrock: Mojang publishes no container
-image, so it uses the community's usual one, `itzg/minecraft-bedrock-server`.
+All of them use official images except the Minecraft servers: Mojang publishes no
+container images, so they use the community's usual ones, from itzg.
 
 **How big a cluster:** a rough guide, for one node (each node of a three-node cluster
 needs the same):
@@ -60,11 +69,15 @@ Transcoding video in software takes a lot of CPU: give media servers the bigger 
 **Details for your own apps:** PostgreSQL is reached in its stack as `postgresql:5432`
 with the password in the stack secret `postgresql-password`; MariaDB as `mariadb:3306`
 (`mariadb-password`, `mariadb-root-password`); Valkey with `valkey-password`. The images
-(apart from Minecraft Bedrock's) are each project's official ones: `postgres:18`, `mariadb:11.8` (LTS), `valkey/valkey:9`,
+(apart from Minecraft's) are each project's official ones: `postgres:18`, `mariadb:11.8` (LTS), `valkey/valkey:9`,
 `wordpress:7`, `nextcloud:35-apache`, `louislam/uptime-kuma:2`,
 `codeberg.org/forgejo/forgejo:15` (LTS), `vaultwarden/server:1.37.5`,
-`plexinc/pms-docker:public`, `jellyfin/jellyfin:12`, `ghcr.io/immich-app/immich-server:v3`
-and `ghcr.io/paperless-ngx/paperless-ngx:3.5`, with their databases.
+`plexinc/pms-docker:public`, `jellyfin/jellyfin:12`, `ghcr.io/immich-app/immich-server:v3`,
+`ghcr.io/paperless-ngx/paperless-ngx:3.5`, `adguard/adguardhome:v1.0.3`,
+`eclipse-mosquitto:2`, `ghcr.io/mealie-recipes/mealie:v3.33.0`,
+`ghcr.io/hargata/lubelogger:v1.7.5`, `ghcr.io/advplyr/audiobookshelf:2.39.0`,
+`deluan/navidrome:0.65.0`, `grafana/grafana:13.3` and `binwiederhier/ntfy:v2`, with their
+databases. Minecraft's are `itzg/minecraft-bedrock-server` and `itzg/minecraft-server`.
 
 ## Show only the categories you use
 
@@ -119,7 +132,7 @@ them, snapshot their volumes.
 
 ## Good to know
 
-- **Images** are each project's own official ones (except Minecraft Bedrock's), pinned to a major version (or an exact
+- **Images** are each project's own official ones (except Minecraft's), pinned to a major version (or an exact
   one where there's no major tag), never `latest`. **Update image** moves them on.
   Canonical publishes `ubuntu/*` images for PostgreSQL, MySQL and Valkey, with Ubuntu's
   security maintenance; edit the app to use one after checking its documentation (paths
@@ -133,6 +146,24 @@ them, snapshot their volumes.
 - **Per app:** Nextcloud upgrades one major version at a time. Vaultwarden: turn sign-ups
   off once your accounts exist. Immich reads existing photos read-only at `/mnt/photos`.
   WordPress and Uptime Kuma set up their admin account on their first page.
+- **Per app (newer templates):**
+  - **AdGuard Home:** set it up straight after deploying, at `http://<its address>:3000`
+    (the admin page on port 80): until then, anyone on your network who opens that page
+    can make its admin account. It sees every DNS query as coming from one of the
+    cluster's nodes, not from each device, so per-device statistics and rules don't work.
+  - **Mosquitto** takes connections without a password: keep it on your own network,
+    never forward it from the internet.
+  - **Mealie** starts with the sign-in `changeme@example.com` / `MyPassword`: change both
+    at once.
+  - **LubeLogger** is open to anyone who can reach it until you turn on its sign-in
+    (**Settings → Enable Authentication**); after a restart you sign in again.
+  - **ntfy** is open to anyone who finds it unless you tick **Only signed-in users**;
+    then add users from a [shell in its pod](apps.md#open-a-shell-in-a-pod):
+    `ntfy user add --role=admin <name>`. To send microcloud-ui's alerts there, make a
+    cluster channel ([alerts](../ALERTS.md)), with a user's access token if it's private.
+  - **Grafana** sets the admin password on its first start only: change it later in
+    Grafana.
+  - **Minecraft Java:** see [below](#minecraft-java).
 - **No health checks on Nextcloud and Paperless:** their first start installs or migrates
   for minutes before they answer, and a check would restart them part-way.
 - **Shares and file owners:** Jellyfin and Immich run as root, so on an NFS export with
@@ -284,6 +315,31 @@ kubeconfig](access.md#your-own-kubeconfig):
 the app's page shows it under **Pods**. Then **Edit** the app so **World name** matches
 the folder, and save: the app restarts with it. To replace the world the server is
 running, have everyone leave first: the server saves its loaded world when it stops.
+
+## Minecraft Java
+
+The Java edition (PC and Mac) has its own template, which works like
+[Bedrock's](#example-minecraft-bedrock-with-your-existing-world): the same licence to
+accept, the community image, a new world or an old server's files copied in once, and
+letting go of the share afterwards. What's different:
+
+- **Players connect on port 25565 only** (TCP): in Minecraft, **Multiplayer → Add
+  Server**, the address.
+- **Its files:** the world is a folder named after it at the top level (`world/`, no
+  `worlds/`), with `server.properties`, `ops.json` and `whitelist.json` beside it. A Paper
+  or Spigot server also has `world_nether/` and `world_the_end/`: copy those too. It runs
+  the plain (vanilla) server, so plugins and mods don't come across.
+- **Copy these answers from your old `server.properties`:** **World name** (`level-name`),
+  **Server description** (`motd`), **Game mode** (`gamemode`), **Difficulty**
+  (`difficulty`) and **Most players at once** (`max-players`).
+- **The whitelist:** names typed under **Only these players may join** turn it on and are
+  added. Left empty, the copied `whitelist.json` and its `white-list` setting are kept as
+  they were.
+- **Memory:** Java needs the heap you give (2G by default) plus about 1 GiB on the node.
+  A Small node is enough for a few players; give a big world or many players Medium.
+- **It updates itself:** every start runs the latest Minecraft release, which upgrades
+  the world for good. [Snapshot its volume](storage.md#snapshots) before restarting after
+  an update.
 
 ## Your own apps
 

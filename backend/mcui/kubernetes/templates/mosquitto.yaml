@@ -1,0 +1,20 @@
+id: mosquitto
+name: Mosquitto
+version: 1
+summary: Eclipse Mosquitto 2, an MQTT broker for your home automation devices.
+category: home-automation
+tested: deployed
+notes: |
+  Devices connect to its MicroCloud address on port 1883. It takes connections without
+  a password (Mosquitto's own no-authentication setup) and keeps no messages over a
+  restart: keep it on your own network, never forward it from the internet. Other apps in
+  the stack reach it as mosquitto:1883.
+questions:
+  - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
+apps:
+  - name: mosquitto
+    image: eclipse-mosquitto:2
+    command: ["/usr/sbin/mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    ports: [{port: 1883, protocol: TCP, name: mqtt, public: true}]
+    address: "{{address}}"
+    check: {tcp: 1883}

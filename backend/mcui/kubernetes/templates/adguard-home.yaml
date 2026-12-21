@@ -1,0 +1,29 @@
+id: adguard-home
+name: AdGuard Home
+version: 1
+summary: AdGuard Home 1.0, a DNS server that blocks ads and trackers for your whole network.
+category: network
+tested: deployed
+notes: |
+  It answers DNS on port 53 (UDP and TCP) at its MicroCloud address. Set it up straight
+  after deploying: until then, anyone on your network who opens the setup page can make
+  the admin account. Open http://<address>:3000: keep its DNS on port 53, and put the admin page on
+  port 80; the setup makes the admin account. Then point your router's DHCP (or a
+  device) at the address for DNS. It sees every query as coming from one of the
+  cluster's nodes, not from each device, so per-device statistics and rules don't work.
+questions:
+  - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
+  - {id: size, kind: size, label: Its settings and query log (GiB), default: 2}
+apps:
+  - name: adguard-home
+    image: adguard/adguardhome:v1.0.3
+    # its settings and data at the volume's top (the image's own folder holds the program;
+    # it makes no folders of its own: live, 2026-12-21)
+    args: ["--no-check-update", "-c", "/opt/adguardhome/data/AdGuardHome.yaml", "-w", "/opt/adguardhome/data"]
+    ports:
+      - {port: 53, protocol: UDP, name: dns, public: true}
+      - {port: 53, protocol: TCP, name: dns-tcp, public: true}
+      - {port: 3000, protocol: TCP, name: setup, public: true}
+      - {port: 80, protocol: TCP, name: admin, public: true}
+    address: "{{address}}"
+    volume: {path: /opt/adguardhome/data, size: "{{size}}"}

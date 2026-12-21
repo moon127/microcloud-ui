@@ -1,0 +1,28 @@
+id: grafana
+name: Grafana
+version: 1
+summary: Grafana 13, dashboards for your own data sources (Prometheus, databases, and more).
+category: monitoring
+tested: deployed
+notes: |
+  Sign in as admin with the password you give here. It's set on the first start only:
+  change it later in Grafana itself. Add your data sources in its
+  settings; PostgreSQL or MariaDB in the same stack are reached by their app names.
+  microcloud-ui's own charts don't need it.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. dashboards.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 3000)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: admin_password, kind: password, label: Admin password, required: true}
+  - {id: size, kind: size, label: Its dashboards and settings (GiB), default: 2}
+apps:
+  - name: grafana
+    image: grafana/grafana:13.3
+    env:
+      - {name: GF_SECURITY_ADMIN_PASSWORD, answer: admin_password}
+      - {name: GF_SERVER_ROOT_URL, value: "https://{{host}}/", when: _tls}
+    ports: [{port: 3000, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    # Grafana runs as its own user (472): its new volume is made over to it first
+    volume: {path: /var/lib/grafana, size: "{{size}}", owner: "472:0"}
+    check: {port: 3000, path: /api/health}

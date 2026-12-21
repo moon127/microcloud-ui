@@ -279,7 +279,11 @@ class Controller:
         A preview only looks (``hold=False``): held, its own deploy would skip it (live)."""
         async with self.k3s._pick_lock:
             now = time.monotonic()
-            held = {a: t for a, t in self._held.get(project, {}).items() if now - t < HELD}
+            # the live record, pruned in place: a copy written back after the awaits below
+            # would bring back a hold another step ended meanwhile (review)
+            held = self._held.setdefault(project, {})
+            for a in [a for a, t in held.items() if now - t >= HELD]:
+                del held[a]
             try:
                 services = (await self.k3s.stacks.client(project).get("/api/v1/services")).get(
                     "items"
@@ -292,7 +296,6 @@ class Controller:
             )
             if got and hold:
                 held[got] = now
-            self._held[project] = held
             self._next.pop(project, None)  # the pages' next free has moved on
             return got
 
@@ -366,6 +369,9 @@ class Controller:
             return state
         ours = {_tag(lb, TAG_UID): lb for lb in lbs if _tag(lb, TAG_CLUSTER) == project}
         wants = wanted(services, row["web_address"] if row.get("web") else None)
+        held = self._held.get(project, {})
+        for w in wants:  # a deploy's chosen address, now its Service's: no longer held
+            held.pop(w.requested, None)
         on = pods_on(slices.get("items") or [])
         # gone first: a re-made Service asking for its old address finds it free (review)
         live = {w.uid for w in wants if not w.why}

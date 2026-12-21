@@ -281,7 +281,10 @@ async def test_template_categories(tmp_path):
         assert [x["id"] for x in cats] == list(CATEGORIES)  # the gallery's order
         assert not any(x["hidden"] for x in cats)  # all shown at first
         media = next(x for x in cats if x["id"] == "media")
-        assert (media["name"], media["templates"]) == ("Media", 3)
+        from mcui.kubernetes.templates import catalogue
+
+        count = sum(t.category == "media" for t in catalogue().values())
+        assert (media["name"], media["templates"]) == ("Media", count) and count >= 3
         r = await c.put(url, json={"hidden": ["media", "games", "media"]}, headers=h)
         assert [x["id"] for x in r.json()["categories"] if x["hidden"]] == ["media", "games"]
         r = await c.put(url, json={"hidden": ["toys"]}, headers=h)

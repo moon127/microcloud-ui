@@ -21,20 +21,20 @@ The owner's go-ahead, 2026-12-21: "+1 to implement". Towards **0.10.0**. Users' 
 
 ## Categories
 
-| id | Name | Home | Work | Today's templates |
+| id | Name | Home | Work | Templates (2026-12-21) |
 |---|---|---|---|---|
 | `building-blocks` | Building blocks | ✓ | ✓ | PostgreSQL, MariaDB, Valkey |
 | `websites` | Websites | | ✓ | WordPress |
 | `productivity` | Files and productivity | ✓ | ✓ | Nextcloud, Paperless-ngx |
-| `home-life` | Home life | ✓ | | |
-| `media` | Media | ✓ | | Plex, Jellyfin, Immich |
+| `home-life` | Home life | ✓ | | Mealie, LubeLogger |
+| `media` | Media | ✓ | | Plex, Jellyfin, Immich, Audiobookshelf, Navidrome |
 | `developer` | Developer tools | | ✓ | Forgejo |
-| `monitoring` | Monitoring | ✓ | ✓ | Uptime Kuma |
+| `monitoring` | Monitoring | ✓ | ✓ | Uptime Kuma, Grafana, ntfy |
 | `security` | Security and sign-in | ✓ | ✓ | Vaultwarden |
 | `communication` | Communication | | ✓ | |
-| `network` | Network | ✓ | | |
-| `home-automation` | Home automation | ✓ | | |
-| `games` | Games | ✓ | | |
+| `network` | Network | ✓ | | AdGuard Home |
+| `home-automation` | Home automation | ✓ | | Mosquitto |
+| `games` | Games | ✓ | | Minecraft Bedrock, Minecraft Java |
 
 ## Steps
 
@@ -55,7 +55,7 @@ say-so):
 
 | Batch | Templates |
 |---|---|
-| Home | Minecraft Java, Luanti, AdGuard Home, Mosquitto, Node-RED, Mealie, LubeLogger, Audiobookshelf, Navidrome, Grafana, ntfy |
+| Home (built 2026-12-21) | Minecraft Java, AdGuard Home, Mosquitto, Mealie, LubeLogger, Audiobookshelf, Navidrome, Grafana, ntfy. **Held back:** Node-RED (its editor runs code and has no password without a settings file, which templates can't carry yet: a `files` key first), Luanti (the image ships no game since Minetest Game was unbundled: a game to install first) |
 | Work | Ghost, Umami, Woodpecker CI, a container registry, code-server, Keycloak, Mattermost, BookStack, n8n, Vikunja |
 | The rest | MongoDB, RabbitMQ, NATS, Garage; a static site; Stirling-PDF, Syncthing, FreshRSS, Karakeep, Collabora Online; Actual Budget, Grocy; Kavita, Calibre-Web; JupyterLab; Prometheus, Gatus, Healthchecks; Authentik, Pocket ID; Matrix; Pi-hole, Unbound; Zigbee2MQTT, ESPHome; Terraria, Valheim, Factorio; Traccar, TeslaMate, evcc |
 

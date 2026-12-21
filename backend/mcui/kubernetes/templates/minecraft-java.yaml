@@ -1,0 +1,46 @@
+id: minecraft-java
+name: Minecraft Java
+version: 1
+summary: A Minecraft Java Edition server on a MicroCloud address, new or started from an existing server's world.
+category: games
+tested: deployed
+community: itzg (not Mojang or Microsoft)
+notes: |
+  It downloads Mojang's Java server on every start (the latest release). Players connect
+  to its address on port 25565. To bring an existing server, put its files (the world
+  folder, server.properties, ops.json, whitelist.json) in a folder on a network share and
+  choose it below: they're copied into the new volume once, before the first start. Add
+  the share at that folder itself: its top level is what's copied. The answers below
+  still set the world name, game mode, difficulty and most players: give your old
+  server's. The node needs memory for the Java heap below, plus about 1 GiB.
+questions:
+  - {id: eula, kind: agree, label: "I accept the Minecraft End User License Agreement", link: "https://www.minecraft.net/en-us/eula", help: "Running the server means accepting it."}
+  - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
+  - {id: world, kind: share, label: "Start from an existing server's files (a network share)", help: "copied in once; the share isn't changed"}
+  - {id: motd, kind: text, label: Server description, default: A Minecraft server on MicroCloud, required: true}
+  - {id: level, kind: text, label: "World name (its folder)", default: world, required: true}
+  - {id: mode, kind: text, label: "Game mode (survival, creative, adventure or spectator)", default: survival, required: true}
+  - {id: difficulty, kind: text, label: "Difficulty (peaceful, easy, normal or hard)", default: easy, required: true}
+  - {id: max_players, kind: text, label: Most players at once, default: "10", required: true}
+  - {id: whitelist, kind: text, label: "Only these players may join (names, comma-separated; empty: anyone)"}
+  - {id: memory, kind: text, label: "Java heap (e.g. 2G)", default: 2G, required: true}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its worlds and settings (GiB), default: 10}
+apps:
+  - name: minecraft-java
+    image: itzg/minecraft-server:2026.12.0
+    env:
+      - {name: EULA, value: "TRUE"}  # only reached once the user ticked eula
+      - {name: MOTD, value: "{{motd}}"}
+      - {name: LEVEL, value: "{{level}}"}
+      - {name: MODE, value: "{{mode}}"}
+      - {name: DIFFICULTY, value: "{{difficulty}}"}
+      - {name: MAX_PLAYERS, value: "{{max_players}}"}
+      - {name: ENABLE_WHITELIST, value: "true", when: whitelist}
+      - {name: WHITELIST, value: "{{whitelist}}", when: whitelist}
+      - {name: MEMORY, value: "{{memory}}"}
+      - {name: TZ, value: "{{tz}}"}
+    ports: [{port: 25565, protocol: TCP, name: game, public: true}]
+    address: "{{address}}"
+    volume: {path: /data, size: "{{size}}", seed: "{{world}}"}
+    # no health check: every start downloads Mojang's server first

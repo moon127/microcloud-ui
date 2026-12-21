@@ -1,0 +1,22 @@
+id: lubelogger
+name: LubeLogger
+version: 1
+summary: LubeLogger, a log of your vehicles' mileage, fuel, services and running costs.
+category: home-life
+tested: deployed
+notes: |
+  Anyone who can open it can use it until you turn on its sign-in (Settings, then
+  Enable Authentication) and make a password. Its sign-in keys aren't kept over a
+  restart, so you sign in again after one.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. garage.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8080)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Its records and documents (GiB), default: 2}
+apps:
+  - name: lubelogger
+    image: ghcr.io/hargata/lubelogger:v1.7.5
+    ports: [{port: 8080, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /App/data, size: "{{size}}"}
+    check: {tcp: 8080}

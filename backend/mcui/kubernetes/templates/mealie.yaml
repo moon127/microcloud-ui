@@ -1,0 +1,28 @@
+id: mealie
+name: Mealie
+version: 1
+summary: Mealie 3, recipes, meal plans and shopping lists for the household.
+category: home-life
+tested: deployed
+notes: |
+  Sign in first as changeme@example.com with the password MyPassword, then change both
+  at once. It imports a recipe from a web page's address. Sign-ups are off: invite your
+  household from its settings.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. recipes.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 9000)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its recipes and pictures (GiB), default: 5}
+apps:
+  - name: mealie
+    image: ghcr.io/mealie-recipes/mealie:v3.33.0
+    env:
+      - {name: ALLOW_SIGNUP, value: "false"}
+      - {name: TZ, value: "{{tz}}"}
+      - {name: BASE_URL, value: "https://{{host}}", when: _tls}
+      - {name: BASE_URL, value: "http://{{host}}", when: host, unless: _tls}
+    ports: [{port: 9000, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /app/data, size: "{{size}}"}
+    check: {tcp: 9000}

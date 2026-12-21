@@ -1,0 +1,36 @@
+id: ntfy
+name: ntfy
+version: 1
+summary: ntfy 2, push notifications to your phone from scripts, apps and microcloud-ui's own alerts.
+category: monitoring
+tested: deployed
+notes: |
+  Phones subscribe to a topic with the ntfy app, pointed at this server. Tick "Only
+  signed-in users" to keep strangers from reading or sending: then add users from a
+  shell in its pod (ntfy user add --role=admin <name>). microcloud-ui can send its
+  alerts here: a cluster channel on Settings, Notifications (with a user's access token
+  when it's private).
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. ntfy.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 80)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: private, kind: bool, label: Only signed-in users may read or send}
+  - {id: size, kind: size, label: Its message cache and attachments (GiB), default: 2}
+apps:
+  - name: ntfy
+    image: binwiederhier/ntfy:v2
+    args: ["serve"]
+    env:
+      - {name: NTFY_BASE_URL, value: "https://{{host}}", when: _tls}
+      - {name: NTFY_BASE_URL, value: "http://{{host}}", when: host, unless: _tls}
+      # on an address: its own (attachments need a base URL; review)
+      - {name: NTFY_BASE_URL, value: "http://{{address}}", when: address, unless: host}
+      - {name: NTFY_BEHIND_PROXY, value: "true", when: host}
+      - {name: NTFY_CACHE_FILE, value: /var/lib/ntfy/cache.db}
+      - {name: NTFY_ATTACHMENT_CACHE_DIR, value: /var/lib/ntfy/attachments}
+      - {name: NTFY_AUTH_FILE, value: /var/lib/ntfy/user.db, when: private}
+      - {name: NTFY_AUTH_DEFAULT_ACCESS, value: deny-all, when: private}
+    ports: [{port: 80, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /var/lib/ntfy, size: "{{size}}"}
+    check: {port: 80, path: /v1/health}

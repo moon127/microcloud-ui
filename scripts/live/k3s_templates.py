@@ -219,6 +219,8 @@ def run(c: httpx.Client, args: argparse.Namespace, data: Path, guard: common.Gua
         5 * 60,
     )
     done.append("an old server's files on claim filler-data")
+    if args.batch:
+        return done + run_batch(c, args, guard, kube)
 
     answers = {"eula": True, "world": "filler-data", "level_name": WORLD, "size": 2}
     tbody = {"stack": STACK, "answers": answers}
@@ -291,6 +293,94 @@ def run(c: httpx.Client, args: argparse.Namespace, data: Path, guard: common.Gua
     if MARK not in left:
         raise Fail("the world went with the seed")
     done.append("a restart copied nothing; an edit let go of the claim, the world kept")
+    return done
+
+
+# T3's first batch (D116): each deployed with the least it needs, ready, reached on its
+# MicroCloud address where it has one, then deleted with its volumes
+BATCH = ["minecraft-java", "adguard-home", "mosquitto", "mealie", "lubelogger",
+         "audiobookshelf", "navidrome", "grafana", "ntfy"]  # fmt: skip
+
+
+def least_answers(card: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for q in card["questions"]:
+        k = q["kind"]
+        if k == "agree":
+            out[q["id"]] = True
+        elif k == "share" and q["required"]:
+            out[q["id"]] = "filler-data"  # a claim of the stack stands in for a NAS share
+        elif k == "password":
+            out[q["id"]] = f"pw-{secrets.token_hex(8)}"
+        elif k == "bool" and q["id"] == "public":
+            out[q["id"]] = True  # on the address, to be reached from here
+        elif k == "size":
+            out[q["id"]] = 1
+    return out
+
+
+def reached(address: str, port: int) -> bool:
+    with contextlib.suppress(OSError), socket.create_connection((address, port), timeout=5):
+        return True
+    return False
+
+
+def run_batch(
+    c: httpx.Client, args: argparse.Namespace, guard: common.Guard, kube: Path
+) -> list[str]:
+    done: list[str] = []
+    try:
+        return batch(c, args, guard, done)
+    except Fail as e:  # what passed, and what the failing one said, before the teardown
+        info = ""
+        with contextlib.suppress(Fail):
+            info = kubectl(kube, "get", "pods", "-o", "wide")
+            info += kubectl(kube, "describe", "pods")[-2500:]
+            for pod in kubectl(kube, "get", "pods", "-o", "name").split():
+                info += f"\n--- {pod}\n" + kubectl(kube, "logs", pod, "--tail", "30")
+        raise Fail(f"{e}\n  passed: {done}\n{info}") from e
+
+
+def batch(
+    c: httpx.Client, args: argparse.Namespace, guard: common.Guard, done: list[str]
+) -> list[str]:
+    cards = {t["id"]: t for t in ok(c.get(f"{K}/templates"), "templates")}
+    for tid in BATCH:
+        card = cards[tid]
+        body = {"stack": STACK, "answers": least_answers(card)}
+        got = ok(c.post(f"{K}/templates/{tid}/deploy", json=body), f"deploy {tid}")
+        if got["failed"]:
+            raise Fail(f"{tid}: {got['failed']}")
+        start = time.monotonic()
+        for name in got["deployed"]:
+            until(f"{tid}'s {name} ready", lambda n=name: watched(guard, c, n), 15 * 60)
+        how = "ready"
+        for name in got["deployed"]:
+            form = ok(c.get(f"{K}/apps/{STACK}/{name}"), name)["form"]
+            # a setup page first (AdGuard Home answers DNS only once it's set up; review)
+            pub = [p for p in form["ports"] if p["public"] and p["protocol"] == "TCP"]
+            tcp = [p["port"] for p in sorted(pub, key=lambda p: p.get("name") != "setup")]
+            if tcp:
+                until(f"{tid} on {tcp[0]}", lambda p=tcp[0]: reached(args.service_address, p), 600)
+                how = f"ready, TCP {tcp[0]} reached on its address"
+        done.append(f"{tid}: {how} ({time.monotonic() - start:.0f} s)")
+        for name in got["deployed"]:
+            ok(
+                c.delete(f"{K}/apps/{STACK}/{name}", params={"keep_volume": False}),
+                f"delete {name}",
+            )
+        for name in got["deployed"]:
+            until(
+                f"{name} gone",
+                lambda n=name: c.get(f"{K}/apps/{STACK}/{n}").status_code == 404,
+                600,
+            )
+
+        def address_free() -> bool:
+            svc = ok(c.get(f"{K}/addresses"), "addresses")["services"]
+            return not [x for x in svc if x.get("namespace") == STACK]
+
+        until("its address free again", address_free, 600, 10)
     return done
 
 
@@ -386,6 +476,7 @@ def main() -> None:
     ap.add_argument("--service-address", required=True)
     ap.add_argument("--network", default="legacy-infra")
     ap.add_argument("--pool", default="")
+    ap.add_argument("--batch", action="store_true", help="T3's first batch, not Bedrock's seeding")
     args = ap.parse_args()
     if (m := common.osd_max()) >= common.START_BELOW:
         raise SystemExit(f"an OSD is {m:.1f}% full: not starting above {common.START_BELOW}%")

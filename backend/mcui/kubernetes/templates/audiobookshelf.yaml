@@ -1,0 +1,29 @@
+id: audiobookshelf
+name: Audiobookshelf
+version: 1
+summary: Audiobookshelf 2, audiobooks and podcasts from a network share, with your place kept on every device.
+category: media
+tested: deployed
+notes: |
+  Choose your audiobooks: one of the cluster's network shares (read-only is fine). Its
+  first page creates the admin account; add a library from /audiobooks. Podcasts it
+  downloads need a share it can write to, or go on its own volume.
+questions:
+  - {id: books, kind: share, label: Audiobooks (a network share), required: true}
+  - {id: podcasts, kind: share, label: "Podcasts on a network share (read-write; optional)"}
+  - {id: host, kind: host, label: Host name, help: "e.g. books.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 80)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: "Its settings, covers and progress (GiB)", default: 5}
+apps:
+  - name: audiobookshelf
+    image: ghcr.io/advplyr/audiobookshelf:2.39.0
+    env:
+      - {name: METADATA_PATH, value: /config/metadata}
+    ports: [{port: 80, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /config, size: "{{size}}"}
+    mounts:
+      - {claim: "{{books}}", path: /audiobooks, read_only: true}
+      - {claim: "{{podcasts}}", path: /podcasts, when: podcasts}
+    check: {tcp: 80}

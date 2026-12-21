@@ -274,7 +274,8 @@ async def test_routes(svc, k8s):  # noqa: F811
 
         svc.store.set_setting(switch.HIDDEN, ["media"])
         listed = (await c.get(f"{base}/templates")).json()
-        assert {t["id"] for t in listed if t["hidden"]} == {"plex", "jellyfin", "immich"}
+        media = {t.id for t in templates.catalogue().values() if t.category == "media"}
+        assert {t["id"] for t in listed if t["hidden"]} == media >= {"plex", "jellyfin", "immich"}
         svc.store.set_setting(switch.HIDDEN, [])
         r = await c.post(f"{base}/templates/wordpress/preview", json=body, headers=h)
         assert r.status_code == 200, r.text

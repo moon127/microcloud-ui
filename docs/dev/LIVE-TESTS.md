@@ -269,6 +269,7 @@ Switch it on (Settings, as [`../KUBERNETES.md`](../KUBERNETES.md) says), in an u
 | K33 | (0.6.0) Settings: switch Kubernetes on, then off; make a cluster and try to switch it off; upgrade an install that had `features = ["k3s"]`, with Experimental features switched off on Settings and left out of a channel, and an open Kubernetes alert acknowledged | On: the menu entry at once, its pages; off: gone, `/api/kubernetes/clusters` 404; refused while the cluster exists, naming its project; the upgraded install has it on, with a warning to take the line out; Kubernetes switched off and left out of that channel too; the alert still open and acknowledged, under Kubernetes, not sent again |
 | K34 | (0.6.2) A cluster with an app; load it (e.g. `kubectl exec` a busy loop, or an app with a 64Mi limit that fills its memory); wait a minute | **What pods use** lists it first with the right figures (`kubectl top pods`), flagged over its request or near its limit; the app's **Use over time** draws its pods; a viewer sees the stack's pods named, the cluster's own namespaces only as totals |
 | K35 | (D116) Minecraft Bedrock from its template on a MicroCloud address, started from your old server's files on a NAS share (or a new world); join from a phone or Windows by the address, port 19132; play a minute with two players; untick **Keep mounting** and restart | The world (and its name) is yours, not a new one; both players in and moving (each on a UDP port of 19140 to 19149); after the restart, the world as you left it. The session checked everything short of a client (below, 2026-12-21) |
+| K36 | (D116) The first Home batch, each from its template: AdGuard Home as your devices' DNS for a day; Mosquitto with a device publishing; Mealie importing a recipe; LubeLogger with a fill-up; Audiobookshelf and Navidrome on your NAS's shares; Grafana with a data source; ntfy on your phone, then as an alert channel; Minecraft Java with your world | Each does its job; the session deployed and reached each (above, 2026-12-21) |
 | K28 | A small one-node cluster: add a worker, deploy an app with two replicas; remove the worker; (with the headroom) make a one-node cluster highly available | The worker Ready with no control-plane role, a pod on it; removed: drained, gone from `kubectl get nodes` and LXD; HA: three servers, etcd three members, the API's load balancer on all three |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
@@ -293,6 +294,16 @@ and the real browser on your own install, is yours. **Your OSDs run near full: c
 | CM8 | After CM1, put the previous release back (bundle or image), then 0.7.0 again | The old one refuses the database (0.6.5 restarts with a traceback, as DEPLOY says); 0.7.0 starts again with everything as it was |
 
 ## Already verified live by the session (for reference)
+
+App templates, the first Home batch (2026-12-21, D116, `k3s_templates.py --batch`, a
+one-node cluster in `mcui-test`; OSDs at 61%, everything removed after): passes. Each
+deployed with the least it needs (a stack claim standing in for a NAS share), Ready, and
+reached from the Mac on its MicroCloud address, then deleted: Minecraft Java (25565, 97 s),
+AdGuard Home (setup on 3000, 23 s), Mosquitto (1883, 14 s), Mealie (9000, 69 s), LubeLogger
+(8080, 32 s), Audiobookshelf (80, 42 s), Navidrome (4533, 39 s), Grafana (3000, 160 s, its
+volume made over to user 472) and ntfy (80, 21 s). The first run found AdGuard Home
+doesn't make its own folders (its settings now at the volume's top). Using each is the
+owner's (K36).
 
 App templates (2026-12-21, D116, `scripts/live/k3s_templates.py`, a one-node k3s cluster
 in `mcui-test` through a scratch app; OSDs at 61%, everything removed after): passes.

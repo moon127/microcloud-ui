@@ -695,6 +695,9 @@ async def test_an_address_chosen_for_a_deploy_is_held():
     # a preview only looks: its deploy, straight after, gets the same one (live, D116)
     assert await ctl.choose("web", "ovn1", hold=False) == "192.0.2.13"
     assert await ctl.choose("web", "ovn1") == "192.0.2.13"
+    live = ctl._held["web"]  # the record itself, not a copy put back (review)
+    await ctl.choose("web", "ovn1", hold=False)
+    assert ctl._held["web"] is live
     ctl.release("web", "192.0.2.13")  # its deploy made nothing: free again
     assert await ctl.choose("web", "ovn1") == "192.0.2.13"
 
@@ -755,3 +758,17 @@ async def test_a_typed_address_is_checked():
     ctl._held["web"] = {"192.0.2.10": __import__("time").monotonic()}
     assert await ctl.taken("web", "192.0.2.10", ("shop", "web-public")) == ""
     assert "192.0.2.10" not in ctl._held["web"]
+
+
+async def test_a_hold_ends_when_its_service_asks(cluster, k8s):  # noqa: F811
+    """A deploy's chosen address is held only until its Service asks for it: deleted
+    after, the address is free at once (review, D116 T3: one-address pools)."""
+    from mcui.kubernetes.apps import ADDRESS_ANNOTATION
+
+    k, ops = cluster
+    await k.add_pool("UP", "203.0.113.16/29", "services", "", "admin")
+    k.lbs._held["web"] = {"203.0.113.17": __import__("time").monotonic()}
+    ann = {ADDRESS_ANNOTATION: "203.0.113.17"}
+    k8s.objects[f"{SVC}/web-public"] = lb_service("web-public", "u1", annotations=ann)
+    await k.lbs.sync("web")
+    assert "203.0.113.17" not in k.lbs._held["web"]
