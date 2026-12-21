@@ -27,7 +27,8 @@ Every card says two things:
 Web apps open at the **Reached at** address on the app's page, once it says **Ready**.
 
 **Where to start:** Uptime Kuma for a first app (one container, nothing to answer), and
-Plex for media (tested end to end).
+Plex for media (tested end to end). For a small team: Mattermost, BookStack and Ghost,
+then Keycloak last, to sign in to them all.
 
 | Category | Template | What it is | Needs | Tried |
 |---|---|---|---|---|
@@ -79,22 +80,41 @@ Transcoding video in software takes a lot of CPU: give media servers the bigger 
 
 **Details for your own apps:** PostgreSQL is reached in its stack as `postgresql:5432`
 with the password in the stack secret `postgresql-password`; MariaDB as `mariadb:3306`
-(`mariadb-password`, `mariadb-root-password`); Valkey with `valkey-password`. The images
-(apart from Minecraft's and BookStack's) are each project's official ones: `postgres:18`, `mariadb:11.8` (LTS), `valkey/valkey:9`,
-`wordpress:7`, `nextcloud:35-apache`, `louislam/uptime-kuma:2`,
-`codeberg.org/forgejo/forgejo:15` (LTS), `vaultwarden/server:1.37.5`,
-`plexinc/pms-docker:public`, `jellyfin/jellyfin:12`, `ghcr.io/immich-app/immich-server:v3`,
-`ghcr.io/paperless-ngx/paperless-ngx:3.5`, `adguard/adguardhome:v1.0.3`,
-`eclipse-mosquitto:2`, `ghcr.io/mealie-recipes/mealie:v3.33.0`,
-`ghcr.io/hargata/lubelogger:v1.7.5`, `ghcr.io/advplyr/audiobookshelf:2.39.0`,
-`deluan/navidrome:0.65.0`, `grafana/grafana:13.3`, `binwiederhier/ntfy:v2`, `ghost:6`,
-`ghcr.io/umami-software/umami:3.5.1`, `codercom/code-server:4.151.0`,
-`quay.io/keycloak/keycloak:26.8`, `mattermost/mattermost-team-edition:11.11`,
-`n8nio/n8n:2.50.17` and `vikunja/vikunja:2.9.1`, with their databases
-(`mysql:8.4`, `postgres:18`, `mariadb:11.8`). BookStack's is
-`lscr.io/linuxserver/bookstack`. Minecraft's are `itzg/minecraft-bedrock-server:2026.12.1` and
-`itzg/minecraft-server:2026.12.0`: the image is pinned, but each start downloads Mojang's
-latest server.
+(`mariadb-password`, `mariadb-root-password`); Valkey with `valkey-password`. The images, each pinned to a major version or an exact one, never `latest`. The
+Minecraft images are pinned, but each start downloads Mojang's latest server.
+
+| Template | Images | Whose |
+|---|---|---|
+| MariaDB | `mariadb:11.8` | official |
+| PostgreSQL | `postgres:18` | official |
+| Valkey | `valkey/valkey:9` | official |
+| Ghost | `ghost:6`, `mysql:8.4` | official |
+| Umami | `ghcr.io/umami-software/umami:3.5.1`, `postgres:18` | official |
+| WordPress | `mariadb:11.8`, `wordpress:7` | official |
+| BookStack | `lscr.io/linuxserver/bookstack:v26.12.1-ls306`, `mariadb:11.8` | community (linuxserver.io) |
+| Nextcloud | `mariadb:11.8`, `nextcloud:35-apache`, `valkey/valkey:9` | official |
+| Paperless-ngx | `apache/tika:3.3.1.0`, `ghcr.io/paperless-ngx/paperless-ngx:3.5`, `gotenberg/gotenberg:8`, `postgres:17`, `valkey/valkey:9` | official |
+| Vikunja | `vikunja/vikunja:2.9.1` | official |
+| LubeLogger | `ghcr.io/hargata/lubelogger:v1.7.5` | official |
+| Mealie | `ghcr.io/mealie-recipes/mealie:v3.33.0` | official |
+| Audiobookshelf | `ghcr.io/advplyr/audiobookshelf:2.39.0` | official |
+| Immich | `ghcr.io/immich-app/immich-machine-learning:v3`, `ghcr.io/immich-app/immich-server:v3`, `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0`, `valkey/valkey:9` | official |
+| Jellyfin | `jellyfin/jellyfin:12` | official |
+| Navidrome | `deluan/navidrome:0.65.0` | official |
+| Plex | `plexinc/pms-docker:public` | official |
+| code-server | `codercom/code-server:4.151.0` | official |
+| Forgejo | `codeberg.org/forgejo/forgejo:15`, `postgres:17` | official |
+| n8n | `n8nio/n8n:2.50.17` | official |
+| Grafana | `grafana/grafana:13.3` | official |
+| ntfy | `binwiederhier/ntfy:v2` | official |
+| Uptime Kuma | `louislam/uptime-kuma:2` | official |
+| Keycloak | `postgres:18`, `quay.io/keycloak/keycloak:26.8` | official |
+| Vaultwarden | `vaultwarden/server:1.37.5` | official |
+| Mattermost | `mattermost/mattermost-team-edition:11.11`, `postgres:18` | official |
+| AdGuard Home | `adguard/adguardhome:v1.0.3` | official |
+| Mosquitto | `eclipse-mosquitto:2` | official |
+| Minecraft Bedrock | `itzg/minecraft-bedrock-server:2026.12.1` | community (itzg) |
+| Minecraft Java | `itzg/minecraft-server:2026.12.0` | community (itzg) |
 
 ## Show only the categories you use
 
@@ -117,6 +137,11 @@ template through the API. To limit who can deploy, use project access
 A category added in a later release is shown until you hide it.
 
 ## Deploy one
+
+**Claim it before you share it.** Several apps give their admin account to whoever opens
+them first (Ghost, Mattermost, n8n, AdGuard Home), or start with a known password
+(Umami, BookStack, Mealie). Open each one as soon as it's **Ready** and make it yours:
+success is seeing the app, signed in as yourself.
 
 1. On a ready cluster's **Apps** tab, choose **From a template**, then **Use it** on one.
 2. Answer its questions:
@@ -294,7 +319,7 @@ mounted, so the server won't start while the NAS is away, and the share can't be
 **Why the address matters.** During the handshake, the server tells each player which
 address and UDP port to play on. It gives its MicroCloud address, which players on your
 own network can reach. That address is also written into the app's `SERVER_UDP_PORTS`
-variable (**Edit** the app: it's with its other variables): if you change the app's
+variable (**Edit** the app, under **Environment**): if you change the app's
 address later, change that too. If players can join but not play, something between
 them and the server is blocking UDP 19140 to 19149. Ten ports are set aside; more
 players than that at once may not all get on.
@@ -382,30 +407,39 @@ through ntfy.sh's relay, which the template doesn't set up.
 ### Ghost
 
 Open `/ghost` on its address straight after deploying to make the owner account: until
-then, anyone who reaches it can. Newsletters and staff invitations need email, set up in
-Ghost's own settings. Ghost's emailed check on a new device's sign-in is off until then,
-so you can't be locked out: once mail works, turn it on (**Edit** the app: set
-`security__staffDeviceVerification` to `true`).
+then, anyone who reaches it can. Staff invitations and Ghost's emailed check on a new
+device's sign-in need mail, which you add by editing the app, under **Environment**
+([changing an app](apps.md#change-an-app)): `mail__transport` and `mail__options__*`
+(Ghost's own docs list them). The template turns the device check off until then, so
+you can't be locked out; once mail works, set `security__staffDeviceVerification` to
+`true`. Newsletters are set up in Ghost's own settings.
 
 ### Umami
 
 Sign in first as `admin` with the password `umami`, then change it at once. Add your
-websites in its settings and put its tracking script on their pages: your visitors must
-be able to reach the address the script loads from, so give it a host name for a public
-website.
+websites in its settings and put its tracking script on their pages. Your visitors must
+reach the address the script loads from, and a website on HTTPS won't load an http
+script: give it a host name with HTTPS for a public website.
 
 ### BookStack
 
 The image is linuxserver.io's (BookStack publishes none). Sign in first as
 `admin@admin.com` with the password `password`, then change both at once. Its address is
-written into its links: give the host name people will use from the start.
+written into its links: give the host name people will use from the start. If you change
+it later, links and images break until `APP_URL` is updated (**Edit** the app, under
+**Environment**) and BookStack's own command for changing it is run.
 
 ### Vikunja
 
-Anyone who reaches it can make an account while sign-ups are on. Make yours, then turn
-them off: **Edit** the app and set `VIKUNJA_SERVICE_ENABLEREGISTRATION` to `false` (or
-untick **Anyone who reaches it may make an account** when you deploy, and add accounts
-from a [shell in its pod](apps.md#open-a-shell-in-a-pod) with `vikunja user create`).
+To-do lists and projects, as lists or kanban boards (cards in columns). Anyone who
+reaches it can make an account while sign-ups are on. Make yours first. Then turn them
+off: **Edit** the app and, under **Environment**, set
+`VIKUNJA_SERVICE_ENABLEREGISTRATION` to `false`.
+
+To start with sign-ups off instead, untick **Anyone who reaches it may make an account**
+and make accounts with [the admin kubeconfig](access.md#your-own-kubeconfig) (its image
+has no shell): `kubectl -n <stack> exec -it <pod name> -- /app/vikunja/vikunja user
+create -u <name> -e <email>`.
 
 ### code-server
 
@@ -416,29 +450,44 @@ unencrypted. Your projects live in `/home/coder`, on its volume.
 ### n8n
 
 Open it straight after deploying to make the owner account: until then, anyone who
-reaches it can, and its workflows run code (the **Code** node) that can reach anything
-the cluster can. Webhooks from outside need a host name the senders can reach. Its
-credentials are encrypted with a generated stack secret: keep the stack's secrets if you
-deploy it again.
+reaches it can. Its workflows run code (its **Code** node runs JavaScript or Python) that
+can reach anything the cluster can. Webhooks (other services calling n8n) need a host
+name the senders can reach. On a MicroCloud address it's plain http, so your sign-in
+travels unencrypted.
+
+Its stored credentials are encrypted with a generated stack secret. Keep the stack's
+secrets whenever you keep its volume: with the volume but a new secret, n8n won't start;
+with the secret but no volume, its credentials are gone.
 
 ### Keycloak
 
-It needs a host name with HTTPS your browsers trust ([web addresses and
-HTTPS](networking.md#web-addresses-and-https)); the first start takes a minute or two.
-Sign in to its admin console as `admin` with the password you gave. That account is
-temporary: make a permanent admin, then delete it (changing its password by editing the
-app does nothing). Make a realm for your apps; keep `master` for administration.
+Single sign-on: one account to sign in to all your apps. It needs a host name with HTTPS
+your browsers trust ([web addresses and HTTPS](networking.md#web-addresses-and-https)),
+and the first start takes a minute or two. Still not **Ready** after five? Look at the
+app's log on its page: the usual cause is the host name or its certificate.
 
-microcloud-ui can sign in through it ([sign-in providers](../USERS.md)). Keycloak marks
-email addresses unverified by default, so a rule by email domain refuses everyone until
-they're marked verified.
+1. Sign in to its admin console as `admin` with the password you gave. That account is
+   temporary: make a permanent admin, then delete it (changing its password by editing
+   the app does nothing).
+2. Make a *realm* for your team (`team`, say): a separate set of users and apps. Keep
+   `master` for Keycloak's own admins. Add your people to it.
+3. Connect each app to it through its own guide's OpenID Connect sign-in. The issuer is
+   `https://<host>/realms/<realm>`.
+
+**microcloud-ui** can sign in through it too ([single sign-on](../USERS.md#single-sign-on-with-openid-connect)):
+its server must trust Keycloak's certificate, not only your browsers. Keycloak marks email
+addresses unverified by default, so if microcloud-ui only lets in addresses at your
+domain, nobody gets in until you tick **Email verified** on each user, or turn on the
+realm's email check.
 
 ### Mattermost
 
 Open it straight after deploying to make the first account, which becomes the system
 admin: until then, anyone who reaches it can. Its settings are kept in its database.
-Phone and desktop apps connect to the same address; push notifications to phones go
-through Mattermost's own service (**System Console → Push Notifications**).
+Phone and desktop apps connect to the same address; phone apps want a host name with
+HTTPS. Phone notifications go through Mattermost's own free service, with no guarantee
+of delivery, and the message text goes with them unless you choose **Generic
+description** (**System Console → Push Notifications**).
 
 ### Minecraft Java
 

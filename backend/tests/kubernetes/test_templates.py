@@ -504,3 +504,15 @@ def test_a_password_comes_before_the_url_that_uses_it(tid, url):
     assert names.index("DB_PASSWORD") < names.index(url)
     assert "valueFrom" in env[names.index("DB_PASSWORD")]
     assert "$(DB_PASSWORD)" in env[names.index(url)]["value"]
+
+
+def test_the_guide_names_every_template_and_image():
+    """docs/kubernetes/templates.md lists every template and the images it runs, so a
+    new template or a moved tag can't leave the guide behind."""
+    from pathlib import Path
+
+    guide = (Path(__file__).resolve().parents[3] / "docs/kubernetes/templates.md").read_text()
+    for t in templates.catalogue().values():
+        assert f"| {t.name} |" in guide, t.name
+        for image in t.images:
+            assert f"`{image}`" in guide, (t.id, image)
