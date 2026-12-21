@@ -158,9 +158,9 @@ history.
   docs review. Issue #15 (glibc in the image) is fixed by the image's uncached `apt-get
   upgrade` (D76) and closes on the first scan of `latest` after the release; Dependabot #14
   (codeql upload-sarif 4.39.7) and #16 (frontend tooling, react-router 8.5.4) were brought
-  in on `main`. New work goes into 0.9.1.dev. The first scan of 0.9.0's `latest` (issue
-  #17) found Go CVEs in the base image's pebble, which no package owns: removed from the
-  image on `main` (D76), for 0.9.1 when the owner says.
+  in on `main`. The first scan of 0.9.0's `latest` (issue #17) found Go CVEs in the base
+  image's pebble, which no package owns: removed from the image (D76) and released in
+  **0.9.1** (2026-12-21, owner: "yes pls"). New work goes into 0.9.2.dev.
 
 - **Releases:** 0.6.4 is the latest (2026-12-08: a cluster's own health, D109: known k3s
   fixes applied by the app, charts failing reported, nodes running hot alerted; live-checked

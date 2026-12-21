@@ -148,7 +148,7 @@ MicroOVN). Backend FastAPI (Python ≥3.12), frontend React 19 + TS + Vite + uPl
   released (Phase 11 and the instance's name, D100). **Kubernetes (k3s, Phase 12, D102)**
   is released as a **beta in 0.6.0** (2026-12-07, D105): part of the app, switched on by
   an admin on Settings, off by default; the MicroCloud features are called stable.
-  **0.9.0** is the latest release (2026-12-21): **the UX review (D115)**, a sidebar, Go to (Ctrl+K), sortable tables, safer member maintenance, accessibility to WCAG AA, and links to the guide; 0.8.0 brought **disaster recovery (beta, D114)**. New work goes into 0.9.1.dev. **Development is parked by the owner (2026-12-07)**:
+  **0.9.1** is the latest release (2026-12-21: the image without the base's unpatched pebble, issue #17); 0.9.0 brought **the UX review (D115)**, a sidebar, Go to (Ctrl+K), sortable tables, safer member maintenance, accessibility to WCAG AA, and links to the guide; 0.8.0 brought **disaster recovery (beta, D114)**. New work goes into 0.9.2.dev. **Development is parked by the owner (2026-12-07)**:
   read `agents.md` Status ("Where things stand") before picking anything up. Waiting on
   the owner: LIVE-TESTS (Kubernetes K0–K33, several needing Ceph headroom; alerts and
   sign-in rounds), the rest of Phase 8 (metric-store evaluation, export, quota history),
