@@ -425,7 +425,7 @@ async def test_an_empty_address_is_the_next_free_one():
     t = templates.catalogue()["minecraft-bedrock"]
     free: list = ["192.0.2.77"]
 
-    async def choose(project, network):
+    async def choose(project, network, hold=True):
         assert (project, network) == ("web", "ovn1")
         if not free:
             raise LXDError("no pool")
@@ -433,20 +433,58 @@ async def test_an_empty_address_is_the_next_free_one():
 
     k3s = SimpleNamespace(row=lambda p: {"network": "ovn1"}, lbs=SimpleNamespace(choose=choose))
     answers = templates.answers_of(t, {"eula": True})
-    await apps_api._next_free_answers(k3s, "web", t, answers)
+    await apps_api._next_free_answers(k3s, "web", t, answers, True)
     assert answers["address"] == "192.0.2.77"
     b = templates.render(t, "games", answers)[0]
     assert {e["name"]: e["value"] for e in b["env"]}["SERVER_UDP_PORTS"].startswith("192.0.2.77:")
     given = templates.answers_of(t, {"eula": True, "address": "192.0.2.5"})
-    await apps_api._next_free_answers(k3s, "web", t, given)
+    await apps_api._next_free_answers(k3s, "web", t, given, True)
     assert given["address"] == "192.0.2.5"  # an answer is kept
     free.clear()
     answers = templates.answers_of(t, {"eula": True})
-    await apps_api._next_free_answers(k3s, "web", t, answers)
+    await apps_api._next_free_answers(k3s, "web", t, answers, True)
     assert answers["address"] == ""
     # not asked (its tick off): not chosen
     forgejo = templates.catalogue()["forgejo"]
     free.append("192.0.2.78")
     answers = templates.answers_of(forgejo, {})
-    await apps_api._next_free_answers(k3s, "web", forgejo, answers)
+    await apps_api._next_free_answers(k3s, "web", forgejo, answers, True)
     assert answers["address"] == ""
+
+
+async def test_a_deploy_that_makes_nothing_gives_its_address_back():
+    """Review: held, a retry on a one-address pool would find none free; a preview never
+    holds one (live: its own deploy skipped it)."""
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from mcui.kubernetes import apps_api
+
+    calls: list = []
+
+    async def choose(project, network, hold=True):
+        calls.append(("choose", hold))
+        return "192.0.2.77"
+
+    k3s = SimpleNamespace(
+        row=lambda p: {"network": "ovn1"},
+        lbs=SimpleNamespace(choose=choose, release=lambda p, a: calls.append(("release", a))),
+    )
+    bad = apps_api.TemplateIn(stack="games", answers={"eula": True, "world": "Bad_Name"})
+    with pytest.raises(HTTPException) as e:
+        await apps_api._template_apps(k3s, "web", "minecraft-bedrock", bad)
+    assert e.value.status_code == 400
+    assert calls == [("choose", True), ("release", "192.0.2.77")]
+    calls.clear()
+    with pytest.raises(HTTPException):
+        await apps_api._template_apps(k3s, "web", "minecraft-bedrock", bad, hold=False)
+    assert calls == [("choose", False)]  # nothing held, nothing to give back
+
+
+def test_preview_only_looks():
+    import inspect
+
+    from mcui.kubernetes import apps_api
+
+    assert "hold=False" in inspect.getsource(apps_api.preview_template)

@@ -1,9 +1,9 @@
 id: minecraft-bedrock
 name: Minecraft Bedrock
-version: 1
+version: 2
 summary: A Minecraft Bedrock Edition server on a MicroCloud address, new or started from an existing server's world.
 category: games
-tested: untried
+tested: deployed
 community: itzg (not Mojang or Microsoft)
 notes: |
   It downloads Mojang's Bedrock server on every start (the latest release), so the

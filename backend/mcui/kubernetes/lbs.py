@@ -267,11 +267,12 @@ class Controller:
         self._next[project] = (time.monotonic(), got)
         return got
 
-    async def choose(self, project: str, network: str) -> str | None:
+    async def choose(self, project: str, network: str, hold: bool = True) -> str | None:
         """An address for a deploy to name now (D116: a template's slots need it before
         its Service exists): asked of LXD, not the pages' cache, skipping those other
         Services ask for and those chosen for deploys in the last ``HELD`` seconds whose
-        Service hasn't asked yet, so two quick deploys never pick the same one (review)."""
+        Service hasn't asked yet, so two quick deploys never pick the same one (review).
+        A preview only looks (``hold=False``): held, its own deploy would skip it (live)."""
         async with self.k3s._pick_lock:
             now = time.monotonic()
             held = {a: t for a, t in self._held.get(project, {}).items() if now - t < HELD}
@@ -285,11 +286,16 @@ class Controller:
             got, _ = await self.k3s.next_address(
                 project, network, "services", skip=[f"{a}/32" for a in {*asked, *held}]
             )
-            if got:
+            if got and hold:
                 held[got] = now
             self._held[project] = held
             self._next.pop(project, None)  # the pages' next free has moved on
             return got
+
+    def release(self, project: str, address: str) -> None:
+        """A deploy that chose ``address`` and made nothing gives it back (review: held, a
+        retry on a one-address pool would find none free)."""
+        self._held.get(project, {}).pop(address, None)
 
     def _lock(self, project: str) -> asyncio.Lock:
         return self._locks.setdefault(project, asyncio.Lock())

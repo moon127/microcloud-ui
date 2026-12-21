@@ -687,3 +687,8 @@ async def test_an_address_chosen_for_a_deploy_is_held():
     assert await ctl.choose("web", "ovn1") == "192.0.2.12"  # .11 is held
     assert skips[-1] == ["192.0.2.10/32", "192.0.2.11/32"]
     assert "web" not in ctl._next  # the pages' cached next free moved on
+    # a preview only looks: its deploy, straight after, gets the same one (live, D116)
+    assert await ctl.choose("web", "ovn1", hold=False) == "192.0.2.13"
+    assert await ctl.choose("web", "ovn1") == "192.0.2.13"
+    ctl.release("web", "192.0.2.13")  # its deploy made nothing: free again
+    assert await ctl.choose("web", "ovn1") == "192.0.2.13"

@@ -268,6 +268,7 @@ Switch it on (Settings, as [`../KUBERNETES.md`](../KUBERNETES.md) says), in an u
 | K32 | Two apps in a stack named `api` and `api-2`; break `api-2`'s image | `api`'s page shows none of `api-2`'s events |
 | K33 | (0.6.0) Settings: switch Kubernetes on, then off; make a cluster and try to switch it off; upgrade an install that had `features = ["k3s"]`, with Experimental features switched off on Settings and left out of a channel, and an open Kubernetes alert acknowledged | On: the menu entry at once, its pages; off: gone, `/api/kubernetes/clusters` 404; refused while the cluster exists, naming its project; the upgraded install has it on, with a warning to take the line out; Kubernetes switched off and left out of that channel too; the alert still open and acknowledged, under Kubernetes, not sent again |
 | K34 | (0.6.2) A cluster with an app; load it (e.g. `kubectl exec` a busy loop, or an app with a 64Mi limit that fills its memory); wait a minute | **What pods use** lists it first with the right figures (`kubectl top pods`), flagged over its request or near its limit; the app's **Use over time** draws its pods; a viewer sees the stack's pods named, the cluster's own namespaces only as totals |
+| K35 | (D116) Minecraft Bedrock from its template on a MicroCloud address, started from your old server's files on a NAS share (or a new world); join from a phone or Windows by the address, port 19132; play a minute with two players; untick **Keep mounting** and restart | The world (and its name) is yours, not a new one; both players in and moving (each on a UDP port of 19140 to 19149); after the restart, the world as you left it. The session checked everything short of a client (below, 2026-12-21) |
 | K28 | A small one-node cluster: add a worker, deploy an app with two replicas; remove the worker; (with the headroom) make a one-node cluster highly available | The worker Ready with no control-plane role, a pod on it; removed: drained, gone from `kubectl get nodes` and LXD; HA: three servers, etcd three members, the API's load balancer on all three |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
@@ -292,6 +293,18 @@ and the real browser on your own install, is yours. **Your OSDs run near full: c
 | CM8 | After CM1, put the previous release back (bundle or image), then 0.7.0 again | The old one refuses the database (0.6.5 restarts with a traceback, as DEPLOY says); 0.7.0 starts again with everything as it was |
 
 ## Already verified live by the session (for reference)
+
+App templates (2026-12-21, D116, `scripts/live/k3s_templates.py`, a one-node k3s cluster
+in `mcui-test` through a scratch app; OSDs at 61%, everything removed after): passes.
+A claim filled with a stand-in for an old server's folder (`worlds/Our world/`,
+`server.properties`, `allowlist.json`); Minecraft Bedrock deployed from its template,
+seeded from it, with the address left empty: the preview and the deploy named the same
+next free address (the first run found the preview holding it made its own deploy skip
+it: fixed); the seed step copied the world in, marked the volume, files owned as the
+volume (root); the server (Bedrock **1.26.71**, NetherNet) answered its join endpoint on
+**TCP** 19132 from the Mac with the copied world's name; its load balancer carried TCP
+19132 and UDP 19140 to 19149 on the address; a restart copied nothing; an edit let go of
+the claim, the world kept. A real client joining is the owner's (K35).
 
 Standby snapshots (2026-12-19, the DR rig, for the take-over dialog's copy age, D115 U1.2):
 each replicator run snapshots the source's instances (`snap0`, `snap1`, … by the default

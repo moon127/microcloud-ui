@@ -1029,7 +1029,7 @@ async def list_templates(
 
 
 async def _template_apps(
-    k3s: K3s, project: str, template: str, body: TemplateIn
+    k3s: K3s, project: str, template: str, body: TemplateIn, hold: bool = True
 ) -> tuple[templates.Template, list[Deploy], list[str]]:
     """Its apps as deploy requests, each checked as the deploy form's are; nothing is
     deployed unless every one passes. Also the cluster's shares it chose that the stack
@@ -1041,7 +1041,18 @@ async def _template_apps(
         answers = templates.answers_of(t, dict(body.answers))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    await _next_free_answers(k3s, project, t, answers)
+    chosen = await _next_free_answers(k3s, project, t, answers, hold)
+    try:
+        return await _template_checked(k3s, project, t, body, answers)
+    except BaseException:  # nothing deployed: the addresses it chose go back (review)
+        for a in chosen:
+            k3s.lbs.release(project, a)
+        raise
+
+
+async def _template_checked(
+    k3s: K3s, project: str, t: templates.Template, body: TemplateIn, answers: dict[str, Any]
+) -> tuple[templates.Template, list[Deploy], list[str]]:
     try:
         bodies = [Deploy(**b) for b in templates.render(t, body.stack, answers)]
         for b in bodies:
@@ -1079,22 +1090,25 @@ async def _template_apps(
 
 
 async def _next_free_answers(
-    k3s: K3s, project: str, t: templates.Template, answers: dict[str, Any]
-) -> None:
+    k3s: K3s, project: str, t: templates.Template, answers: dict[str, Any], hold: bool
+) -> list[str]:
     """An address asked for and left empty is the next free one, chosen now, so every
     {{slot}} that names it agrees (D116: Minecraft tells its players the address; Plex
     advertises it). None free, or no pool: left empty, and the deploy says why."""
     row = k3s.row(project)
+    chosen: list[str] = []
     for q in t.questions:
         asked = not q.when or answers.get(q.when)
         if q.kind != "address" or not asked or answers.get(q.id) or row is None:
             continue
         try:  # uncached, and never one another deploy just chose (review)
-            nxt = await k3s.lbs.choose(project, row["network"])
+            nxt = await k3s.lbs.choose(project, row["network"], hold)
         except (ClusterProblem, LXDError):
             nxt = None
         if nxt:
             answers[q.id] = nxt
+            chosen.append(nxt)
+    return chosen if hold else []
 
 
 def _first(e: ValidationError) -> str:
@@ -1107,7 +1121,9 @@ async def preview_template(
     project: ProjectName, template: TemplateId, body: TemplateIn, _: ProjectManageDep, k3s: K3sDep
 ) -> dict[str, Any]:
     """What it would deploy, every check passed (nothing changed); secret values left out."""
-    t, bodies, to_add = await _template_apps(k3s, project, template, body)
+    t, bodies, to_add = await _template_apps(
+        k3s, project, template, body, hold=False
+    )  # a preview only looks
     return {
         "shares": to_add,
         "apps": [

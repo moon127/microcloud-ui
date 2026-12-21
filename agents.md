@@ -167,8 +167,11 @@ history.
   started from a claim's files (`volume.seed`: busybox init container, only into an
   empty volume), an empty address answer resolved to the next free one before rendering,
   and Minecraft Bedrock (NetherNet: TCP 19132 plus UDP 19140-19149 on one address,
-  `SERVER_UDP_PORTS` naming it; no health check). Live run in `mcui-test` next, then the
-  owner's client check (LIVE-TESTS); then T3 batches.
+  `SERVER_UDP_PORTS` naming it; no health check). **Live (2026-12-21,
+  `scripts/live/k3s_templates.py`): passes**, Bedrock 1.26.71 joined over TCP 19132 with
+  the copied world; the template is "deployed". The owner's client check is K35. Open
+  (older than D116): the template form pre-fills the next free address from the pages'
+  cache, so two users deploying at once can name the same one. Next: T3 batches.
 
 - **Releases:** 0.6.4 is the latest (2026-12-08: a cluster's own health, D109: known k3s
   fixes applied by the app, charts failing reported, nodes running hot alerted; live-checked

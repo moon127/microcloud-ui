@@ -41,7 +41,7 @@ Plex for media (tested end to end).
 | Developer tools | Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet tried |
 | Monitoring | Uptime Kuma | Status page and monitoring | | Deployed, not checked end to end |
 | Security and sign-in | Vaultwarden | Password manager (Bitwarden-compatible) | A host name with HTTPS your devices trust ([how](networking.md#web-addresses-and-https)) | Not yet tried |
-| Games | Minecraft Bedrock | A server for Minecraft's phone, tablet, Windows and console edition, new or with your existing world ([example below](#example-minecraft-bedrock-with-your-existing-world)) | A MicroCloud address (TCP 19132 to join, UDP 19140 to 19149 to play); accepting Minecraft's EULA. Community image (itzg) | Not yet tried |
+| Games | Minecraft Bedrock | A server for Minecraft's phone, tablet, Windows and console edition, new or with your existing world ([example below](#example-minecraft-bedrock-with-your-existing-world)) | A MicroCloud address (TCP 19132 to join, UDP 19140 to 19149 to play); accepting Minecraft's EULA. Community image (itzg) | Deployed, not checked end to end |
 
 All of them use official images except Minecraft Bedrock: Mojang publishes no container
 image, so it uses the community's usual one, `itzg/minecraft-bedrock-server`.

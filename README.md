@@ -81,7 +81,8 @@ MicroCloud's virtual machines. Then run apps on it without writing YAML: fill in
 import a `docker-compose.yml`, install a Helm chart, or pick a template, grouped by what
 it's for (media, files, developer tools, games and more; hide the ones you don't need):
 **Nextcloud, Immich, Jellyfin, Plex, Paperless-ngx, Vaultwarden, Forgejo, WordPress,
-Uptime Kuma, Minecraft Bedrock**, PostgreSQL, MariaDB and Valkey.
+Uptime Kuma, Minecraft Bedrock** (bring your existing world), PostgreSQL, MariaDB and
+Valkey.
 
 - **Apps get their own address on your network**, and web apps a name such as
   `photos.home.example.com` with HTTPS (a padlock in the browser).
