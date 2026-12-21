@@ -918,6 +918,29 @@ class Stacks:
             m.one_writer = "ReadWriteOnce" in modes
             if m.one_writer and spec.replicas > 1:
                 raise KubeError(f"claim {m.claim} takes one writer: one replica", 409)
+        if v and v.seed:  # its first files (D116): there, and a share or no one else's
+            try:
+                spvc = await k.get(f"{ns}/persistentvolumeclaims/{kube.name(v.seed, label=False)}")
+            except KubeError as e:
+                if e.status == 404:
+                    raise KubeError(f"no claim {v.seed} in stack {spec.stack}", 409) from e
+                raise
+            v.seed_one_writer = False
+            if not await shares.verified(k, spvc):
+                if users is None:
+                    users = await self._claim_users(k, spec.stack)
+                if others := users.get(v.seed, set()) - {spec.name}:
+                    raise KubeError(
+                        f"{', '.join(sorted(others))} uses claim {v.seed}: one app per claim",
+                        409,
+                    )
+                # one writer: one pod at a time, so one replica, and pods replaced, not
+                # rolled (a new pod elsewhere would wait for it forever; review)
+                v.seed_one_writer = "ReadWriteOnce" in (
+                    (spvc.get("spec") or {}).get("accessModes") or []
+                )
+                if v.seed_one_writer and spec.replicas > 1:
+                    raise KubeError(f"claim {v.seed} takes one writer: one replica", 409)
         if v and v.claim:
             try:
                 pvc = await k.get(f"{ns}/persistentvolumeclaims/{kube.name(v.claim, label=False)}")

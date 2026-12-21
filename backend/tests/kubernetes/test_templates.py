@@ -22,6 +22,7 @@ def full(t):
             "share": f"share-{q.id}",
             "bool": True,
             "address": "192.0.2.50",
+            "agree": True,
         }[q.kind]
         for q in t.questions
     }
@@ -32,7 +33,9 @@ def least(t):
     """Only what it needs."""
     out = {}
     for q in t.questions:
-        if q.required:
+        if q.kind == "agree":  # D116: always needed
+            out[q.id] = True
+        elif q.required:
             out[q.id] = {"password": "pw", "share": "media", "host": "h.example.com"}.get(
                 q.kind, q.default or "x"
             )
@@ -386,3 +389,64 @@ def test_agree(tmp_path):
     assert answers["eula"] is True
     env = templates.render(t, "s", answers)[0]["env"]
     assert env == [{"name": "EULA", "value": "TRUE", "from_secret": ""}]
+
+
+def test_minecraft_bedrock():
+    """D116 T2: a community image, labelled; its EULA ticked by the user; NetherNet's
+    TCP join port and UDP play ports on one address, which it tells the players; a new
+    volume started from an existing server's files on a share."""
+    t = templates.catalogue()["minecraft-bedrock"]
+    assert (t.category, t.community) == ("games", "itzg (not Mojang or Microsoft)")
+    with pytest.raises(ValueError, match="End User License Agreement: needed"):
+        templates.answers_of(t, {})
+    given = {"eula": True, "address": "192.0.2.50", "world": "old-server"}
+    b = templates.render(t, "games", templates.answers_of(t, given))[0]
+    env = {e["name"]: e["value"] for e in b["env"]}
+    assert env["EULA"] == "TRUE" and env["ALLOW_LIST"] == "false"  # Bedrock's default is on
+    assert env["SERVER_UDP_PORTS"] == "192.0.2.50:19140-19149:19140-19149"
+    assert {(p["port"], p["protocol"]) for p in b["ports"]} == {(19132, "TCP")} | {
+        (19140 + i, "UDP") for i in range(10)
+    }
+    assert all(p["public"] for p in b["ports"]) and b["address"] == "192.0.2.50"
+    assert b["volume"]["seed"] == "old-server" and b["check"] is None  # no liveness probe
+    # no share: a fresh world; no address yet (none free): no UDP setting to get wrong
+    b = templates.render(t, "games", templates.answers_of(t, {"eula": True}))[0]
+    assert b["volume"]["seed"] == "" and "SERVER_UDP_PORTS" not in str(b["env"])
+
+
+async def test_an_empty_address_is_the_next_free_one():
+    """D116: chosen before rendering, so every slot naming it agrees (Minecraft's UDP
+    setting, Plex's advertised address); none to be had: left empty."""
+    from types import SimpleNamespace
+
+    from mcui.kubernetes import apps_api
+    from mcui.lxd.client import LXDError
+
+    t = templates.catalogue()["minecraft-bedrock"]
+    free: list = ["192.0.2.77"]
+
+    async def choose(project, network):
+        assert (project, network) == ("web", "ovn1")
+        if not free:
+            raise LXDError("no pool")
+        return free[0]
+
+    k3s = SimpleNamespace(row=lambda p: {"network": "ovn1"}, lbs=SimpleNamespace(choose=choose))
+    answers = templates.answers_of(t, {"eula": True})
+    await apps_api._next_free_answers(k3s, "web", t, answers)
+    assert answers["address"] == "192.0.2.77"
+    b = templates.render(t, "games", answers)[0]
+    assert {e["name"]: e["value"] for e in b["env"]}["SERVER_UDP_PORTS"].startswith("192.0.2.77:")
+    given = templates.answers_of(t, {"eula": True, "address": "192.0.2.5"})
+    await apps_api._next_free_answers(k3s, "web", t, given)
+    assert given["address"] == "192.0.2.5"  # an answer is kept
+    free.clear()
+    answers = templates.answers_of(t, {"eula": True})
+    await apps_api._next_free_answers(k3s, "web", t, answers)
+    assert answers["address"] == ""
+    # not asked (its tick off): not chosen
+    forgejo = templates.catalogue()["forgejo"]
+    free.append("192.0.2.78")
+    answers = templates.answers_of(forgejo, {})
+    await apps_api._next_free_answers(k3s, "web", forgejo, answers)
+    assert answers["address"] == ""

@@ -631,6 +631,34 @@ async def test_registries_and_existing_claims(k8s, stacks):
     await stacks.deploy("lab", shared, {}, "admin")
     await stacks.delete("lab", "shop", "files", False, "admin")
     assert f"{base}/persistentvolumeclaims/db-data" in k8s.objects  # not files' own
+    # D116: a volume started from another claim's files: it must be there, and not
+    # another app's (a share would be anyone's)
+    seeded = AppSpec("shop", "game", "nginx", volume=Volume(1, "/data", seed="old-world"))
+    with pytest.raises(Problem, match="no claim old-world in stack shop"):
+        await stacks.deploy("lab", seeded, {}, "admin")
+    await stacks.deploy("lab", replace(shared, name="holder"), {}, "admin")  # db-data's
+    with pytest.raises(Problem, match="holder uses claim db-data: one app per claim"):
+        await stacks.deploy(
+            "lab", replace(seeded, volume=Volume(1, "/data", seed="db-data")), {}, "admin"
+        )
+    await stacks.delete("lab", "shop", "holder", False, "admin")
+    await stacks.deploy(
+        "lab", replace(seeded, volume=Volume(1, "/data", seed="db-data")), {}, "admin"
+    )
+    game = k8s.objects["/apis/apps/v1/namespaces/shop/deployments/game"]
+    pod = game["spec"]["template"]["spec"]
+    # db-data has one writer: the game's pods are replaced, not rolled, and one at a time
+    assert game["spec"]["strategy"] == {"type": "Recreate"}
+    two = replace(
+        seeded, name="game", replicas=2, volume=Volume(1, "/data", "cephfs", seed="db-data")
+    )
+    with pytest.raises(Problem, match="claim db-data takes one writer: one replica"):
+        await stacks.update("lab", two, {}, "admin")
+    assert pod["initContainers"][0]["image"] == apps.SEED_IMAGE
+    assert {
+        "name": "seed",
+        "persistentVolumeClaim": {"claimName": "db-data", "readOnly": True},
+    } in pod["volumes"]
 
 
 async def test_image_and_yaml(k8s, stacks):

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderAt, session } from "../../test/render";
 import * as api from "./api";
 import TemplatesPage from "./TemplatesPage";
+import { runs } from "./portRuns";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -222,7 +223,7 @@ describe("k3s templates (D102, K5c)", () => {
       name: "Minecraft",
       community: "itzg (not Mojang)",
       // a default in the file is ignored: never ticked for them (review)
-      questions: [{ id: "eula", kind: "agree", label: "I accept the Minecraft EULA", default: true, required: true, help: "", link: "https://www.minecraft.net/eula" }],
+      questions: [{ id: "eula", kind: "agree", label: "I accept the Minecraft EULA", default: true, required: true, link: "https://www.minecraft.net/eula", help: "Running the server means accepting it." }],
     };
     vi.spyOn(api, "fetchTemplates").mockResolvedValue([MC]);
     const preview = vi.spyOn(api, "previewTemplate").mockResolvedValue({ apps: [], secrets: [] });
@@ -232,6 +233,7 @@ describe("k3s templates (D102, K5c)", () => {
     expect(form.getByText("Community image: itzg (not Mojang)")).toBeInTheDocument();
     expect(form.getByText(/not from the software's own makers/)).toBeInTheDocument();
     const box = form.getByRole("checkbox", { name: "I accept the Minecraft EULA" });
+    expect(box).toHaveAccessibleDescription("Running the server means accepting it.");
     expect(box).not.toBeChecked(); // never ticked for them
     expect(form.getByRole("link", { name: "Read the licence (opens in a new tab)" })).toHaveAttribute("href", "https://www.minecraft.net/eula");
     const check = form.getByRole("button", { name: "Check it" });
@@ -240,5 +242,26 @@ describe("k3s templates (D102, K5c)", () => {
     expect(check).toBeEnabled();
     fireEvent.click(check);
     await waitFor(() => expect(preview).toHaveBeenCalledWith("lab", "mc", "mc", expect.objectContaining({ eula: true })));
+  });
+
+  it("says a game's many ports briefly, on the address it was given, and its seed (D116)", async () => {
+    expect(runs([80, 443, 8080])).toBe("80, 443, 8080");
+    expect(runs([19140, 19141, 19142, 19143])).toBe("19140 to 19143");
+    expect(runs([1, 2, 5, 6, 7])).toBe("1, 2, 5 to 7");
+    const ports = [
+      { port: 19132, protocol: "TCP", public: true, host: "" },
+      ...[0, 1, 2].map((i) => ({ port: 19140 + i, protocol: "UDP", public: true, host: "" })),
+    ];
+    vi.spyOn(api, "previewTemplate").mockResolvedValue({
+      apps: [{ name: "mc", image: "mc:1", address: "192.0.2.77", ports, volume: { size_gib: 10, mount_path: "/data", storage_class: "ceph", claim: "", seed: "old-world" }, mounts: [], secret_values: [] }],
+      secrets: [],
+    });
+    renderAt(<TemplatesPage />, at);
+    fireEvent.click(await screen.findByRole("button", { name: "Use Jellyfin" }));
+    const form = within(screen.getByRole("form", { name: "Deploy Jellyfin" }));
+    fireEvent.click(form.getByRole("button", { name: "Check it" }));
+    const what = within(await form.findByRole("group", { name: "What it deploys" }));
+    expect(what.getByText(/TCP 19132 and UDP 19140 to 19142 on 192\.0\.2\.77/)).toBeInTheDocument();
+    expect(what.getByText(/starting from old-world's files/)).toBeInTheDocument();
   });
 });

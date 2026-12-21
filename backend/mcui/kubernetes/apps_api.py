@@ -81,6 +81,7 @@ class VolumeIn(BaseModel):
     mount_path: str = Field(max_length=1024)
     storage_class: Literal["ceph", "cephfs", "local"] = "ceph"
     claim: str = Field(default="", max_length=253)  # an existing claim in the stack
+    seed: str = Field(default="", max_length=253)  # a claim whose files start it (D116)
 
 
 class MountIn(BaseModel):
@@ -166,6 +167,7 @@ class Deploy(BaseModel):
                 self.volume.mount_path,
                 self.volume.storage_class,
                 self.volume.claim.strip(),
+                self.volume.seed.strip(),
             )
             if self.volume
             else None,
@@ -1037,6 +1039,10 @@ async def _template_apps(
         raise HTTPException(status_code=404, detail=f"no template {template}")
     try:
         answers = templates.answers_of(t, dict(body.answers))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    await _next_free_answers(k3s, project, t, answers)
+    try:
         bodies = [Deploy(**b) for b in templates.render(t, body.stack, answers)]
         for b in bodies:
             apps.check(b.spec(), b.secret_env)
@@ -1050,6 +1056,7 @@ async def _template_apps(
     # of the cluster's the stack hasn't got yet is added first (K5c part 3)
     claims = [m.claim for b in bodies for m in b.mounts]
     claims += [b.volume.claim for b in bodies if b.volume and b.volume.claim]
+    claims += [b.volume.seed for b in bodies if b.volume and b.volume.seed]  # D116
     chosen = {str(answers[q.id]) for q in t.questions if q.kind == "share" and answers.get(q.id)}
     cluster = {s["name"] for s in k3s.cluster_shares(project)}
     have = await _do(k3s.stacks.claim_origins(project, body.stack)) if chosen & cluster else {}
@@ -1071,6 +1078,25 @@ async def _template_apps(
     return t, bodies, to_add
 
 
+async def _next_free_answers(
+    k3s: K3s, project: str, t: templates.Template, answers: dict[str, Any]
+) -> None:
+    """An address asked for and left empty is the next free one, chosen now, so every
+    {{slot}} that names it agrees (D116: Minecraft tells its players the address; Plex
+    advertises it). None free, or no pool: left empty, and the deploy says why."""
+    row = k3s.row(project)
+    for q in t.questions:
+        asked = not q.when or answers.get(q.when)
+        if q.kind != "address" or not asked or answers.get(q.id) or row is None:
+            continue
+        try:  # uncached, and never one another deploy just chose (review)
+            nxt = await k3s.lbs.choose(project, row["network"])
+        except (ClusterProblem, LXDError):
+            nxt = None
+        if nxt:
+            answers[q.id] = nxt
+
+
 def _first(e: ValidationError) -> str:
     err = e.errors()[0]
     return f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}"
@@ -1088,6 +1114,7 @@ async def preview_template(
             {
                 "name": b.name,
                 "image": b.image,
+                "address": b.address,  # the next free one, when left empty (D116)
                 "ports": [p.model_dump() for p in b.ports],
                 "volume": b.volume.model_dump() if b.volume else None,
                 "mounts": [m.model_dump() for m in b.mounts],

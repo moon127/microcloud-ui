@@ -639,3 +639,51 @@ async def test_network_pools_review_cases(cluster, k8s):  # noqa: F811
     gone = [n for n in await k.networks() if n["name"] == "ovn1"]
     assert gone[0]["error"] == "this network is gone" and len(gone[0]["pools"]) == 2
     k.delete_pool(mine["id"], "admin")
+
+
+async def test_an_address_chosen_for_a_deploy_is_held():
+    """D116 review: a template's address is chosen before its Service exists; two quick
+    deploys never get the same one, nor one another Service asks for."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from mcui.kubernetes.apps import ADDRESS_ANNOTATION
+
+    skips = []
+    pool = ["192.0.2.10", "192.0.2.11", "192.0.2.12", "192.0.2.13"]
+
+    async def next_address(project, network, use, skip=()):
+        skips.append(sorted(skip))
+        taken = {s.split("/")[0] for s in skip}
+        return next((a for a in pool if a not in taken), None), ""
+
+    class Client:
+        async def get(self, path):
+            return {
+                "items": [
+                    {
+                        "metadata": {
+                            "namespace": "web",
+                            "name": "shop",
+                            "uid": "u1",
+                            "annotations": {ADDRESS_ANNOTATION: "192.0.2.10"},
+                        },
+                        "spec": {
+                            "type": "LoadBalancer",
+                            "ports": [{"port": 80, "nodePort": 30080}],
+                        },
+                    }
+                ]
+            }
+
+    k3s = SimpleNamespace(
+        _pick_lock=asyncio.Lock(),
+        next_address=next_address,
+        stacks=SimpleNamespace(client=lambda p: Client()),
+    )
+    ctl = lbs.Controller(k3s)
+    ctl._next["web"] = (0.0, ("stale", ""))
+    assert await ctl.choose("web", "ovn1") == "192.0.2.11"  # .10 is asked for
+    assert await ctl.choose("web", "ovn1") == "192.0.2.12"  # .11 is held
+    assert skips[-1] == ["192.0.2.10/32", "192.0.2.11/32"]
+    assert "web" not in ctl._next  # the pages' cached next free moved on

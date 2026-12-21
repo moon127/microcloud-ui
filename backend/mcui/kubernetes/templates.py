@@ -88,7 +88,7 @@ APP_KEYS = {"name", "image", "when", "unless", "env", "ports", "address", "volum
             "check", "command", "args", "cpu", "memory", "replicas"}  # fmt: skip
 ENV_KEYS = {"name", "value", "secret", "answer", "when", "unless"}
 PORT_KEYS = {"port", "protocol", "name", "public", "host", "when", "unless"}
-VOLUME_KEYS = {"path", "size", "claim", "class"}
+VOLUME_KEYS = {"path", "size", "claim", "class", "seed"}
 MOUNT_KEYS = {"claim", "path", "read_only", "when", "unless"}
 CHECK_KEYS = {"tcp", "port", "path"}
 VOLUME_CLASSES = ("ceph", "cephfs", "local")
@@ -257,7 +257,11 @@ def _check_apps(file: str, t: Template, qs: dict[str, Question]) -> None:
         if v := app.get("volume"):
             keys(f"{where} volume", v, VOLUME_KEYS)
             slots(f"{where} volume path", v.get("path", ""), False)
-            slots(f"{where} volume", {"s": v.get("size", ""), "c": v.get("claim", "")}, True)
+            slots(
+                f"{where} volume",
+                {"s": v.get("size", ""), "c": v.get("claim", ""), "f": v.get("seed", "")},
+                True,
+            )
             if v.get("class", "ceph") not in VOLUME_CLASSES:
                 raise TemplateError(f"{file}: {where}: class {v.get('class')}?")
         for m in app.get("mounts") or []:
@@ -387,6 +391,7 @@ def render(t: Template, stack: str, answers: dict[str, Any]) -> list[dict[str, A
                 "mount_path": v["path"],
                 "storage_class": v.get("class", answers["_class"]),
                 "claim": claim,
+                "seed": _fill(v.get("seed", ""), answers),  # its first files (D116)
             }
         mounts = [
             {

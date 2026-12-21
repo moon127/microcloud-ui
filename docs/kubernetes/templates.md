@@ -41,8 +41,10 @@ Plex for media (tested end to end).
 | Developer tools | Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet |
 | Monitoring | Uptime Kuma | Status page and monitoring | | Deployed |
 | Security and sign-in | Vaultwarden | Password manager (Bitwarden-compatible) | A host name with HTTPS your devices trust ([how](networking.md#web-addresses-and-https)) | Not yet |
+| Games | Minecraft Bedrock | A server for Minecraft's phone, tablet, Windows and console edition, new or with your existing world ([example below](#example-minecraft-bedrock-with-your-existing-world)) | A MicroCloud address (TCP 19132 and UDP 19140 to 19149); accepting Minecraft's EULA. Community image (itzg) | Not yet |
 
-All of these use official images.
+All of them use official images except Minecraft Bedrock: Mojang publishes no container
+image, so it uses the community's usual one, `itzg/minecraft-bedrock-server`.
 
 **How big a cluster:** a rough guide, for one node (each node of a three-node cluster
 needs the same):
@@ -160,6 +162,99 @@ your films in an SMB (or NFS) share.
    `/data` (your films, read-only).
 
 Jellyfin is the same, with its media at `/media`.
+
+## Example: Minecraft Bedrock with your existing world
+
+Bedrock is the edition of Minecraft on phones, tablets, Windows and consoles. You need a
+cluster with [MicroCloud addresses](networking.md#address-pools). To keep an existing
+world, you also need a NAS share you can copy files to.
+
+**Before you start, know what you're running.** The image is a community one, made by
+itzg, not by Mojang or Microsoft. Each time it starts, it downloads Mojang's Bedrock
+server, always the latest release, so the server keeps up with players' devices.
+Running it means accepting the
+[Minecraft End User License Agreement](https://www.minecraft.net/en-us/eula): the form
+asks you to tick that you do.
+
+**To start a new world,** deploy it: **From a template → Minecraft Bedrock → Use it**.
+Tick the EULA, choose a new stack (`games`), and leave the address empty for the next
+free one. **Check it** shows the address it will use. Then **Deploy**.
+
+**To bring an existing world and settings:**
+
+1. **Stop the old server,** so its world is saved and nobody plays on while you copy.
+2. **Copy its files to a folder on your NAS share.** You want these, all in one folder,
+   laid out as on the old server:
+   - `worlds/` (your world is the folder inside it, named after the world);
+   - `server.properties`, `allowlist.json` and `permissions.json`, if it has them
+     (servers older than 1.18 call the allow list `whitelist.json`: rename it
+     `allowlist.json`).
+
+   From a server at a hosting company, download these from its control panel. From a
+   world on a phone or PC (not a server), export it in the game (in the worlds list,
+   the world's **Edit** button, then **Export World**: a `.mcworld` file), rename it to
+   `.zip`, and unpack it into `worlds/<world name>/`.
+3. **Add the share** on the cluster's **Volumes** page (**Add a network share**;
+   read-only is fine), as in [the Plex example](#example-plex-with-your-nass-films).
+   Give **that folder** as the share's path (`games/minecraft`, say), not the whole NAS
+   share: the top level of the share is what's copied, so `worlds/` must be right there.
+4. **Deploy the template,** choosing the share under **Start from an existing server's
+   files**. Give the old server's name, world name (its folder under `worlds/`), game
+   mode, difficulty and most players: these answers are written into
+   `server.properties`, over the copied ones. If the old server had an allow list, tick **Only players on an allow
+   list may join**; the copied `allowlist.json` is used, or list players here.
+
+![Deploying Minecraft Bedrock from an existing server's files](../screenshots/k3s-minecraft.png)
+
+Before its first start, the server's new volume gets a copy of the folder. That happens
+once: the share isn't changed, and later restarts don't copy anything again. The copied
+files belong to the volume's owner, as the server's own would.
+
+**Once it has started,** let go of the share: **Edit** the app, untick **Keep mounting
+…**, and save. Until then the share stays mounted, so the server won't start while the
+NAS is away, and the share can't be removed.
+
+**If the world didn't come across** (you see a new world, or the files landed a folder
+too deep), start again: delete the app **and its volume**, fix the share's folder, and
+deploy again. A volume that already has files is never copied into, so deploying again
+over the old volume changes nothing.
+
+**Connect:** when its page says **Ready**, it's **Reached at** an address such as
+`192.168.1.242`. In Minecraft, **Play → Servers → Add Server**: that address, port
+`19132`. Phones, tablets and Windows can add a server like this. Xbox, PlayStation and
+Switch can't add one by address without a workaround (a DNS trick or a helper app on
+your network).
+
+**Good to know:**
+
+- **Players** each get a UDP port of 19140 to 19149 to play over; beyond ten they share
+  them. The server turns players away once **Most players at once** are on. During the
+  handshake, it tells each player which address to play on: its MicroCloud address,
+  which works on your own network.
+- **Playing from the internet:** first tick **Only players on an allow list may join**
+  (Edit the app), or anyone who finds the address can play. Then the server must give
+  out your public address instead. Edit the app and set `SERVER_UDP_PORTS` to
+  `<public address>:19140-19149:19140-19149`, then forward TCP 19132 and UDP 19140 to
+  19149 on your router to the MicroCloud address
+  ([reaching apps from outside](networking.md#reaching-apps-from-outside-your-home)).
+  Players at home then reach it through your public address too, which works only if your
+  router sends traffic for its own address back inside (*NAT loopback* or *hairpin NAT*).
+  If your public address changes, change the setting again.
+- **Back it up** with a [snapshot of its volume](storage.md#snapshots): scale the app to 0 first,
+  so the world is saved, then back to 1.
+- **The server's console** (commands such as `op`) isn't offered: set permissions in
+  `permissions.json`, or use a [shell in its pod](apps.md#open-a-shell-in-a-pod).
+- **If players can't join:** "You're not invited to play on this server" means the
+  allow list is on and they aren't on it. If they can't connect at all, check the address
+  on the app's page matches the one they typed, and that nothing between blocks UDP. The
+  address is also written into the app's `SERVER_UDP_PORTS` setting: if you change the
+  app's address later, change that too (Edit the app).
+
+**Advanced: copy a world in later, without a NAS.** With [the admin
+kubeconfig](access.md#your-own-kubeconfig), copy the files into the running server
+while nobody is playing, then restart the app from its page. The pod's name is on the
+app's page under **Pods**:
+`kubectl -n games cp ./worlds minecraft-bedrock-<pod>:/data/`.
 
 ## Your own apps
 

@@ -304,7 +304,14 @@ export interface AppForm {
   /** host: a web address's host name through the cluster's Traefik (K4b) */
   ports: { port: number; protocol: "TCP" | "UDP"; name: string; public?: boolean; host?: string }[];
   /** claim: an existing claim in the stack, instead of a new volume (K3b) */
-  volume: { size_gib: number; mount_path: string; storage_class: "ceph" | "cephfs" | "local"; claim: string } | null;
+  volume: {
+    size_gib: number;
+    mount_path: string;
+    storage_class: "ceph" | "cephfs" | "local";
+    claim: string;
+    /** a claim whose files started it, still mounted for that (D116) */
+    seed?: string;
+  } | null;
   cpu: string;
   memory: string;
   command: string[];
@@ -552,8 +559,10 @@ export interface TemplatePreview {
   apps: {
     name: string;
     image: string;
+    /** its MicroCloud address: the next free one, chosen now, if left empty (D116) */
+    address?: string;
     ports: { port: number; protocol: string; public: boolean; host: string }[];
-    volume: { size_gib: number; mount_path: string; storage_class: string; claim: string } | null;
+    volume: { size_gib: number; mount_path: string; storage_class: string; claim: string; seed?: string } | null;
     mounts: { claim: string; mount_path: string; read_only: boolean }[];
     secret_values: string[];
   }[];

@@ -321,6 +321,25 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     );
   });
 
+  it("lets go of the claim a volume's first files came from (D116)", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue({
+      ...DETAIL,
+      form: { ...DETAIL.form!, volume: { ...DETAIL.form!.volume!, seed: "old-world" } },
+    });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([DB]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: ["db-password"] });
+    const edit = vi.spyOn(api, "editApp").mockResolvedValue({ status: "updated", notes: [] });
+    renderAt(<EditPage />, { url: "/kubernetes/lab/apps/shop/db/edit", path: "/kubernetes/:project/apps/:stack/:app/edit" });
+    const form = within(await screen.findByRole("form", { name: "Edit db" }));
+    const keep = form.getByRole("checkbox", { name: /Keep mounting old-world/ });
+    expect(keep).toBeChecked();
+    fireEvent.click(keep);
+    expect(form.queryByRole("checkbox", { name: /Keep mounting/ })).toBeNull();
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(edit).toHaveBeenCalled());
+    expect(edit.mock.calls[0][3].volume).toEqual(expect.objectContaining({ seed: "" }));
+  });
+
   it("updates an app's image, pulls a moving tag again, and shows its YAML (editable by cluster admins)", async () => {
     vi.spyOn(api, "fetchApp").mockResolvedValue({ ...DETAIL, form: { ...DETAIL.form!, image: "nginx:latest", volume: null } });
     const img = vi.spyOn(api, "setImage").mockResolvedValue({ status: "updating" });

@@ -4,6 +4,7 @@ import { useActions } from "../../actions";
 import { useAccess } from "../../access";
 import { useApi } from "../../useApi";
 import StackPicker, { STACK_NAME } from "./StackPicker";
+import { runs } from "./portRuns";
 import {
   deployTemplate,
   fetchAddresses,
@@ -44,6 +45,23 @@ export default function TemplatesPage() {
       )}
     </>
   );
+}
+
+/** An app's ports, said briefly: host names, then those on its address (a long run of
+ * them, as a game's, by protocol and range), then the rest. */
+function portsText(ports: TemplatePreview["apps"][number]["ports"], address = ""): string {
+  const web = ports.filter((p) => p.host).map((p) => `${p.host} (port ${p.port})`);
+  const pub = ports.filter((p) => !p.host && p.public);
+  const inside = ports.filter((p) => !p.host && !p.public).map((p) => `port ${p.port}`);
+  const out = [...web];
+  if (pub.length) {
+    const byProto = ["TCP", "UDP"]
+      .map((proto) => pub.filter((p) => (p.protocol || "TCP") === proto).map((p) => p.port).sort((x, y) => x - y))
+      .map((nums, i) => (nums.length === 0 ? "" : `${i ? "UDP" : "TCP"} ${runs(nums)}`))
+      .filter(Boolean);
+    out.push(`${byProto.join(" and ")} on ${address || "a MicroCloud address"}`);
+  }
+  return [...out, ...inside].join(", ");
 }
 
 const TRIED: Record<TemplateCard["tested"], string> = {
@@ -267,8 +285,9 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
             {preview.apps.map((a) => (
               <li key={a.name}>
                 <strong>{a.name}</strong> ({a.image})
-                {a.ports.length > 0 && <> · {a.ports.map((p) => (p.host ? `${p.host} (port ${p.port})` : p.public ? `port ${p.port} on a MicroCloud address` : `port ${p.port}`)).join(", ")}</>}
+                {a.ports.length > 0 && <> · {portsText(a.ports, a.address)}</>}
                 {a.volume && <> · {a.volume.claim ? `claim ${a.volume.claim}` : `${a.volume.size_gib} GiB on ${a.volume.storage_class}`} at {a.volume.mount_path}</>}
+                {a.volume?.seed && <>, starting from {a.volume.seed}&apos;s files</>}
                 {a.mounts.map((m) => (
                   <span key={m.claim}>
                     {" "}
@@ -317,13 +336,27 @@ function Question({
     return (
       <p>
         <label>
-          <input type="checkbox" required checked={value === true} onChange={(e) => onChange(e.target.checked)} /> {q.label}
+          <input
+            type="checkbox"
+            required
+            checked={value === true}
+            aria-describedby={q.help ? `agree-${q.id}` : undefined}
+            onChange={(e) => onChange(e.target.checked)}
+          />{" "}
+          {q.label}
         </label>{" "}
         <a href={q.link} target="_blank" rel="noreferrer">
           Read the licence{" "}
           <span className="visually-hidden">(opens in a new tab)</span>
         </a>
-        {q.help && <span className="muted"> {q.help}</span>}
+        {q.help && (
+          <>
+            <br />
+            <span className="muted" id={`agree-${q.id}`}>
+              {q.help}
+            </span>
+          </>
+        )}
       </p>
     );
   if (q.kind === "bool")

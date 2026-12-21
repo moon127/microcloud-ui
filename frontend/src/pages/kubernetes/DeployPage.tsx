@@ -612,6 +612,20 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
             </label>
           </p>
         )}
+        {vol?.seed && (
+          // its first files came from another claim (D116): mounted until it's let go of
+          <p>
+            <label>
+              <input type="checkbox" checked onChange={() => setVol({ ...vol, seed: "" })} /> Keep mounting {vol.seed}, which this
+              volume&apos;s first files were copied from
+            </label>
+            <br />
+            <span className="muted">
+              Copied once, before the app first started. Untick it once the app has started, so it no longer needs {vol.seed} (a share
+              can then be removed, and the app starts while the NAS is away).
+            </span>
+          </p>
+        )}
         {oneWriter && <p className="muted">One replica at a time, replaced rather than rolled (the volume has one writer).</p>}
         {sts && vol && (
           <p className="muted">

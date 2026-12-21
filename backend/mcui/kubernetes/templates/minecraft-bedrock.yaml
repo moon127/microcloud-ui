@@ -1,0 +1,62 @@
+id: minecraft-bedrock
+name: Minecraft Bedrock
+version: 1
+summary: A Minecraft Bedrock Edition server on a MicroCloud address, new or started from an existing server's world.
+category: games
+tested: untried
+community: itzg (not Mojang or Microsoft)
+notes: |
+  It downloads Mojang's Bedrock server on every start (the latest release), so the
+  server keeps up with players' devices. Players connect to its address on port 19132.
+  To bring an existing server, put its files (worlds, server.properties, allowlist.json,
+  permissions.json) in a folder on a network share and choose it below: they're copied
+  into the new volume once, before the first start. The answers below still set the
+  server's name, world name, game mode, difficulty and most players: give your old
+  server's. Add the share at that folder itself (its path on the Volumes page): its
+  top level is what's copied.
+questions:
+  - {id: eula, kind: agree, label: "I accept the Minecraft End User License Agreement", link: "https://www.minecraft.net/en-us/eula", help: "Running the server means accepting it."}
+  - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
+  - {id: world, kind: share, label: "Start from an existing server's files (a network share)", help: "copied in once; the share isn't changed"}
+  - {id: server_name, kind: text, label: Server name, default: Minecraft on MicroCloud, required: true}
+  - {id: level_name, kind: text, label: "World name (the folder under worlds/)", default: Bedrock level, required: true}
+  - {id: gamemode, kind: text, label: "Game mode (survival, creative or adventure)", default: survival, required: true}
+  - {id: difficulty, kind: text, label: "Difficulty (peaceful, easy, normal or hard)", default: easy, required: true}
+  - {id: max_players, kind: text, label: Most players at once, default: "10", required: true}
+  - {id: allow, kind: bool, label: Only players on an allow list may join}
+  - {id: players, kind: text, label: "Players allowed (gamertag:XUID, comma-separated; or your copied allowlist.json)", when: allow}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its worlds and settings (GiB), default: 10}
+apps:
+  - name: minecraft-bedrock
+    image: itzg/minecraft-bedrock-server:2026.12.1
+    env:
+      - {name: EULA, value: "TRUE"}  # only reached once the user ticked eula (D116)
+      # NetherNet (Bedrock 1.26.50 on): the address and UDP ports it tells each player
+      - {name: SERVER_UDP_PORTS, value: "{{address}}:19140-19149:19140-19149", when: address}
+      - {name: SERVER_NAME, value: "{{server_name}}"}
+      - {name: LEVEL_NAME, value: "{{level_name}}"}
+      - {name: GAMEMODE, value: "{{gamemode}}"}
+      - {name: DIFFICULTY, value: "{{difficulty}}"}
+      - {name: MAX_PLAYERS, value: "{{max_players}}"}
+      # Bedrock's own default is an allow list: off unless asked for
+      - {name: ALLOW_LIST, value: "true", when: allow}
+      - {name: ALLOW_LIST, value: "false", unless: allow}
+      - {name: ALLOW_LIST_USERS, value: "{{players}}", when: players}
+      - {name: TZ, value: "{{tz}}"}
+    ports:
+      - {port: 19132, protocol: TCP, name: join, public: true}
+      - {port: 19140, protocol: UDP, name: play-0, public: true}
+      - {port: 19141, protocol: UDP, name: play-1, public: true}
+      - {port: 19142, protocol: UDP, name: play-2, public: true}
+      - {port: 19143, protocol: UDP, name: play-3, public: true}
+      - {port: 19144, protocol: UDP, name: play-4, public: true}
+      - {port: 19145, protocol: UDP, name: play-5, public: true}
+      - {port: 19146, protocol: UDP, name: play-6, public: true}
+      - {port: 19147, protocol: UDP, name: play-7, public: true}
+      - {port: 19148, protocol: UDP, name: play-8, public: true}
+      - {port: 19149, protocol: UDP, name: play-9, public: true}
+    address: "{{address}}"
+    volume: {path: /data, size: "{{size}}", seed: "{{world}}"}
+    # no health check: every start downloads Mojang's server first, and a liveness probe
+    # would restart it part-way

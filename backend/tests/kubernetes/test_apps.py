@@ -205,3 +205,57 @@ def test_config_files_claims_pull_and_registries():
 def test_k3b_refused(change, says):
     with pytest.raises(ValueError, match=says):
         apps.check(web(**change), {})
+
+
+def test_a_volume_started_from_another_claim():
+    """D116: a seed claim's files copied in before the first start, only into an empty
+    volume (a new ext4 one holds lost+found), mounted read-only; kept in the form."""
+    spec = AppSpec("games", "mc", "x:1", volume=Volume(10, "/data", seed="old-world"))
+    apps.check(spec, {})
+    pod = apps.deployment(spec)["spec"]["template"]["spec"]
+    init = pod["initContainers"][0]
+    assert init["image"] == apps.SEED_IMAGE and init["command"][:2] == ["sh", "-c"]
+    script = init["command"][2]
+    # staged, moved into place, then marked: a failed copy is tried again, never taken
+    # for the app's files; the files take the volume's owner (review; run under BusyBox)
+    assert "cp -a /seed/. .mcui-seeding/" in script and f"touch {apps.SEED_MARK}" in script
+    assert script.index("cp -a") < script.index("-exec mv") < script.index("touch")
+    assert 'chown -R "$(stat -c %u:%g .)"' in script and "lost+found" in script
+    assert init["volumeMounts"] == [
+        {"name": "data", "mountPath": "/target"},
+        {"name": "seed", "mountPath": "/seed", "readOnly": True},
+    ]
+    assert {
+        "name": "seed",
+        "persistentVolumeClaim": {"claimName": "old-world", "readOnly": True},
+    } in pod["volumes"]
+    form = apps.form_of(apps.deployment(spec))
+    assert form and apps.spec_of("games", form).volume == spec.volume
+    # a StatefulSet's replicas each start from it too (their own data claims)
+    sts = apps.deployment(AppSpec(**{**spec.__dict__, "kind": "statefulset"}))
+    assert sts["spec"]["template"]["spec"]["initContainers"][0]["name"] == "seed"
+    # a one-writer seed (found when deployed): pods replaced, not rolled, as for its volume
+    cephfs = AppSpec("games", "mc", "x:1", volume=Volume(10, "/data", "cephfs", seed="old-world"))
+    assert apps.deployment(cephfs)["spec"]["strategy"] == {"type": "RollingUpdate"}
+    cephfs.volume.seed_one_writer = True
+    assert apps.deployment(cephfs)["spec"]["strategy"] == {"type": "Recreate"}
+    # none: no init container
+    plain = AppSpec("games", "mc", "x:1", volume=Volume(10, "/data"))
+    assert "initContainers" not in apps.deployment(plain)["spec"]["template"]["spec"]
+
+
+@pytest.mark.parametrize(
+    "volume, kind, says",
+    [
+        (Volume(1, "/data", seed="Bad_Name"), "deployment", "claim name"),
+        (Volume(1, "/data", seed="mc-data"), "deployment", "start from itself"),
+        (Volume(1, "/data", claim="kept", seed="kept"), "deployment", "start from itself"),
+        (Volume(1, "/data", seed="old"), "job", "a job's volume can't start"),
+        # a StatefulSet's replicas' own claims (review)
+        (Volume(1, "/data", seed="data-mc-0"), "statefulset", "start from itself"),
+    ],
+)
+def test_a_seed_refused(volume, kind, says):
+    spec = AppSpec("games", "mc", "x:1", volume=volume, kind=kind)
+    with pytest.raises(ValueError, match=says):
+        apps.check(spec, {})

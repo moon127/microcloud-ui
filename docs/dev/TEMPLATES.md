@@ -22,7 +22,8 @@ format. In short:
 - **`apps`**, in order, each as the deploy form has it: `name`, `image`, `env` (`value`,
   `secret` for a stack secret, or `answer` for a password question), `ports` (`port`,
   `protocol`, `name`, `host`, `public`), `address`, `volume` (`path`, `size`, `claim`,
-  `class`), `mounts` (`claim`, `path`, `read_only`), `check` (`tcp`, or `port` and
+  `class`, `seed`: a share question's answer, whose files are copied into the new volume
+  once, before the first start, only while it's empty), `mounts` (`claim`, `path`, `read_only`), `check` (`tcp`, or `port` and
   `path`), `command`, `args`, `cpu`, `memory`, `replicas`.
 - **`{{id}}`** puts an answer in: env values, port host names, the address, a volume's size
   and claim, a mount's claim, the command and args. A password never goes in a slot (it

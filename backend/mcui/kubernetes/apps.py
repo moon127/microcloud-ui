@@ -72,6 +72,10 @@ class Volume:
     mount_path: str
     storage_class: str = "ceph"
     claim: str = ""  # an existing claim in the stack, instead of a new one (K3b)
+    # another claim of the stack (a network share, say) whose files start it: copied in
+    # before the app's first start, only while the volume is empty (D116)
+    seed: str = ""
+    seed_one_writer: bool = False  # the seed is ReadWriteOnce: found when deployed (review)
 
 
 @dataclass
@@ -139,6 +143,27 @@ PULLS = ("", "always", "if-not-present")
 ADDRESS_ANNOTATION = "microcloud-ui/address"  # the address a LoadBalancer Service asks for
 REGISTRY = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$")
 MAX_FILES = 20
+# seeding a volume (D116): a small image with sh and cp, the same as the debug shell's
+SEED_IMAGE = "docker.io/library/busybox:1.37"
+# copies only into an empty volume (a new ext4 one holds lost+found), so a restart, an
+# edit or a second replica never overwrites what the app has written since. A staging
+# folder, moved into place, then a marker: a copy that fails part-way (a full volume, the
+# NAS gone) leaves only the staging folder, cleared and tried again on the next start,
+# never half a copy taken for the app's files (review). The copied files take the
+# volume's owner, as the app finds its own volume (review).
+SEED_MARK = ".mcui-seeded"
+SEED_SCRIPT = (
+    "set -e; cd /target; "
+    f"if [ -e {SEED_MARK} ]; then echo 'copied in before: nothing to do'; exit 0; fi; "
+    'if [ -n "$(ls -A | grep -vx -e lost+found -e .mcui-seeding)" ]; then '
+    "echo 'the volume has files already: left as it is'; exit 0; fi; "
+    "rm -rf .mcui-seeding; mkdir .mcui-seeding; cp -a /seed/. .mcui-seeding/; "
+    'chown -R "$(stat -c %u:%g .)" .mcui-seeding; '
+    # a seed's own lost+found (a claim's filesystem) stays behind: the volume has its own
+    "find .mcui-seeding -mindepth 1 -maxdepth 1 ! -name lost+found -exec mv {} . \\; ; "
+    "rm -rf .mcui-seeding/lost+found; "
+    f"rmdir .mcui-seeding; touch {SEED_MARK}; echo 'copied the seed in'"
+)
 MAX_MOUNTS = 8
 # the form (files included) is kept in an annotation: all of an object's are at most
 # 256 KiB, and JSON escaping grows text (D102 review)
@@ -218,6 +243,14 @@ def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
             raise ValueError(f"{v.mount_path!r} isn't a mount path")
         if v.claim:
             name(v.claim, "claim name", label=False)
+        if v.seed:
+            name(v.seed, "claim name", label=False)
+            if v.seed == (v.claim or claim_name(spec)) or re.fullmatch(
+                rf"data-{re.escape(spec.name)}-[0-9]+", v.seed
+            ):  # a StatefulSet's replicas' own claims too (review)
+                raise ValueError("a volume can't start from itself")
+            if spec.kind in BATCH:
+                raise ValueError("a job's volume can't start from another claim")
         # an existing claim's class is the claim's own: checked once it's read (stacks)
         shared = spec.kind == "deployment"
         if v.storage_class in ONE_WRITER and spec.replicas > 1 and not v.claim and shared:
@@ -431,6 +464,25 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
                 **({"readOnly": True} if m.read_only else {}),
             }
         )
+    if spec.volume and spec.volume.seed:  # its first files, from another claim (D116)
+        volumes.append(
+            {
+                "name": "seed",
+                "persistentVolumeClaim": {"claimName": spec.volume.seed, "readOnly": True},
+            }
+        )
+        pod["initContainers"] = [
+            {
+                "name": "seed",
+                "image": SEED_IMAGE,
+                "imagePullPolicy": "IfNotPresent",
+                "command": ["sh", "-c", SEED_SCRIPT],
+                "volumeMounts": [
+                    {"name": "data", "mountPath": "/target"},
+                    {"name": "seed", "mountPath": "/seed", "readOnly": True},
+                ],
+            }
+        ]
     if spec.files:
         volumes.append({"name": "files", "configMap": {"name": files_name(spec)}})
         mounts += [
@@ -462,7 +514,10 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
             # one writer: the old pod lets go of the volume before the new one starts
             # a mounted one-writer claim too (K5c review)
             "strategy": {"type": "Recreate"}
-            if (spec.volume and spec.volume.storage_class in ONE_WRITER)
+            if (
+                spec.volume
+                and (spec.volume.storage_class in ONE_WRITER or spec.volume.seed_one_writer)
+            )
             or any(m.one_writer for m in spec.mounts)
             else {"type": "RollingUpdate"},
             "template": {"metadata": _template_meta(spec, restarted), "spec": pod},

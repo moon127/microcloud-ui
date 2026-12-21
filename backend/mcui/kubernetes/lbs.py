@@ -43,6 +43,7 @@ IN_USE = ("overlaps with another network or NIC", "already exists")
 # and shared pools serve every project (review)
 MAX_PER_CLUSTER = 32
 NEXT_TTL = 30.0  # the next free address, for the pages: asked at most this often
+HELD = 300.0  # an address chosen for a deploy, kept from the next one until its Service asks
 WEB_AGAIN = 600.0  # the web objects applied again: one deleted through kubectl comes back
 
 
@@ -232,6 +233,7 @@ class Controller:
         self._wake = asyncio.Event()
         self._locks: dict[str, asyncio.Lock] = {}
         self._next: dict[str, tuple[float, tuple[str | None, str]]] = {}
+        self._held: dict[str, dict[str, float]] = {}  # per cluster: address -> when chosen
 
     def kick(self) -> None:
         """Look again now (an app was deployed, changed or deleted)."""
@@ -264,6 +266,30 @@ class Controller:
         got = await self.k3s.next_address(project, network, "services")
         self._next[project] = (time.monotonic(), got)
         return got
+
+    async def choose(self, project: str, network: str) -> str | None:
+        """An address for a deploy to name now (D116: a template's slots need it before
+        its Service exists): asked of LXD, not the pages' cache, skipping those other
+        Services ask for and those chosen for deploys in the last ``HELD`` seconds whose
+        Service hasn't asked yet, so two quick deploys never pick the same one (review)."""
+        async with self.k3s._pick_lock:
+            now = time.monotonic()
+            held = {a: t for a, t in self._held.get(project, {}).items() if now - t < HELD}
+            try:
+                services = (await self.k3s.stacks.client(project).get("/api/v1/services")).get(
+                    "items"
+                ) or []
+            except (KubeError, ValueError):
+                services = []
+            asked = {w.requested for w in wanted(services, None) if w.requested}
+            got, _ = await self.k3s.next_address(
+                project, network, "services", skip=[f"{a}/32" for a in {*asked, *held}]
+            )
+            if got:
+                held[got] = now
+            self._held[project] = held
+            self._next.pop(project, None)  # the pages' next free has moved on
+            return got
 
     def _lock(self, project: str) -> asyncio.Lock:
         return self._locks.setdefault(project, asyncio.Lock())
