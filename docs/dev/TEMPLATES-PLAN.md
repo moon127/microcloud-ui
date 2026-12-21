@@ -24,14 +24,14 @@ The owner's go-ahead, 2026-12-21: "+1 to implement". Towards **0.10.0**. Users' 
 | id | Name | Home | Work | Templates (2026-12-21) |
 |---|---|---|---|---|
 | `building-blocks` | Building blocks | ✓ | ✓ | PostgreSQL, MariaDB, Valkey |
-| `websites` | Websites | | ✓ | WordPress |
-| `productivity` | Files and productivity | ✓ | ✓ | Nextcloud, Paperless-ngx |
+| `websites` | Websites | | ✓ | WordPress, Ghost, Umami |
+| `productivity` | Files and productivity | ✓ | ✓ | Nextcloud, Paperless-ngx, BookStack, Vikunja |
 | `home-life` | Home life | ✓ | | Mealie, LubeLogger |
 | `media` | Media | ✓ | | Plex, Jellyfin, Immich, Audiobookshelf, Navidrome |
-| `developer` | Developer tools | | ✓ | Forgejo |
+| `developer` | Developer tools | | ✓ | Forgejo, code-server, n8n |
 | `monitoring` | Monitoring | ✓ | ✓ | Uptime Kuma, Grafana, ntfy |
-| `security` | Security and sign-in | ✓ | ✓ | Vaultwarden |
-| `communication` | Communication | | ✓ | |
+| `security` | Security and sign-in | ✓ | ✓ | Vaultwarden, Keycloak |
+| `communication` | Communication | | ✓ | Mattermost |
 | `network` | Network | ✓ | | AdGuard Home |
 | `home-automation` | Home automation | ✓ | | Mosquitto |
 | `games` | Games | ✓ | | Minecraft Bedrock, Minecraft Java |
@@ -56,7 +56,7 @@ say-so):
 | Batch | Templates |
 |---|---|
 | Home (built 2026-12-21) | Minecraft Java, AdGuard Home, Mosquitto, Mealie, LubeLogger, Audiobookshelf, Navidrome, Grafana, ntfy. **Held back:** Node-RED (its editor runs code and has no password without a settings file, which templates can't carry yet: a `files` key first), Luanti (the image ships no game since Minetest Game was unbundled: a game to install first) |
-| Work | Ghost, Umami, Woodpecker CI, a container registry, code-server, Keycloak, Mattermost, BookStack, n8n, Vikunja |
+| Work (built 2026-12-21) | Ghost, Umami, code-server, Keycloak, Mattermost, BookStack, n8n, Vikunja. **Held back:** Woodpecker CI (its agent needs the Docker socket or rights to make pods), a container registry (open to anyone pushing without a password file: a `files` key first) |
 | The rest | MongoDB, RabbitMQ, NATS, Garage; a static site; Stirling-PDF, Syncthing, FreshRSS, Karakeep, Collabora Online; Actual Budget, Grocy; Kavita, Calibre-Web; JupyterLab; Prometheus, Gatus, Healthchecks; Authentik, Pocket ID; Matrix; Pi-hole, Unbound; Zigbee2MQTT, ESPHome; Terraria, Valheim, Factorio; Traccar, TeslaMate, evcc |
 
 **Left out:** apps needing privileges the deploy form doesn't give (WireGuard's

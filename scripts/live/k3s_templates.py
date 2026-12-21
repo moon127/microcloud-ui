@@ -298,8 +298,12 @@ def run(c: httpx.Client, args: argparse.Namespace, data: Path, guard: common.Gua
 
 # T3's first batch (D116): each deployed with the least it needs, ready, reached on its
 # MicroCloud address where it has one, then deleted with its volumes
-BATCH = ["minecraft-java", "adguard-home", "mosquitto", "mealie", "lubelogger",
-         "audiobookshelf", "navidrome", "grafana", "ntfy"]  # fmt: skip
+BATCHES = {
+    "home": ["minecraft-java", "adguard-home", "mosquitto", "mealie", "lubelogger",
+             "audiobookshelf", "navidrome", "grafana", "ntfy"],
+    # Keycloak needs a host name with HTTPS: not here (the test cluster has no web address)
+    "work": ["ghost", "umami", "code-server", "mattermost", "bookstack", "n8n", "vikunja"],
+}  # fmt: skip
 
 
 def least_answers(card: dict[str, Any]) -> dict[str, Any]:
@@ -345,7 +349,7 @@ def batch(
     c: httpx.Client, args: argparse.Namespace, guard: common.Guard, done: list[str]
 ) -> list[str]:
     cards = {t["id"]: t for t in ok(c.get(f"{K}/templates"), "templates")}
-    for tid in BATCH:
+    for tid in BATCHES[args.batch]:
         card = cards[tid]
         body = {"stack": STACK, "answers": least_answers(card)}
         got = ok(c.post(f"{K}/templates/{tid}/deploy", json=body), f"deploy {tid}")
@@ -476,7 +480,9 @@ def main() -> None:
     ap.add_argument("--service-address", required=True)
     ap.add_argument("--network", default="legacy-infra")
     ap.add_argument("--pool", default="")
-    ap.add_argument("--batch", action="store_true", help="T3's first batch, not Bedrock's seeding")
+    ap.add_argument(
+        "--batch", choices=sorted(BATCHES), help="a batch of templates, not Bedrock's seeding"
+    )
     args = ap.parse_args()
     if (m := common.osd_max()) >= common.START_BELOW:
         raise SystemExit(f"an OSD is {m:.1f}% full: not starting above {common.START_BELOW}%")

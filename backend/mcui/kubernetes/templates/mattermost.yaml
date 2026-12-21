@@ -1,0 +1,46 @@
+id: mattermost
+name: Mattermost
+version: 1
+summary: Mattermost 11 (Team Edition), team chat with channels and threads, with its own PostgreSQL.
+category: communication
+tested: deployed
+notes: |
+  Open it straight after deploying to make the first account, which becomes the system
+  admin: until then, anyone who reaches it can. Its settings are kept in its database.
+  Phone and desktop apps connect to the same address; push notifications to phones go
+  through Mattermost's own service (System Console, Push Notifications). The database
+  password is a generated stack secret.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. chat.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8065)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Its files and attachments (GiB), default: 20}
+secrets: [mattermost-db-password]
+apps:
+  - name: mattermost-db
+    image: postgres:18
+    env:
+      - {name: POSTGRES_DB, value: mattermost}
+      - {name: POSTGRES_USER, value: mattermost}
+      - {name: POSTGRES_PASSWORD, secret: mattermost-db-password}
+      - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+    ports: [5432]
+    volume: {path: /var/lib/postgresql/data, size: 5}
+    check: {tcp: 5432}
+  - name: mattermost
+    image: mattermost/mattermost-team-edition:11.11
+    env:
+      # the password first: Kubernetes puts it into the URLs below ($(...))
+      - {name: DB_PASSWORD, secret: mattermost-db-password}
+      - {name: MM_SQLSETTINGS_DRIVERNAME, value: postgres}
+      - {name: MM_SQLSETTINGS_DATASOURCE, value: "postgres://mattermost:$(DB_PASSWORD)@mattermost-db:5432/mattermost?sslmode=disable&connect_timeout=10"}
+      # its settings in the database too, so changes in the System Console are kept
+      - {name: MM_CONFIG, value: "postgres://mattermost:$(DB_PASSWORD)@mattermost-db:5432/mattermost?sslmode=disable&connect_timeout=10"}
+      - {name: MM_SERVICESETTINGS_SITEURL, value: "https://{{host}}", when: _tls}
+      - {name: MM_SERVICESETTINGS_SITEURL, value: "http://{{host}}", when: host, unless: _tls}
+      - {name: MM_SERVICESETTINGS_SITEURL, value: "http://{{address}}:8065", when: address, unless: host}
+    ports: [{port: 8065, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    # it runs as user 2000: its new volume is made over to it first
+    volume: {path: /mattermost/data, size: "{{size}}", owner: "2000:2000"}
+    check: {port: 8065, path: /api/v4/system/ping}

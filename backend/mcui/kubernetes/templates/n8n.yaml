@@ -1,0 +1,38 @@
+id: n8n
+name: n8n
+version: 1
+summary: n8n 2, workflow automation that connects your apps and services, on its own volume.
+category: developer
+tested: deployed
+notes: |
+  Open it straight after deploying to make the owner account: until then, anyone who
+  reaches it can. Its workflows can run code (the Code node) and reach anything the
+  cluster can: share it only with people you'd trust with that. Webhooks from outside
+  need a host name the senders can reach. Its encryption key (for stored credentials) is
+  a generated stack secret: keep the stack's secrets if you redeploy.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. automate.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 5678; set it up at once: its first visitor owns it)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its workflows and data (GiB), default: 5}
+secrets: [n8n-encryption-key]
+apps:
+  - name: n8n
+    image: n8nio/n8n:2.50.17
+    env:
+      - {name: N8N_ENCRYPTION_KEY, secret: n8n-encryption-key}
+      - {name: GENERIC_TIMEZONE, value: "{{tz}}"}
+      - {name: TZ, value: "{{tz}}"}
+      - {name: N8N_HOST, value: "{{host}}", when: host}
+      - {name: N8N_PROTOCOL, value: https, when: _tls}
+      - {name: WEBHOOK_URL, value: "https://{{host}}/", when: _tls}
+      - {name: WEBHOOK_URL, value: "http://{{host}}/", when: host, unless: _tls}
+      - {name: WEBHOOK_URL, value: "http://{{address}}:5678/", when: address, unless: host}
+      # plain http (no host name with HTTPS): its sign-in cookie can't be marked secure
+      - {name: N8N_SECURE_COOKIE, value: "false", unless: _tls}
+    ports: [{port: 5678, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    # it runs as user 1000 (node): its new volume is made over to it first
+    volume: {path: /home/node/.n8n, size: "{{size}}", owner: "1000:1000"}
+    check: {port: 5678, path: /healthz}

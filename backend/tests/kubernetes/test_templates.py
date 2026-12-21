@@ -267,7 +267,8 @@ async def test_routes(svc, k8s):  # noqa: F811
         assert {"id", "apps", "questions", "category", "tested", "hidden"} <= listed[0].keys()
         assert not any(t["hidden"] for t in listed)
         # the gallery's order: by category, then name
-        assert [t["id"] for t in listed][:4] == ["mariadb", "postgresql", "valkey", "wordpress"]
+        assert [t["id"] for t in listed][:3] == ["mariadb", "postgresql", "valkey"]
+        assert listed[3]["category"] == "websites"  # then the next category, by name
         assert listed[0]["category_name"] == "Building blocks"
         # a hidden category: said on its cards, which still come (not access control, D116)
         from mcui.kubernetes import switch
@@ -489,3 +490,17 @@ def test_preview_only_looks():
     from mcui.kubernetes import apps_api
 
     assert "hold=False" in inspect.getsource(apps_api.preview_template)
+
+
+@pytest.mark.parametrize("tid, url", [("umami", "DATABASE_URL"), ("mattermost", "MM_CONFIG")])
+def test_a_password_comes_before_the_url_that_uses_it(tid, url):
+    """Kubernetes expands $(DB_PASSWORD) only from a variable defined earlier in the same
+    container (review): the generated password's variable stays ahead of the URL."""
+    t = templates.catalogue()[tid]
+    answers = templates.answers_of(t, {"public": True, "address": "192.0.2.5"})
+    b = next(b for b in templates.render(t, "s", answers) if b["name"] == tid)
+    env = apps._env(Deploy(**b).spec())
+    names = [e["name"] for e in env]
+    assert names.index("DB_PASSWORD") < names.index(url)
+    assert "valueFrom" in env[names.index("DB_PASSWORD")]
+    assert "$(DB_PASSWORD)" in env[names.index(url)]["value"]

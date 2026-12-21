@@ -177,7 +177,13 @@ history.
   ntfy, all deployed and reached live (`k3s_templates.py --batch`); a volume `owner`
   step (never a pod-wide fsGroup: it would rewrite read-write NFS shares). Held back:
   Node-RED (needs a settings file: a template `files` key), Luanti (no game in the
-  image). Next: the Work batch.
+  image). **Work batch done (2026-12-21):** Ghost, Umami, code-server, Keycloak,
+  Mattermost, BookStack (linuxserver.io's image), n8n, Vikunja; all but Keycloak (HTTPS
+  needed) deployed and reached live (`--batch work`); a URL takes a generated password
+  through Kubernetes' `$(VAR)` (the password's variable first, pinned by a test). Held
+  back: Woodpecker CI (needs the Docker socket or pod rights), a registry (needs a
+  password file). Next: the rest (plan's third row), and a template `files` key for
+  Node-RED and a registry.
 
 - **Releases:** 0.6.4 is the latest (2026-12-08: a cluster's own health, D109: known k3s
   fixes applied by the app, charts failing reported, nodes running hot alerted; live-checked

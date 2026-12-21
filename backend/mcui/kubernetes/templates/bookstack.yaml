@@ -1,0 +1,48 @@
+id: bookstack
+name: BookStack
+version: 1
+summary: BookStack, a wiki for documentation organised as shelves, books and pages, with its own MariaDB.
+category: productivity
+tested: deployed
+community: linuxserver.io (BookStack publishes no image of its own)
+notes: |
+  Sign in first as admin@admin.com with the password "password", then change both at
+  once. Its address is part of its links: give the host name (or address) people will
+  use, and change it only with care. Passwords and its key are generated stack secrets.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. wiki.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 80)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its uploads (GiB), default: 5}
+secrets: [bookstack-db-password, bookstack-db-root-password, bookstack-app-key]
+apps:
+  - name: bookstack-db
+    image: mariadb:11.8
+    env:
+      - {name: MARIADB_DATABASE, value: bookstack}
+      - {name: MARIADB_USER, value: bookstack}
+      - {name: MARIADB_PASSWORD, secret: bookstack-db-password}
+      - {name: MARIADB_ROOT_PASSWORD, secret: bookstack-db-root-password}
+    ports: [3306]
+    volume: {path: /var/lib/mysql, size: 5}
+    check: {tcp: 3306}
+  - name: bookstack
+    image: lscr.io/linuxserver/bookstack:v26.12.1-ls306
+    env:
+      - {name: PUID, value: "1000"}
+      - {name: PGID, value: "1000"}
+      - {name: TZ, value: "{{tz}}"}
+      - {name: APP_KEY, secret: bookstack-app-key}
+      - {name: APP_URL, value: "https://{{host}}", when: _tls}
+      - {name: APP_URL, value: "http://{{host}}", when: host, unless: _tls}
+      - {name: APP_URL, value: "http://{{address}}", when: address, unless: host}
+      - {name: DB_HOST, value: bookstack-db}
+      - {name: DB_PORT, value: "3306"}
+      - {name: DB_USERNAME, value: bookstack}
+      - {name: DB_PASSWORD, secret: bookstack-db-password}
+      - {name: DB_DATABASE, value: bookstack}
+    ports: [{port: 80, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /config, size: "{{size}}"}
+    check: {tcp: 80}

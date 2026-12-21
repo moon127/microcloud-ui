@@ -1,0 +1,46 @@
+id: keycloak
+name: Keycloak
+version: 1
+summary: Keycloak 26, single sign-on for your apps (OpenID Connect and SAML), with its own PostgreSQL.
+category: security
+tested: untried
+https: true
+notes: |
+  Needs a host name with HTTPS your browsers trust. Sign in to its admin console as
+  admin with the password you give here, then make a realm for your apps (leave
+  "master" for administration). The admin account is a temporary one: make a permanent
+  admin, then delete it; changing its password by editing the app does nothing.
+  microcloud-ui itself can sign in through it (Settings, Sign-in): Keycloak marks
+  email addresses unverified by default, so a rule by email domain refuses everyone
+  until you mark them verified. The first start takes a minute or two.
+questions:
+  - {id: host, kind: host, label: Host name, required: true, help: "e.g. sso.example.com"}
+  - {id: admin_password, kind: password, label: Admin password, required: true}
+secrets: [keycloak-db-password]
+apps:
+  - name: keycloak-db
+    image: postgres:18
+    env:
+      - {name: POSTGRES_DB, value: keycloak}
+      - {name: POSTGRES_USER, value: keycloak}
+      - {name: POSTGRES_PASSWORD, secret: keycloak-db-password}
+      - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+    ports: [5432]
+    volume: {path: /var/lib/postgresql/data, size: 5}
+    check: {tcp: 5432}
+  - name: keycloak
+    image: quay.io/keycloak/keycloak:26.8
+    args: ["start"]
+    env:
+      - {name: KC_DB, value: postgres}
+      - {name: KC_DB_URL, value: "jdbc:postgresql://keycloak-db:5432/keycloak"}
+      - {name: KC_DB_USERNAME, value: keycloak}
+      - {name: KC_DB_PASSWORD, secret: keycloak-db-password}
+      - {name: KC_HOSTNAME, value: "https://{{host}}"}
+      # HTTPS ends at the cluster's web address, which passes the request on
+      - {name: KC_HTTP_ENABLED, value: "true"}
+      - {name: KC_PROXY_HEADERS, value: xforwarded}
+      - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin}
+      - {name: KC_BOOTSTRAP_ADMIN_PASSWORD, answer: admin_password}
+    ports: [{port: 8080, host: "{{host}}"}]
+    # no health check: its first start builds and migrates for a minute or more

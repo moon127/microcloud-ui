@@ -1,0 +1,36 @@
+id: umami
+name: Umami
+version: 1
+summary: Umami 3, privacy-friendly website statistics, with its own PostgreSQL.
+category: websites
+tested: deployed
+notes: |
+  Sign in first as admin with the password umami, then change it at once. Add your
+  websites in its settings and put its tracking script on their pages: the address they
+  load it from must be reachable by your visitors. Passwords are generated stack secrets.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. stats.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 3000)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+secrets: [umami-db-password, umami-app-secret]
+apps:
+  - name: umami-db
+    image: postgres:18
+    env:
+      - {name: POSTGRES_DB, value: umami}
+      - {name: POSTGRES_USER, value: umami}
+      - {name: POSTGRES_PASSWORD, secret: umami-db-password}
+      - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+    ports: [5432]
+    volume: {path: /var/lib/postgresql/data, size: 5}
+    check: {tcp: 5432}
+  - name: umami
+    image: ghcr.io/umami-software/umami:3.5.1
+    env:
+      # the password first: Kubernetes puts it into the URL below ($(...))
+      - {name: DB_PASSWORD, secret: umami-db-password}
+      - {name: DATABASE_URL, value: "postgresql://umami:$(DB_PASSWORD)@umami-db:5432/umami"}
+      - {name: APP_SECRET, secret: umami-app-secret}
+    ports: [{port: 3000, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    check: {tcp: 3000}

@@ -1,0 +1,37 @@
+id: vikunja
+name: Vikunja
+version: 1
+summary: Vikunja 2, to-do lists and projects (lists, kanban, Gantt) for you or a team.
+category: productivity
+tested: deployed
+notes: |
+  Anyone who reaches it can make an account while sign-ups are on: make yours, then turn
+  them off (Edit the app: VIKUNJA_SERVICE_ENABLEREGISTRATION to false), or keep it on
+  your own network. Its signing key is a
+  generated stack secret.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. tasks.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 3456)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: signups, kind: bool, label: Anyone who reaches it may make an account, default: true}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its tasks and attachments (GiB), default: 5}
+secrets: [vikunja-jwt-secret]
+apps:
+  - name: vikunja
+    image: vikunja/vikunja:2.9.1
+    env:
+      - {name: VIKUNJA_SERVICE_JWTSECRET, secret: vikunja-jwt-secret}
+      - {name: VIKUNJA_DATABASE_PATH, value: /db/vikunja.db}
+      - {name: VIKUNJA_FILES_BASEPATH, value: /db/files}
+      - {name: VIKUNJA_SERVICE_TIMEZONE, value: "{{tz}}"}
+      - {name: VIKUNJA_SERVICE_ENABLEREGISTRATION, value: "true", when: signups}
+      - {name: VIKUNJA_SERVICE_ENABLEREGISTRATION, value: "false", unless: signups}
+      - {name: VIKUNJA_SERVICE_PUBLICURL, value: "https://{{host}}/", when: _tls}
+      - {name: VIKUNJA_SERVICE_PUBLICURL, value: "http://{{host}}/", when: host, unless: _tls}
+      - {name: VIKUNJA_SERVICE_PUBLICURL, value: "http://{{address}}:3456/", when: address, unless: host}
+    ports: [{port: 3456, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    # it runs as user 1000: its new volume is made over to it first
+    volume: {path: /db, size: "{{size}}", owner: "1000:1000"}
+    check: {tcp: 3456}

@@ -1,0 +1,26 @@
+id: code-server
+name: code-server
+version: 1
+summary: code-server 4, Visual Studio Code in your browser, with a terminal, on its own volume.
+category: developer
+tested: deployed
+notes: |
+  Signed in with the password you give here. Anyone who signs in gets a terminal in the
+  app, and its files: keep it behind a host name with HTTPS, and never share the
+  password. Your projects live in /home/coder, on its volume.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. code.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8080; plain http: the password travels unencrypted)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: password, kind: password, label: Its password, required: true}
+  - {id: size, kind: size, label: Your projects (GiB), default: 10}
+apps:
+  - name: code-server
+    image: codercom/code-server:4.151.0
+    env:
+      - {name: PASSWORD, answer: password}
+    ports: [{port: 8080, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    # it runs as user 1000 (coder): its new volume is made over to it first
+    volume: {path: /home/coder, size: "{{size}}", owner: "1000:1000"}
+    check: {port: 8080, path: /healthz}

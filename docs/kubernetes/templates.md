@@ -35,8 +35,12 @@ Plex for media (tested end to end).
 | Building blocks | PostgreSQL | Database, for your own apps | | Not yet tried |
 | Building blocks | Valkey | Cache (Redis-compatible) | | Not yet tried |
 | Websites | WordPress | Website and blog | A host name or MicroCloud address | Deployed, not checked end to end |
+| Websites | Ghost | Website, blog and newsletter | Claim its owner account at once ([how](#ghost)) | Deployed, not checked end to end |
+| Websites | Umami | Website statistics, without cookies | First sign-in `admin` / `umami`: change it at once ([more](#umami)) | Deployed, not checked end to end |
 | Files and productivity | Nextcloud | Files, calendar, contacts | A host name with HTTPS is best ([example](networking.md#example-nextcloud-at-a-name-with-a-padlock)); an admin password; minutes to install on first start | Deployed, not checked end to end |
 | Files and productivity | Paperless-ngx | Document archive | An admin password; optionally shares for documents and a scans folder | Deployed, not checked end to end |
+| Files and productivity | BookStack | A wiki: shelves, books and pages | First sign-in `admin@admin.com` / `password`: change both at once ([more](#bookstack)). Community image (linuxserver.io) | Deployed, not checked end to end |
+| Files and productivity | Vikunja | To-do lists and projects (lists, kanban, Gantt) | Sign-ups are on until you turn them off ([more](#vikunja)) | Deployed, not checked end to end |
 | Home life | LubeLogger | Your vehicles' mileage, fuel, services and running costs | Open to anyone until you turn on its sign-in ([how](#lubelogger)) | Deployed, not checked end to end |
 | Home life | Mealie | Recipes, meal plans and shopping lists | First sign-in `changeme@example.com` / `MyPassword`: change both at once ([more](#mealie)) | Deployed, not checked end to end |
 | Media | Immich | Photo library | 2 to 4 GiB of memory for its machine learning (on the CPU: no GPU yet); a volume or a writable share for uploads | Not yet tried |
@@ -45,17 +49,22 @@ Plex for media (tested end to end).
 | Media | Audiobookshelf | Audiobooks and podcasts, your place kept on every device | A network share with your audiobooks ([more](#audiobookshelf-and-navidrome)) | Deployed, not checked end to end |
 | Media | Navidrome | Your music, in a browser or [Subsonic](../GLOSSARY.md#kubernetes) phone apps | A network share with your music ([more](#audiobookshelf-and-navidrome)) | Deployed, not checked end to end |
 | Developer tools | Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet tried |
+| Developer tools | code-server | Visual Studio Code in your browser, with a terminal | A password; a host name with HTTPS ([more](#code-server)) | Deployed, not checked end to end |
+| Developer tools | n8n | Workflow automation between your apps | Claim its owner account at once; it runs code ([more](#n8n)) | Deployed, not checked end to end |
 | Monitoring | Uptime Kuma | Status page and monitoring | | Deployed, not checked end to end |
 | Monitoring | Grafana | Dashboards for your own data sources | An admin password ([more](#grafana)) | Deployed, not checked end to end |
 | Monitoring | ntfy | Push notifications to your phone, from scripts and microcloud-ui's alerts | Open to anyone unless you tick **Only signed-in users** ([more](#ntfy)) | Deployed, not checked end to end |
 | Security and sign-in | Vaultwarden | Password manager (Bitwarden-compatible) | A host name with HTTPS your devices trust ([how](networking.md#web-addresses-and-https)) | Not yet tried |
+| Security and sign-in | Keycloak | Single sign-on for your apps | A host name with HTTPS your browsers trust; an admin password ([more](#keycloak)) | Not yet tried |
+| Communication | Mattermost | Team chat with channels and threads | Claim its admin account at once ([more](#mattermost)) | Deployed, not checked end to end |
 | Network | AdGuard Home | [DNS](../GLOSSARY.md#home-networking-basics) for your network that blocks ads and trackers | A MicroCloud address (port 53). Set it up at once, then try it on one device before your router ([how](#adguard-home)) | Deployed, not checked end to end |
 | Home automation | Mosquitto | [MQTT](../GLOSSARY.md#kubernetes) broker: the messages smart-home devices use to talk | A MicroCloud address (port 1883). No password: your own network only ([more](#mosquitto)) | Deployed, not checked end to end |
 | Games | Minecraft Bedrock | A server for Minecraft's phone, tablet, Windows and console edition, new or with your existing world ([example below](#example-minecraft-bedrock-with-your-existing-world)) | A MicroCloud address (TCP 19132 to join, UDP 19140 to 19149 to play); accepting Minecraft's EULA. Community image (itzg) | Deployed, not checked end to end |
 | Games | Minecraft Java | A server for Minecraft's Java edition (PC and Mac), new or with your existing world | A MicroCloud address (port 25565); accepting Minecraft's EULA; 2 GiB for Java plus about 1 GiB. Community image (itzg) ([more](#minecraft-java)) | Deployed, not checked end to end |
 
-All of them use official images except the Minecraft servers: Mojang publishes no
-container images, so they use the community's usual ones, from itzg.
+All of them use official images except the Minecraft servers (Mojang publishes no
+container images, so they use the community's usual ones, from itzg) and BookStack's
+(from linuxserver.io, as BookStack publishes none).
 
 **How big a cluster:** a rough guide, for one node (each node of a three-node cluster
 needs the same):
@@ -71,15 +80,19 @@ Transcoding video in software takes a lot of CPU: give media servers the bigger 
 **Details for your own apps:** PostgreSQL is reached in its stack as `postgresql:5432`
 with the password in the stack secret `postgresql-password`; MariaDB as `mariadb:3306`
 (`mariadb-password`, `mariadb-root-password`); Valkey with `valkey-password`. The images
-(apart from Minecraft's) are each project's official ones: `postgres:18`, `mariadb:11.8` (LTS), `valkey/valkey:9`,
+(apart from Minecraft's and BookStack's) are each project's official ones: `postgres:18`, `mariadb:11.8` (LTS), `valkey/valkey:9`,
 `wordpress:7`, `nextcloud:35-apache`, `louislam/uptime-kuma:2`,
 `codeberg.org/forgejo/forgejo:15` (LTS), `vaultwarden/server:1.37.5`,
 `plexinc/pms-docker:public`, `jellyfin/jellyfin:12`, `ghcr.io/immich-app/immich-server:v3`,
 `ghcr.io/paperless-ngx/paperless-ngx:3.5`, `adguard/adguardhome:v1.0.3`,
 `eclipse-mosquitto:2`, `ghcr.io/mealie-recipes/mealie:v3.33.0`,
 `ghcr.io/hargata/lubelogger:v1.7.5`, `ghcr.io/advplyr/audiobookshelf:2.39.0`,
-`deluan/navidrome:0.65.0`, `grafana/grafana:13.3` and `binwiederhier/ntfy:v2`, with their
-databases. Minecraft's are `itzg/minecraft-bedrock-server:2026.12.1` and
+`deluan/navidrome:0.65.0`, `grafana/grafana:13.3`, `binwiederhier/ntfy:v2`, `ghost:6`,
+`ghcr.io/umami-software/umami:3.5.1`, `codercom/code-server:4.151.0`,
+`quay.io/keycloak/keycloak:26.8`, `mattermost/mattermost-team-edition:11.11`,
+`n8nio/n8n:2.50.17` and `vikunja/vikunja:2.9.1`, with their databases
+(`mysql:8.4`, `postgres:18`, `mariadb:11.8`). BookStack's is
+`lscr.io/linuxserver/bookstack`. Minecraft's are `itzg/minecraft-bedrock-server:2026.12.1` and
 `itzg/minecraft-server:2026.12.0`: the image is pinned, but each start downloads Mojang's
 latest server.
 
@@ -136,7 +149,7 @@ them, snapshot their volumes.
 
 ## Good to know
 
-- **Images** are each project's own official ones (except Minecraft's), pinned to a major version (or an exact
+- **Images** are each project's own official ones (except Minecraft's and BookStack's), pinned to a major version (or an exact
   one where there's no major tag), never `latest`. **Update image** moves them on.
   Canonical publishes `ubuntu/*` images for PostgreSQL, MySQL and Valkey, with Ubuntu's
   security maintenance; edit the app to use one after checking its documentation (paths
@@ -365,6 +378,67 @@ It's open to anyone who finds it unless you tick **Only signed-in users**. Then,
 To send microcloud-ui's alerts there, make a cluster channel ([alerts](../ALERTS.md)), with
 a token if it's private. iPhones get instant notifications from your own server only
 through ntfy.sh's relay, which the template doesn't set up.
+
+### Ghost
+
+Open `/ghost` on its address straight after deploying to make the owner account: until
+then, anyone who reaches it can. Newsletters and staff invitations need email, set up in
+Ghost's own settings. Ghost's emailed check on a new device's sign-in is off until then,
+so you can't be locked out: once mail works, turn it on (**Edit** the app: set
+`security__staffDeviceVerification` to `true`).
+
+### Umami
+
+Sign in first as `admin` with the password `umami`, then change it at once. Add your
+websites in its settings and put its tracking script on their pages: your visitors must
+be able to reach the address the script loads from, so give it a host name for a public
+website.
+
+### BookStack
+
+The image is linuxserver.io's (BookStack publishes none). Sign in first as
+`admin@admin.com` with the password `password`, then change both at once. Its address is
+written into its links: give the host name people will use from the start.
+
+### Vikunja
+
+Anyone who reaches it can make an account while sign-ups are on. Make yours, then turn
+them off: **Edit** the app and set `VIKUNJA_SERVICE_ENABLEREGISTRATION` to `false` (or
+untick **Anyone who reaches it may make an account** when you deploy, and add accounts
+from a [shell in its pod](apps.md#open-a-shell-in-a-pod) with `vikunja user create`).
+
+### code-server
+
+Anyone who signs in gets a terminal in the app and its files, so give it a host name
+with HTTPS: on a MicroCloud address it's plain http, and the password travels
+unencrypted. Your projects live in `/home/coder`, on its volume.
+
+### n8n
+
+Open it straight after deploying to make the owner account: until then, anyone who
+reaches it can, and its workflows run code (the **Code** node) that can reach anything
+the cluster can. Webhooks from outside need a host name the senders can reach. Its
+credentials are encrypted with a generated stack secret: keep the stack's secrets if you
+deploy it again.
+
+### Keycloak
+
+It needs a host name with HTTPS your browsers trust ([web addresses and
+HTTPS](networking.md#web-addresses-and-https)); the first start takes a minute or two.
+Sign in to its admin console as `admin` with the password you gave. That account is
+temporary: make a permanent admin, then delete it (changing its password by editing the
+app does nothing). Make a realm for your apps; keep `master` for administration.
+
+microcloud-ui can sign in through it ([sign-in providers](../USERS.md)). Keycloak marks
+email addresses unverified by default, so a rule by email domain refuses everyone until
+they're marked verified.
+
+### Mattermost
+
+Open it straight after deploying to make the first account, which becomes the system
+admin: until then, anyone who reaches it can. Its settings are kept in its database.
+Phone and desktop apps connect to the same address; push notifications to phones go
+through Mattermost's own service (**System Console → Push Notifications**).
 
 ### Minecraft Java
 

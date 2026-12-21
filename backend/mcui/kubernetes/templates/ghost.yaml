@@ -1,0 +1,48 @@
+id: ghost
+name: Ghost
+version: 1
+summary: Ghost 6, a website, blog and newsletter, with its own MySQL.
+category: websites
+tested: deployed
+notes: |
+  Open /ghost on its address straight after deploying to make the owner account: until
+  then, anyone who reaches it can. Newsletters and staff invitations need email set up
+  in Ghost's own settings; then turn on its new-device check too
+  (security__staffDeviceVerification, Edit the app), which is off until mail works. The database password is a generated stack secret.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. blog.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 2368)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: "Its images and themes (GiB)", default: 5}
+secrets: [ghost-db-password, ghost-db-root-password]
+apps:
+  - name: ghost-db
+    image: mysql:8.4
+    env:
+      - {name: MYSQL_DATABASE, value: ghost}
+      - {name: MYSQL_USER, value: ghost}
+      - {name: MYSQL_PASSWORD, secret: ghost-db-password}
+      - {name: MYSQL_ROOT_PASSWORD, secret: ghost-db-root-password}
+    # its own folder: the volume's root has lost+found, which MySQL won't start beside
+    args: ["--datadir=/var/lib/mysql/data"]
+    ports: [3306]
+    volume: {path: /var/lib/mysql, size: 5}
+    check: {tcp: 3306}
+  - name: ghost
+    image: ghost:6
+    env:
+      - {name: database__client, value: mysql}
+      - {name: database__connection__host, value: ghost-db}
+      - {name: database__connection__user, value: ghost}
+      - {name: database__connection__password, secret: ghost-db-password}
+      - {name: database__connection__database, value: ghost}
+      - {name: url, value: "https://{{host}}", when: _tls}
+      - {name: url, value: "http://{{host}}", when: host, unless: _tls}
+      - {name: url, value: "http://{{address}}:2368", when: address, unless: host}
+      # Ghost emails a code to confirm a new device's sign-in: with no mail set up yet,
+      # its owner would be locked out (review). Turn it back on once mail works.
+      - {name: security__staffDeviceVerification, value: "false"}
+    ports: [{port: 2368, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /var/lib/ghost/content, size: "{{size}}"}
+    check: {tcp: 2368}
