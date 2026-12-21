@@ -80,10 +80,8 @@ few minutes later you have a Kubernetes cluster ([k3s](https://k3s.io)) running 
 MicroCloud's virtual machines. Then run apps on it without writing YAML: fill in a form,
 import a `docker-compose.yml`, install a Helm chart, or pick a template, grouped by what
 it's for (media, files, developer tools, games and more; hide the ones you don't need):
-**Nextcloud, Immich, Jellyfin, Plex, Paperless-ngx, Vaultwarden, Forgejo, WordPress,
-Uptime Kuma, Minecraft Bedrock and Java** (bring your existing world), Grafana, ntfy,
-AdGuard Home, Mosquitto, Mealie, LubeLogger, Audiobookshelf, Navidrome, PostgreSQL,
-MariaDB and Valkey.
+**Nextcloud, Immich, Jellyfin, Plex, Vaultwarden, AdGuard Home, Minecraft** (bring your
+existing world) and more: [all the templates](docs/kubernetes/templates.md).
 
 - **Apps get their own address on your network**, and web apps a name such as
   `photos.home.example.com` with HTTPS (a padlock in the browser).
