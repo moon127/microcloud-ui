@@ -95,7 +95,7 @@ Makefile's `pip-audit` line with a comment saying why, and remove it once a fix 
 bundles and the image install current versions of the Python packages (the backend
 pins only minimums), and the image starts from a fresh `ubuntu:26.04` and runs
 `apt-get upgrade` in its final stage, never from the build cache (the base image can lag
-Ubuntu's security fixes by weeks), so a rebuild picks up the fixes. To see a fix before
+Ubuntu's security fixes by weeks), so a rebuild picks up the fixes. That holds only for files a package owns: `ubuntu:26.04` also carries pebble, a bare Go binary no upgrade patches, so the image deletes it (issue #17). If Trivy flags another file no package owns, a rebuild won't fix it: remove it in the Containerfile, or wait for a new base image. To see a fix before
 releasing, run **Actions → Security** by hand with the edge build's tag (`edge-<sha>`):
 its findings go to the run's summary, and the issue is left to `latest`. The next weekly scan closes the issue once `:latest` is clean; run the
 workflow by hand to close it sooner. A fix in an npm package arrives as a Dependabot pull

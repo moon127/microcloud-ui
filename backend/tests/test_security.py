@@ -140,3 +140,13 @@ def test_image_drops_pip():
     """Only needed to install; the image shouldn't carry python3-venv's copy."""
     containerfile = (ROOT / "deploy/container/Containerfile").read_text()
     assert "/opt/mcui/bin/python -m pip uninstall --yes --quiet pip" in containerfile
+
+
+def test_image_drops_pebble():
+    """ubuntu:26.04 carries pebble as a bare binary no package owns, so no upgrade patches
+    its Go (issue #17); the entrypoint is PID 1 and nothing runs it."""
+    containerfile = (ROOT / "deploy/container/Containerfile").read_text()
+    final = containerfile.rsplit("FROM ", 1)[1]
+    run = final[final.index("RUN apt-get update") : final.index("\nCOPY")]
+    assert "/usr/bin/pebble /var/lib/pebble" in run and "! command -v pebble" in run
+    assert 'ENTRYPOINT ["mcui-entrypoint"]' in final

@@ -37,10 +37,14 @@ FROM docker.io/library/ubuntu:26.04 AS runtime
 # CVE-2026-136270 fixed in Ubuntu but not yet in ubuntu:26.04), and every build should
 # carry the day's fixes (--with-new-pkgs: a fix that needs a new package isn't held back;
 # nothing is removed, and no Recommends come in)
+# pebble (Canonical's init for rocks; ubuntu:26.04 is built as one) comes as a bare binary
+# owned by no package, so no upgrade patches it, and nothing here runs it (the entrypoint
+# execs mcui): it goes (issue #17, Go CVEs in its standard library)
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs --no-install-recommends \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl ca-certificates ceph-common \
-    && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /var/lib/apt/lists/* /usr/bin/pebble /var/lib/pebble \
+    && ! command -v pebble \
     && ceph --version \
     && groupadd --system --gid 8843 mcui \
     && useradd --system --uid 8843 --gid mcui --home-dir /var/lib/mcui --no-create-home --shell /usr/sbin/nologin mcui \
