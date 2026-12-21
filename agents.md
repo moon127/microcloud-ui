@@ -153,12 +153,12 @@ Statuses: *Proposed* → *Accepted* once the owner confirms; *Superseded by Dn* 
 Read this first when picking the project up again; the dated entries below are the
 history.
 
-- **Now (2026-12-20): the UX review's plan (D115, `docs/dev/UX-REVIEW.md`)** is done on
-  `main`, U1–U4 and the deferred items, with its docs review. Before 0.9.0 (the owner's
-  call): issue #15 (glibc in the image) is fixed by the image's uncached `apt-get upgrade`
-  (D76) and closes on the first scan of `latest` after the release; Dependabot #14 (codeql
-  upload-sarif 4.39.7) and #16 (frontend tooling, react-router 8.5.4) were brought in on
-  `main`. 0.8.0 (disaster recovery, beta) is the latest release.
+- **Now (2026-12-21): 0.9.0 is the latest release (owner: "+1 to cut a release")**: the
+  UX review's plan (D115, `docs/dev/UX-REVIEW.md`), U1–U4 and the deferred items, with its
+  docs review. Issue #15 (glibc in the image) is fixed by the image's uncached `apt-get
+  upgrade` (D76) and closes on the first scan of `latest` after the release; Dependabot #14
+  (codeql upload-sarif 4.39.7) and #16 (frontend tooling, react-router 8.5.4) were brought
+  in on `main`. New work goes into 0.9.1.dev.
 
 - **Releases:** 0.6.4 is the latest (2026-12-08: a cluster's own health, D109: known k3s
   fixes applied by the app, charts failing reported, nodes running hot alerted; live-checked
