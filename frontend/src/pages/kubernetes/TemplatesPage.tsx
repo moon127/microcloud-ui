@@ -141,7 +141,7 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
   const { run, version } = useActions();
   const stacks = useApi(`k3s:stacks:${project}:${version}`, () => fetchStacks(project));
   const cluster = useApi(`k3s:cluster-zone:${project}`, () => fetchCluster(project));
-  const addrs = useApi(`k3s:addresses:${project}`, () => fetchAddresses(project));
+  const addrs = useApi(`k3s:addresses:${project}:${version}`, () => fetchAddresses(project)); // after a deploy, its own address isn't offered again
   const clusterShares = useApi(`k3s:shares:${project}:${version}`, () => fetchClusterShares(project));
   const c = cluster.data?.cluster;
   const ours = (stacks.data ?? []).filter((s) => s.managed && !s.terminating);

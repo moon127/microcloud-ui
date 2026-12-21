@@ -15,12 +15,12 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from mcui.kubernetes import certs, web
-from mcui.kubernetes.apps import ADDRESS_ANNOTATION
+from mcui.kubernetes.apps import ADDRESS_ANNOTATION, PUBLIC
 from mcui.kubernetes.kube import KubeError
 from mcui.lxd.client import LXDError
 
@@ -43,6 +43,8 @@ IN_USE = ("overlaps with another network or NIC", "already exists")
 # and shared pools serve every project (review)
 MAX_PER_CLUSTER = 32
 NEXT_TTL = 30.0  # the next free address, for the pages: asked at most this often
+# what to do about an address that's taken (review: say the way out)
+LEAVE_EMPTY = "choose another, or leave it empty for the next free one"
 HELD = 300.0  # an address chosen for a deploy, kept from the next one until its Service asks
 WEB_AGAIN = 600.0  # the web objects applied again: one deleted through kubectl comes back
 
@@ -263,8 +265,10 @@ class Controller:
         hit = self._next.get(project)
         if hit and time.monotonic() - hit[0] < NEXT_TTL:
             return hit[1]
-        got = await self.k3s.next_address(project, network, "services")
-        self._next[project] = (time.monotonic(), got)
+        now = time.monotonic()  # not one just chosen for a deploy (review)
+        held = [f"{a}/32" for a, t in self._held.get(project, {}).items() if now - t < HELD]
+        got = await self.k3s.next_address(project, network, "services", skip=held)
+        self._next[project] = (now, got)
         return got
 
     async def choose(self, project: str, network: str, hold: bool = True) -> str | None:
@@ -291,6 +295,42 @@ class Controller:
             self._held[project] = held
             self._next.pop(project, None)  # the pages' next free has moved on
             return got
+
+    async def taken(
+        self,
+        project: str,
+        address: str,
+        own: tuple[str, str],
+        mine: Iterable[str] = (),
+        web: str | None = None,
+    ) -> str:
+        """Why a deploy can't name ``address`` (owner, 2026-12-21: a typed address is
+        checked too): another Service asks for it or has it, or another deploy chose it
+        in the last ``HELD`` seconds. ``own``: the app's own Service (namespace, name);
+        ``mine``: addresses this deploy chose itself. "" when it's free to ask for."""
+        async with self.k3s._pick_lock:
+            try:
+                services = (await self.k3s.stacks.client(project).get("/api/v1/services")).get(
+                    "items"
+                ) or []
+            except (KubeError, ValueError):
+                services = []
+            if web and address == web:  # Traefik's, left out of wanted() below (review)
+                return f"{address} is the cluster's web address: {LEAVE_EMPTY}"
+            # the web address on (``web`` not None): Traefik's Service counts too, by the
+            # address asked for or the one it has, even when that was chosen for it (review)
+            for w in wanted(services, web):
+                if address not in (w.requested, w.current):
+                    continue
+                if (w.namespace, w.name) == own:  # the app's own: an edit keeps it, and
+                    self._held.get(project, {}).pop(address, None)  # its hold is over
+                    return ""
+                app = w.name.removesuffix(PUBLIC) if w.name.endswith(PUBLIC) else w.name
+                return f"{address} is another app's ({w.namespace}/{app}): {LEAVE_EMPTY}"
+            when = self._held.get(project, {}).get(address)
+            if when is not None and time.monotonic() - when < HELD and address not in mine:
+                return f"{address} was just chosen for another deploy: {LEAVE_EMPTY}"
+            return ""
 
     def release(self, project: str, address: str) -> None:
         """A deploy that chose ``address`` and made nothing gives it back (review: held, a

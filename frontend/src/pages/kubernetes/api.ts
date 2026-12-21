@@ -311,6 +311,8 @@ export interface AppForm {
     claim: string;
     /** a claim whose files started it, still mounted for that (D116) */
     seed?: string;
+    /** "uid[:gid]" its top folder is made over to, for an image's own user (D116) */
+    owner?: string;
   } | null;
   cpu: string;
   memory: string;

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable
+from collections.abc import AsyncIterator, Awaitable, Iterable
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
@@ -82,6 +82,7 @@ class VolumeIn(BaseModel):
     storage_class: Literal["ceph", "cephfs", "local"] = "ceph"
     claim: str = Field(default="", max_length=253)  # an existing claim in the stack
     seed: str = Field(default="", max_length=253)  # a claim whose files start it (D116)
+    owner: str = Field(default="", max_length=11)  # "uid[:gid]" of a new volume (D116)
 
 
 class MountIn(BaseModel):
@@ -168,6 +169,7 @@ class Deploy(BaseModel):
                 self.volume.storage_class,
                 self.volume.claim.strip(),
                 self.volume.seed.strip(),
+                owner=self.volume.owner.strip(),
             )
             if self.volume
             else None,
@@ -247,7 +249,9 @@ async def deploy(
     return {"status": "deployed"}
 
 
-async def _address_ok(k3s: K3s, project: str, body: Deploy, new: bool = True) -> None:
+async def _address_ok(
+    k3s: K3s, project: str, body: Deploy, new: bool = True, picked: Iterable[str] = ()
+) -> None:
     """An asked-for address in a services pool the project may use, and host names the
     cluster can serve that no other app has, said at once rather than on the app's page
     later (review)."""
@@ -314,6 +318,11 @@ async def _address_ok(k3s: K3s, project: str, body: Deploy, new: bool = True) ->
         why = str(e)
     if why:
         raise HTTPException(status_code=400, detail=why)
+    # another app's, or just chosen for another deploy (owner, 2026-12-21)
+    own = (body.stack, apps.public_name(body.name))
+    web_address = str(row.get("web_address") or "") if row.get("web") else None
+    if why := await k3s.lbs.taken(project, address, own, picked, web_address):
+        raise HTTPException(status_code=409, detail=why)
 
 
 @router.put("/apps/{stack}/{app}")
@@ -1043,7 +1052,7 @@ async def _template_apps(
         raise HTTPException(status_code=400, detail=str(e)) from e
     chosen = await _next_free_answers(k3s, project, t, answers, hold)
     try:
-        return await _template_checked(k3s, project, t, body, answers)
+        return await _template_checked(k3s, project, t, body, answers, picked=chosen)
     except BaseException:  # nothing deployed: the addresses it chose go back (review)
         for a in chosen:
             k3s.lbs.release(project, a)
@@ -1051,7 +1060,12 @@ async def _template_apps(
 
 
 async def _template_checked(
-    k3s: K3s, project: str, t: templates.Template, body: TemplateIn, answers: dict[str, Any]
+    k3s: K3s,
+    project: str,
+    t: templates.Template,
+    body: TemplateIn,
+    answers: dict[str, Any],
+    picked: list[str],
 ) -> tuple[templates.Template, list[Deploy], list[str]]:
     try:
         bodies = [Deploy(**b) for b in templates.render(t, body.stack, answers)]
@@ -1062,7 +1076,7 @@ async def _template_checked(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     for b in bodies:
-        await _address_ok(k3s, project, b)
+        await _address_ok(k3s, project, b, picked=picked)  # its own choice isn't another's
     # the claims it uses: there and free, before anything is deployed (review); a share
     # of the cluster's the stack hasn't got yet is added first (K5c part 3)
     claims = [m.claim for b in bodies for m in b.mounts]

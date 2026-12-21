@@ -420,6 +420,11 @@ async def test_the_loop_survives_and_the_next_address_is_cached(cluster, k8s):  
     assert (await k.lbs.next_free("web", "ovn1"))[0] == "203.0.113.17"
     ops.used.append(__import__("ipaddress").ip_network("203.0.113.17/32"))
     assert (await k.lbs.next_free("web", "ovn1"))[0] == "203.0.113.17"  # cached
+    # review: one just chosen for a deploy isn't offered on the pages
+    k.lbs._next.clear()
+    ops.used.clear()
+    k.lbs._held["web"] = {"203.0.113.17": __import__("time").monotonic()}
+    assert (await k.lbs.next_free("web", "ovn1"))[0] == "203.0.113.18"
 
 
 def test_names_and_addresses_refused():
@@ -692,3 +697,61 @@ async def test_an_address_chosen_for_a_deploy_is_held():
     assert await ctl.choose("web", "ovn1") == "192.0.2.13"
     ctl.release("web", "192.0.2.13")  # its deploy made nothing: free again
     assert await ctl.choose("web", "ovn1") == "192.0.2.13"
+
+
+async def test_a_typed_address_is_checked():
+    """Owner, 2026-12-21: an address a deploy names is refused when another Service asks
+    for it or has it, or another deploy just chose it; the app's own Service and the
+    deploy's own choice are fine."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from mcui.kubernetes.apps import ADDRESS_ANNOTATION
+
+    def service(ns, name, asked="", has=""):
+        return {
+            "metadata": {
+                "namespace": ns,
+                "name": name,
+                "uid": name,
+                "annotations": {ADDRESS_ANNOTATION: asked} if asked else {},
+            },
+            "spec": {"type": "LoadBalancer", "ports": [{"port": 80, "nodePort": 30080}]},
+            "status": {"loadBalancer": {"ingress": [{"ip": has}] if has else []}},
+        }
+
+    items = [
+        service("shop", "web-public", asked="192.0.2.10"),
+        service("blog", "wp-public", has="192.0.2.11"),
+    ]
+
+    class Client:
+        async def get(self, path):
+            return {"items": items}
+
+    k3s = SimpleNamespace(
+        _pick_lock=asyncio.Lock(), stacks=SimpleNamespace(client=lambda p: Client())
+    )
+    ctl = lbs.Controller(k3s)
+    new = ("games", "mc-public")
+    assert "another app's (shop/web): choose another, or leave it empty" in await ctl.taken(
+        "web", "192.0.2.10", new
+    )
+    assert "(blog/wp)" in await ctl.taken("web", "192.0.2.11", new)  # has it already
+    assert await ctl.taken("web", "192.0.2.10", ("shop", "web-public")) == ""  # its own
+    assert await ctl.taken("web", "192.0.2.12", new) == ""
+    ctl._held["web"] = {"192.0.2.12": __import__("time").monotonic()}
+    assert "just chosen for another deploy" in await ctl.taken("web", "192.0.2.12", new)
+    assert await ctl.taken("web", "192.0.2.12", new, ["192.0.2.12"]) == ""  # its own choice
+    # review: the cluster's web address (Traefik's) is taken too
+    assert "web address" in await ctl.taken("web", "192.0.2.20", new, web="192.0.2.20")
+    # the web address on, chosen for it (none asked for): Traefik's own address counts
+    from mcui.kubernetes import web
+
+    items.append(service(web.SYSTEM, web.TRAEFIK, has="192.0.2.21"))
+    assert f"({web.SYSTEM}/{web.TRAEFIK})" in await ctl.taken("web", "192.0.2.21", new, web="")
+    assert await ctl.taken("web", "192.0.2.21", new) == ""  # the web address off
+    # review: an edit soon after a template's deploy keeps its address; the hold is over
+    ctl._held["web"] = {"192.0.2.10": __import__("time").monotonic()}
+    assert await ctl.taken("web", "192.0.2.10", ("shop", "web-public")) == ""
+    assert "192.0.2.10" not in ctl._held["web"]

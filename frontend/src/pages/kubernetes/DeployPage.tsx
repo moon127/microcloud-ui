@@ -122,7 +122,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
   const anyHost = !batch && ports.some((p) => p.host && p.protocol === "TCP" && !p.public);
   const [address, setAddress] = useState(f?.address ?? "");
   const anyPublic = !batch && ports.some((p) => p.public);
-  const addrs = useApi(`k3s:addresses:${project}`, () => fetchAddresses(project));
+  const addrs = useApi(`k3s:addresses:${project}:${version}`, () => fetchAddresses(project)); // after a deploy, its own address isn't offered again
   // what the cluster's default certificate covers (K4b-3), for the HTTPS choice
   const clusterInfo = useApi(`k3s:cluster-zone:${project}`, () => fetchCluster(project));
   const defaultZone = clusterInfo.data?.cluster?.default_zone ?? "";

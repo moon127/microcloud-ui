@@ -99,8 +99,11 @@ Good to know:
 - **Anyone with a cluster-admin kubeconfig** (or a chart in the cluster) can make
   LoadBalancer Services, and each takes an address. A cluster has at most 32. Give a
   cluster a pool of its own when others share the uplink.
-- An address you ask for must be in a *Services* pool the project may use. Changing it
-  moves the app only once the new address works.
+- An address you ask for must be in a *Services* pool the project may use, and not
+  another app's: deploying (from the form or a template) refuses one another app asks
+  for or already has, the cluster's web address, or one just chosen for another deploy.
+  Leave it empty for the next free one. Editing an app keeps its own address. Changing
+  it moves the app only once the new address works.
 
 ## Web addresses and HTTPS
 

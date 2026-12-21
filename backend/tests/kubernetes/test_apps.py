@@ -249,7 +249,7 @@ def test_a_volume_started_from_another_claim():
     [
         (Volume(1, "/data", seed="Bad_Name"), "deployment", "claim name"),
         (Volume(1, "/data", seed="mc-data"), "deployment", "start from itself"),
-        (Volume(1, "/data", claim="kept", seed="kept"), "deployment", "start from itself"),
+        (Volume(1, "/data", claim="kept", seed="kept"), "deployment", "only a new volume"),
         (Volume(1, "/data", seed="old"), "job", "a job's volume can't start"),
         # a StatefulSet's replicas' own claims (review)
         (Volume(1, "/data", seed="data-mc-0"), "statefulset", "start from itself"),
@@ -259,3 +259,26 @@ def test_a_seed_refused(volume, kind, says):
     spec = AppSpec("games", "mc", "x:1", volume=volume, kind=kind)
     with pytest.raises(ValueError, match=says):
         apps.check(spec, {})
+
+
+def test_a_volume_made_over_to_the_apps_user():
+    """D116 review: an image running as its own user (Grafana's 472) gets its new volume's
+    top folder, and only that: never a pod-wide fsGroup (it would change files on
+    read-write NFS shares). The owner first, so a seed's files take it too."""
+    v = Volume(5, "/var/lib/grafana", owner="472:472", seed="old")
+    spec = AppSpec("mon", "grafana", "x:1", volume=v)
+    apps.check(spec, {})
+    pod = apps.deployment(spec)["spec"]["template"]["spec"]
+    assert [c["name"] for c in pod["initContainers"]] == ["owner", "seed"]
+    assert pod["initContainers"][0]["command"] == ["chown", "472:472", "/target"]
+    assert pod["initContainers"][0]["volumeMounts"] == [{"name": "data", "mountPath": "/target"}]
+    assert "securityContext" not in pod
+    form = apps.form_of(apps.deployment(spec))
+    assert form and apps.spec_of("mon", form).volume.owner == "472:472"
+    for bad, says in (
+        (Volume(5, "/d", owner="grafana"), "a user id, or uid:gid"),
+        (Volume(5, "/d", claim="nas-share", owner="472"), "only a new volume"),
+        (Volume(5, "/d", claim="nas-share", seed="old"), "only a new volume"),
+    ):
+        with pytest.raises(ValueError, match=says):
+            apps.check(AppSpec("mon", "g", "x:1", volume=bad), {})

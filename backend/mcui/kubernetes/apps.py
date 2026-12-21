@@ -76,6 +76,10 @@ class Volume:
     # before the app's first start, only while the volume is empty (D116)
     seed: str = ""
     seed_one_writer: bool = False  # the seed is ReadWriteOnce: found when deployed (review)
+    # "uid" or "uid:gid": a new volume's top folder made the app's own before it starts,
+    # for images that run as a user of their own (Grafana's 472). Only this volume: never
+    # a pod-wide fsGroup, which would change files on read-write NFS shares (review, D116)
+    owner: str = ""
 
 
 @dataclass
@@ -243,6 +247,10 @@ def check(spec: AppSpec, secret_values: dict[str, str]) -> None:
             raise ValueError(f"{v.mount_path!r} isn't a mount path")
         if v.claim:
             name(v.claim, "claim name", label=False)
+        if (v.seed or v.owner) and v.claim:  # an existing claim may be a share (review)
+            raise ValueError("only a new volume can start from files or have an owner")
+        if v.owner and not re.fullmatch(r"[0-9]{1,5}(:[0-9]{1,5})?", v.owner):
+            raise ValueError("a volume's owner: a user id, or uid:gid")
         if v.seed:
             name(v.seed, "claim name", label=False)
             if v.seed == (v.claim or claim_name(spec)) or re.fullmatch(
@@ -464,6 +472,17 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
                 **({"readOnly": True} if m.read_only else {}),
             }
         )
+    inits: list[dict[str, Any]] = []
+    if spec.volume and spec.volume.owner:  # the app's user owns its own volume (D116)
+        inits.append(
+            {
+                "name": "owner",
+                "image": SEED_IMAGE,
+                "imagePullPolicy": "IfNotPresent",
+                "command": ["chown", spec.volume.owner, "/target"],
+                "volumeMounts": [{"name": "data", "mountPath": "/target"}],
+            }
+        )
     if spec.volume and spec.volume.seed:  # its first files, from another claim (D116)
         volumes.append(
             {
@@ -471,7 +490,7 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
                 "persistentVolumeClaim": {"claimName": spec.volume.seed, "readOnly": True},
             }
         )
-        pod["initContainers"] = [
+        inits.append(
             {
                 "name": "seed",
                 "image": SEED_IMAGE,
@@ -482,7 +501,9 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
                     {"name": "seed", "mountPath": "/seed", "readOnly": True},
                 ],
             }
-        ]
+        )
+    if inits:  # the owner first: the seed's files then take it too
+        pod["initContainers"] = inits
     if spec.files:
         volumes.append({"name": "files", "configMap": {"name": files_name(spec)}})
         mounts += [

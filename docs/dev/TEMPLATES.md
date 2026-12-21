@@ -23,7 +23,11 @@ format. In short:
   `secret` for a stack secret, or `answer` for a password question), `ports` (`port`,
   `protocol`, `name`, `host`, `public`), `address`, `volume` (`path`, `size`, `claim`,
   `class`, `seed`: a share question's answer, whose files are copied into the new volume
-  once, before the first start, only while it's empty), `mounts` (`claim`, `path`, `read_only`), `check` (`tcp`, or `port` and
+  once, before the first start, only while it's empty; `owner`: `uid` or `uid:gid` the
+  new volume's top folder is given to before the app starts, for an image that runs as
+  its own user, such as Grafana's 472. Both are for a new volume only, never a `claim`.
+  There's deliberately no pod-wide `fsGroup`: Kubernetes would apply it to read-write NFS
+  shares too, changing files on the NAS), `mounts` (`claim`, `path`, `read_only`), `check` (`tcp`, or `port` and
   `path`), `command`, `args`, `cpu`, `memory`, `replicas`.
 - **`{{id}}`** puts an answer in: env values, port host names, the address, a volume's size
   and claim, a mount's claim, the command and args. A password never goes in a slot (it

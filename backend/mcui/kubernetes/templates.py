@@ -88,7 +88,7 @@ APP_KEYS = {"name", "image", "when", "unless", "env", "ports", "address", "volum
             "check", "command", "args", "cpu", "memory", "replicas"}  # fmt: skip
 ENV_KEYS = {"name", "value", "secret", "answer", "when", "unless"}
 PORT_KEYS = {"port", "protocol", "name", "public", "host", "when", "unless"}
-VOLUME_KEYS = {"path", "size", "claim", "class", "seed"}
+VOLUME_KEYS = {"path", "size", "claim", "class", "seed", "owner"}
 MOUNT_KEYS = {"claim", "path", "read_only", "when", "unless"}
 CHECK_KEYS = {"tcp", "port", "path"}
 VOLUME_CLASSES = ("ceph", "cephfs", "local")
@@ -392,6 +392,7 @@ def render(t: Template, stack: str, answers: dict[str, Any]) -> list[dict[str, A
                 "storage_class": v.get("class", answers["_class"]),
                 "claim": claim,
                 "seed": _fill(v.get("seed", ""), answers),  # its first files (D116)
+                "owner": str(v.get("owner", "")),  # its app's user (D116)
             }
         mounts = [
             {
