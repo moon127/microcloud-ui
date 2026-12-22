@@ -46,7 +46,7 @@ then Keycloak last, to sign in to them all.
 | Files and productivity | Stirling-PDF | Merge, split, convert and OCR PDFs | Open to anyone who reaches it ([more](#stirling-pdf)) | Deployed, not checked end to end |
 | Home life | LubeLogger | Your vehicles' mileage, fuel, services and running costs | Open to anyone until you turn on its sign-in ([how](#lubelogger)) | Deployed, not checked end to end |
 | Home life | Mealie | Recipes, meal plans and shopping lists | First sign-in `changeme@example.com` / `MyPassword`: change both at once ([more](#mealie)) | Deployed, not checked end to end |
-| Home life | Actual Budget | Household budgeting, synced between devices | Set its password at once ([more](#actual-budget)) | Deployed, not checked end to end |
+| Home life | Actual Budget | Household budgeting, synced between devices | A host name with HTTPS your browsers trust; set its password at once ([more](#actual-budget)) | Deployed, not checked end to end |
 | Home life | Traccar | GPS tracking: trips, distances and mileage reports | A MicroCloud address (8082 web, 5055 for phones); claim it at once ([more](#traccar)) | Deployed, not checked end to end |
 | Media | Immich | Photo library | 2 to 4 GiB of memory for its machine learning (on the CPU: no GPU yet); a volume or a writable share for uploads | Not yet tried |
 | Media | Jellyfin | Media server | A network share with your media. Software transcoding only (no GPU yet) | Deployed, not checked end to end |
@@ -363,6 +363,226 @@ running, have everyone leave first: the server saves its loaded world when it st
 
 What to do first, and what to know, for the newer templates.
 
+### Ghost
+
+**Open `/ghost` on its address straight after deploying** to make the owner account: until
+then, anyone who reaches it can. Staff invitations and Ghost's emailed check on a new
+device's sign-in need mail, which you add by editing the app, under **Environment**
+([changing an app](apps.md#change-an-app)): `mail__transport` and `mail__options__*`
+(Ghost's own docs list them). The template turns the device check off until then, so
+you can't be locked out; once mail works, set `security__staffDeviceVerification` to
+`true`. Newsletters are set up in Ghost's own settings.
+
+### Umami
+
+Sign in first as `admin` with the password `umami`, then change it at once. Add your
+websites in its settings and put its tracking script on their pages. Your visitors must
+reach the address the script loads from, and a website on HTTPS won't load an http
+script: give it a host name with HTTPS for a public website.
+
+### BookStack
+
+The image is linuxserver.io's (BookStack publishes none). Sign in first as
+`admin@admin.com` with the password `password`, then change both at once. Its address is
+written into its links: give the host name people will use from the start. If you change
+it later, links and images break until `APP_URL` is updated (**Edit** the app, under
+**Environment**) and BookStack's own command for changing it is run.
+
+### FreshRSS
+
+**Open it straight after deploying:** its first page sets it up and makes the admin
+account, and until then anyone who reaches it can. It fetches feeds every 20 minutes.
+For phone apps, tick **Allow API access** under **Administration → Authentication**, then
+set an API password in each user's **Profile**.
+
+### Stirling-PDF
+
+Anyone who can reach it can use it. It keeps no documents (each is processed and handed
+back), but keep it on your own network. Converting office documents and OCR use a lot of
+CPU and memory.
+
+### Vikunja
+
+To-do lists and projects, as lists or kanban boards (cards in columns). Anyone who
+reaches it can make an account while sign-ups are on. Make yours first. Then turn them
+off: **Edit** the app and, under **Environment**, set
+`VIKUNJA_SERVICE_ENABLEREGISTRATION` to `false`.
+
+To start with sign-ups off instead, untick **Anyone who reaches it may make an account**
+and make accounts with [the admin kubeconfig](access.md#your-own-kubeconfig) (its image
+has no shell): `kubectl -n <stack> exec -it <pod name> -- /app/vikunja/vikunja user
+create -u <name> -e <email>`.
+
+### Actual Budget
+
+It needs a host name with HTTPS your browsers trust: its web app won't load over plain
+http. **Open it straight after deploying** to set its server password: until then, anyone
+who reaches it can. Each device keeps a copy of your budgets and syncs through it.
+
+### LubeLogger
+
+It's open to anyone who can reach it until you turn on its sign-in: **Settings → Enable
+Authentication**, and make a password. After a restart you sign in again.
+
+### Mealie
+
+Sign in first as `changeme@example.com` with the password `MyPassword`, then change both
+at once. Sign-ups are off: invite your household from its settings.
+
+### Traccar
+
+It records where your phones and vehicles go, with trips, distances and mileage reports:
+the readings come in on their own (LubeLogger is for typing them in). **Open it on port
+8082 straight after deploying** to make the first account, which becomes the admin, then
+turn off **Registration** under **Settings → Server**.
+
+Phones report with the **Traccar Client** app, to its address on port 5055; success is
+the device showing as online under **Devices**. A phone off your home network can't reach
+it unless you forward the port. GPS trackers use other ports, often UDP as well as TCP,
+which you add by editing the app. It holds your family's movements, over plain http on
+its address: give it a strong password, and keep it on your own network.
+
+### Audiobookshelf and Navidrome
+
+Each reads your files from a network share, read-only. In Audiobookshelf, add a library
+from `/audiobooks`; podcasts it downloads need a share it can write to. Navidrome finds
+your music at `/music`; phone apps that speak [Subsonic](../GLOSSARY.md#kubernetes)
+connect to the same address. Each makes its admin account on its first page.
+
+### code-server
+
+Anyone who signs in gets a terminal in the app and its files, so give it a host name
+with HTTPS: on a MicroCloud address it's plain http, and the password travels
+unencrypted. Your projects live in `/home/coder`, on its volume.
+
+### Container registry
+
+Push and pull with the user name and password you gave; only the password's hash is
+kept, in the app's write-only secret values.
+
+**Not sure? Give it a host name with HTTPS** your computers trust. Then `docker login
+registry.example.com`, and success is `docker push registry.example.com/myimage:1`
+working. On a plain MicroCloud address the password travels unencrypted, and every
+client must be told to allow it: Docker with `"insecure-registries"` in
+`/etc/docker/daemon.json`, Podman with `insecure = true` for it in
+`/etc/containers/registries.conf`.
+
+**Apps on this cluster** pull from it only if its nodes trust it: with the cluster's own
+CA or an http address, that needs `/etc/rancher/k3s/registries.yaml` on each node; with Let's Encrypt it just works.
+
+**To change its password:** on any Linux machine, `htpasswd -nB <your user name>` (from
+`apache2-utils`, or `httpd-tools`) asks for the new one and prints `<user>:<hash>`. Then
+**Edit** the app and, under **Environment**, paste the part after the colon as
+`REGISTRY_HASH`.
+
+**Freeing space:** deleting an image (by digest, with a tool such as `skopeo delete`)
+frees nothing until a garbage collection, in a [shell in its pod](apps.md#open-a-shell-in-a-pod):
+`registry garbage-collect /etc/distribution/config.yml`. Run it when nothing is pushing:
+a push during it can corrupt images.
+
+### n8n
+
+**Open it straight after deploying** to make the owner account: until then, anyone who
+reaches it can. Its workflows run code (its **Code** node runs JavaScript or Python) that
+can reach anything the cluster can. Webhooks (other services calling n8n) need a host
+name the senders can reach. On a MicroCloud address it's plain http, so your sign-in
+travels unencrypted.
+
+Its stored credentials are encrypted with a generated stack secret. Keep the stack's
+secrets whenever you keep its volume: with the volume but a new secret, n8n won't start;
+with the secret but no volume, its credentials are gone.
+
+### Gatus
+
+It starts by watching the one address you gave. Add more by editing the app's config file
+(**Edit**, under **Config files**: `/config/config.yaml`), one entry each under
+`endpoints:`:
+
+```yaml
+  - name: nas
+    url: "http://192.168.1.10"
+    interval: 5m
+    conditions: ["[STATUS] == 200"]
+```
+
+Keep the `storage:` block, or its history is lost. The status page has no sign-in: anyone
+who reaches it sees what you watch.
+
+### Grafana
+
+Sign in as `admin` with the password you gave. It's set on the first start only:
+changing it by editing the app does nothing, so change it in Grafana itself.
+
+### ntfy
+
+It's open to anyone who finds it unless you tick **Only signed-in users**. Then, in a
+[shell in its pod](apps.md#open-a-shell-in-a-pod):
+
+- `ntfy user add --role=admin <name>` makes a user (one who isn't an admin also needs
+  `ntfy access <name> <topic> rw`);
+- `ntfy token add <name>` makes an access token, for scripts and for microcloud-ui.
+
+To send microcloud-ui's alerts there, make a cluster channel ([alerts](../ALERTS.md)), with
+a token if it's private. iPhones get instant notifications from your own server only
+through ntfy.sh's relay, which the template doesn't set up.
+
+### Prometheus
+
+It starts by collecting its own metrics. Add *exporters* (small programs, such as
+node_exporter, that publish a machine's metrics) by editing the app's config file
+(**Edit**, under **Config files**: `/etc/prometheus/prometheus.yml`):
+
+```yaml
+  - job_name: nas
+    static_configs:
+      - targets: ["192.168.1.10:9100"]
+```
+
+Metrics are kept for the time you chose (30 days by default), with no cap on size: a
+full volume stops it, so size the volume to match. It has no sign-in: keep it on your own
+network. Grafana in the same stack reaches it as `http://prometheus:9090`.
+
+### Keycloak
+
+Single sign-on: one account to sign in to all your apps. It needs a host name with HTTPS
+your browsers trust ([web addresses and HTTPS](networking.md#web-addresses-and-https)),
+and the first start takes a minute or two. Still not **Ready** after five? Look at the
+app's log on its page: the usual cause is the host name or its certificate.
+
+1. Sign in to its admin console as `admin` with the password you gave. That account is
+   temporary: make a permanent admin, then delete it (changing its password by editing
+   the app does nothing).
+2. Make a *realm* for your team (`team`, say): a separate set of users and apps. Keep
+   `master` for Keycloak's own admins. Add your people to it.
+3. Connect each app to it through its own guide's OpenID Connect sign-in. The issuer is
+   `https://<host>/realms/<realm>`.
+
+**microcloud-ui** can sign in through it too ([single sign-on](../USERS.md#single-sign-on-with-openid-connect)):
+its server must trust Keycloak's certificate, not only your browsers. Keycloak marks email
+addresses unverified by default, so if microcloud-ui only lets in addresses at your
+domain, nobody gets in until you tick **Email verified** on each user, or turn on the
+realm's email check.
+
+### Pocket ID
+
+Single sign-on with *passkeys*: you sign in with your phone's or laptop's fingerprint or
+PIN instead of a password. It needs a host name with HTTPS your browsers trust: passkeys
+work only there, and they're tied to that name, so changing it later means registering
+them again. **Open `/setup` straight after deploying** to make the admin account and its
+passkey; until then, anyone who reaches it can. Register a second passkey (another
+device) in case you lose one. Apps (microcloud-ui too,
+[single sign-on](../USERS.md#single-sign-on-with-openid-connect)) connect to it through
+OpenID Connect.
+
+### Mattermost
+
+**Open it straight after deploying** to make the first account, which becomes the system
+admin: until then, anyone who reaches it can. Its settings are kept in its database.
+Phone and desktop apps connect to the same address; phone apps want a host name with
+HTTPS. Phone notifications go through Mattermost's own free service, with no guarantee
+of delivery, and the message text goes with them unless you choose **Generic
+description** (**System Console → Push Notifications**).
+
 ### AdGuard Home
 
 1. **Set it up straight away,** at `http://<its address>:3000` (keep its DNS on port 53,
@@ -388,200 +608,24 @@ websockets), and keeps no messages over a restart, retained ones included (Home
 Assistant's discovery goes with them). Keep it on your own network; never forward it from
 the internet. Other apps in the stack reach it as `mosquitto:1883`.
 
-### Mealie
-
-Sign in first as `changeme@example.com` with the password `MyPassword`, then change both
-at once. Sign-ups are off: invite your household from its settings.
-
-### LubeLogger
-
-It's open to anyone who can reach it until you turn on its sign-in: **Settings → Enable
-Authentication**, and make a password. After a restart you sign in again.
-
-### Audiobookshelf and Navidrome
-
-Each reads your files from a network share, read-only. In Audiobookshelf, add a library
-from `/audiobooks`; podcasts it downloads need a share it can write to. Navidrome finds
-your music at `/music`; phone apps that speak [Subsonic](../GLOSSARY.md#kubernetes)
-connect to the same address. Each makes its admin account on its first page.
-
-### Grafana
-
-Sign in as `admin` with the password you gave. It's set on the first start only:
-changing it by editing the app does nothing, so change it in Grafana itself.
-
-### ntfy
-
-It's open to anyone who finds it unless you tick **Only signed-in users**. Then, in a
-[shell in its pod](apps.md#open-a-shell-in-a-pod):
-
-- `ntfy user add --role=admin <name>` makes a user (one who isn't an admin also needs
-  `ntfy access <name> <topic> rw`);
-- `ntfy token add <name>` makes an access token, for scripts and for microcloud-ui.
-
-To send microcloud-ui's alerts there, make a cluster channel ([alerts](../ALERTS.md)), with
-a token if it's private. iPhones get instant notifications from your own server only
-through ntfy.sh's relay, which the template doesn't set up.
-
-### Ghost
-
-Open `/ghost` on its address straight after deploying to make the owner account: until
-then, anyone who reaches it can. Staff invitations and Ghost's emailed check on a new
-device's sign-in need mail, which you add by editing the app, under **Environment**
-([changing an app](apps.md#change-an-app)): `mail__transport` and `mail__options__*`
-(Ghost's own docs list them). The template turns the device check off until then, so
-you can't be locked out; once mail works, set `security__staffDeviceVerification` to
-`true`. Newsletters are set up in Ghost's own settings.
-
-### Umami
-
-Sign in first as `admin` with the password `umami`, then change it at once. Add your
-websites in its settings and put its tracking script on their pages. Your visitors must
-reach the address the script loads from, and a website on HTTPS won't load an http
-script: give it a host name with HTTPS for a public website.
-
-### BookStack
-
-The image is linuxserver.io's (BookStack publishes none). Sign in first as
-`admin@admin.com` with the password `password`, then change both at once. Its address is
-written into its links: give the host name people will use from the start. If you change
-it later, links and images break until `APP_URL` is updated (**Edit** the app, under
-**Environment**) and BookStack's own command for changing it is run.
-
-### Vikunja
-
-To-do lists and projects, as lists or kanban boards (cards in columns). Anyone who
-reaches it can make an account while sign-ups are on. Make yours first. Then turn them
-off: **Edit** the app and, under **Environment**, set
-`VIKUNJA_SERVICE_ENABLEREGISTRATION` to `false`.
-
-To start with sign-ups off instead, untick **Anyone who reaches it may make an account**
-and make accounts with [the admin kubeconfig](access.md#your-own-kubeconfig) (its image
-has no shell): `kubectl -n <stack> exec -it <pod name> -- /app/vikunja/vikunja user
-create -u <name> -e <email>`.
-
-### code-server
-
-Anyone who signs in gets a terminal in the app and its files, so give it a host name
-with HTTPS: on a MicroCloud address it's plain http, and the password travels
-unencrypted. Your projects live in `/home/coder`, on its volume.
-
-### n8n
-
-Open it straight after deploying to make the owner account: until then, anyone who
-reaches it can. Its workflows run code (its **Code** node runs JavaScript or Python) that
-can reach anything the cluster can. Webhooks (other services calling n8n) need a host
-name the senders can reach. On a MicroCloud address it's plain http, so your sign-in
-travels unencrypted.
-
-Its stored credentials are encrypted with a generated stack secret. Keep the stack's
-secrets whenever you keep its volume: with the volume but a new secret, n8n won't start;
-with the secret but no volume, its credentials are gone.
-
-### Keycloak
-
-Single sign-on: one account to sign in to all your apps. It needs a host name with HTTPS
-your browsers trust ([web addresses and HTTPS](networking.md#web-addresses-and-https)),
-and the first start takes a minute or two. Still not **Ready** after five? Look at the
-app's log on its page: the usual cause is the host name or its certificate.
-
-1. Sign in to its admin console as `admin` with the password you gave. That account is
-   temporary: make a permanent admin, then delete it (changing its password by editing
-   the app does nothing).
-2. Make a *realm* for your team (`team`, say): a separate set of users and apps. Keep
-   `master` for Keycloak's own admins. Add your people to it.
-3. Connect each app to it through its own guide's OpenID Connect sign-in. The issuer is
-   `https://<host>/realms/<realm>`.
-
-**microcloud-ui** can sign in through it too ([single sign-on](../USERS.md#single-sign-on-with-openid-connect)):
-its server must trust Keycloak's certificate, not only your browsers. Keycloak marks email
-addresses unverified by default, so if microcloud-ui only lets in addresses at your
-domain, nobody gets in until you tick **Email verified** on each user, or turn on the
-realm's email check.
-
-### Mattermost
-
-Open it straight after deploying to make the first account, which becomes the system
-admin: until then, anyone who reaches it can. Its settings are kept in its database.
-Phone and desktop apps connect to the same address; phone apps want a host name with
-HTTPS. Phone notifications go through Mattermost's own free service, with no guarantee
-of delivery, and the message text goes with them unless you choose **Generic
-description** (**System Console → Push Notifications**).
-
 ### Node-RED
 
-Sign in to its editor as `admin` with the password you gave. Only its bcrypt hash is
-kept, in the app's write-only secret values. Its flows run code (the **function** node)
-that can reach anything the cluster can, so share the password only with people you'd
-trust with that, and give it a host name with HTTPS (on a MicroCloud address the password
-travels unencrypted). Mosquitto in the same stack is `mosquitto:1883`.
+Sign in to its editor as `admin` with the password you gave. Only a *hash* of it is kept
+(a scrambled form the password can be checked against, but not read back from), in the
+app's write-only secret values. Its flows run code (the **function** node) that can reach
+anything the cluster can, so share the password only with people you'd trust with that,
+and give it a host name with HTTPS (on a MicroCloud address the password travels
+unencrypted). Mosquitto in the same stack is `mosquitto:1883`.
 
-**To change its password,** make a new hash with Node-RED's own command, in a [shell in
-its pod](apps.md#open-a-shell-in-a-pod): `node /usr/src/node-red/node_modules/node-red/red.js admin hash-pw`,
-then type the new password. Then **Edit** the app and, under **Environment**, paste the
-hash as the new value of `NODE_RED_ADMIN_HASH`.
+**To change its password:**
 
-### Container registry
+1. On the app's page, open a [shell in its pod](apps.md#open-a-shell-in-a-pod).
+2. Run `cd /usr/src/node-red && npx node-red admin hash-pw` and type the new password.
+   It prints a line starting `$2`: that's the hash.
+3. **Edit** the app and, under **Environment**, paste it as the new value of
+   `NODE_RED_ADMIN_HASH`, then save. The app restarts; sign in with the new password.
 
-Push and pull with the user name and password you gave; only the password's bcrypt hash
-is kept, in the app's write-only secret values. Docker and Podman want HTTPS: give it a
-host name with HTTPS they trust, then `docker login registry.example.com`. On a
-MicroCloud address it's plain http, and each client must allow it as an *insecure
-registry*. Deleting an image doesn't free space until a garbage collection is run in a
-[shell in its pod](apps.md#open-a-shell-in-a-pod):
-`registry garbage-collect /etc/distribution/config.yml`.
-
-**To change its password,** make a new hash on any Linux machine with
-`htpasswd -nbB admin 'your new password'` (from Apache's tools; use the part after
-`admin:`). Then **Edit** the app and, under **Environment**, paste it as the new value of
-`REGISTRY_HASH`.
-
-### FreshRSS
-
-Open it straight after deploying: its first page sets it up and makes the admin account,
-and until then anyone who reaches it can. It fetches feeds every 20 minutes. Phone apps
-connect through its API, which you turn on in its settings.
-
-### Stirling-PDF
-
-Anyone who can reach it can use it. It keeps no documents (each is processed and handed
-back), but keep it on your own network. Converting office documents and OCR use a lot of
-CPU and memory.
-
-### Actual Budget
-
-Open it straight after deploying to set its server password: until then, anyone who
-reaches it can. Each device keeps a copy of your budgets and syncs through it.
-
-### Traccar
-
-GPS tracking: where your phones and vehicles have been, with trips, distances and
-mileage reports (for expense claims, say). Open it on port 8082 straight after deploying
-to make the first account, which becomes the admin. Phones report with the **Traccar
-Client** app, to its address on port 5055; GPS trackers use other ports, which you add by
-editing the app. It holds your family's movements, over plain http on its address: give
-it a strong password, and keep it on your own network.
-
-### Gatus
-
-It starts by watching the one address you gave. Add the rest by editing the app's config
-file (**Edit**, under **Config files**: `/config/config.yaml`), as Gatus's own docs show.
-The status page has no sign-in: anyone who reaches it sees what you watch.
-
-### Prometheus
-
-It starts by collecting its own metrics. Add your exporters by editing the app's config
-file (**Edit**, under **Config files**: `/etc/prometheus/prometheus.yml`). It has no
-sign-in: keep it on your own network. Grafana in the same stack reaches it as
-`http://prometheus:9090`.
-
-### Pocket ID
-
-Single sign-on with passkeys. It needs a host name with HTTPS your browsers trust:
-passkeys work only there. Open `/setup` straight after deploying to make the admin
-account and its passkey; until then, anyone who reaches it can. Apps (microcloud-ui
-too, [single sign-on](../USERS.md#single-sign-on-with-openid-connect)) connect to it
-through OpenID Connect.
+Only the first 72 bytes of a password count.
 
 ### Minecraft Java
 

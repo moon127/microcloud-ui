@@ -304,7 +304,7 @@ BATCHES = {
     # Keycloak needs a host name with HTTPS: not here (the test cluster has no web address)
     "work": ["ghost", "umami", "code-server", "mattermost", "bookstack", "n8n", "vikunja"],
     # Pocket ID needs a host name with HTTPS: not here
-    "third": ["node-red", "registry", "stirling-pdf", "freshrss", "actual-budget", "traccar",
+    "third": ["node-red", "registry", "stirling-pdf", "freshrss", "traccar",
               "gatus", "prometheus", "vikunja"],
 }  # fmt: skip
 

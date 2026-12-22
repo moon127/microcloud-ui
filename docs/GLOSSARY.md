@@ -116,6 +116,7 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Official image, community image** | A container image published by the software's own makers, or one someone else builds and maintains |
 | **MQTT** | A light messaging system smart-home devices use to talk to each other through a *broker* (such as Mosquitto) |
 | **Subsonic** | A way for music apps to stream from your own server; many phone apps speak it |
+| **Hash (of a password)** | A scrambled form of a password that it can be checked against but not read back from |
 | **Single sign-on, OpenID Connect** | One account to sign in to many apps; OpenID Connect is the usual way apps ask a sign-in service (such as Keycloak) who you are |
 | **Realm** | In Keycloak: a separate set of users and the apps they sign in to |
 | **Allow list** | A game server's list of the players allowed to join (by their gamertag); anyone else is turned away |
