@@ -8,7 +8,7 @@ notes: |
   Choose the network share holding your site: its top level is the site's root, with
   index.html there. It only reads the share (read-only is enough), and changes there
   show at once. It serves files only, no PHP or other code, and never hidden files such
-  as .git or .env.
+  as .git or .env (except .well-known/, for security.txt and app links).
 questions:
   - {id: site, kind: share, label: Your site's files (a network share), required: true}
   - {id: host, kind: host, label: Host name, help: "e.g. www.example.com"}
@@ -28,6 +28,7 @@ apps:
             listen 80;
             root /usr/share/nginx/html;
             index index.html;
+            location ^~ /.well-known/ { try_files $uri =404; }
             location ~ /\. { deny all; return 404; }
             location / { try_files $uri $uri/ =404; }
           }

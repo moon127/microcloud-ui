@@ -15,6 +15,8 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Hosts file** | A file on one computer that maps names to addresses for that computer only (`/etc/hosts`, or `C:\Windows\System32\drivers\etc\hosts`): handy for trying a name out |
 | **Port forward** | A rule on your router that sends traffic arriving from the internet on a port to a machine on your LAN |
 | **DNS** | How devices turn a name (`example.com`) into an address. Your router usually tells devices which DNS server to ask |
+| **Open resolver** | A DNS server that answers anyone on the internet; attackers misuse them to flood others |
+| **Upstream DNS server** | The server a DNS server (Pi-hole, say) asks in turn for names it doesn't know |
 | **Hairpin NAT, split DNS** | Two ways to make a public name work from inside your own network too: the router loops the traffic back, or your own DNS answers with the LAN address |
 | **VPN** | An encrypted link (WireGuard, Tailscale) that puts your phone or laptop on your home network from anywhere |
 
@@ -114,6 +116,8 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **App template** | A ready-made stack of apps you deploy by answering a few questions ([templates](kubernetes/templates.md)) |
 | **Template category** | The group a template is listed under (media, games, developer tools and so on). A cluster admin can hide categories on Settings; that tidies the list, it doesn't stop anyone deploying |
 | **Official image, community image** | A container image published by the software's own makers, or one someone else builds and maintains |
+| **Zigbee coordinator** | The radio your Zigbee devices talk to; Zigbee2MQTT talks to it over the network |
+| **JetStream** | NATS's way of keeping messages on disk, so they can be read later |
 | **MQTT** | A light messaging system smart-home devices use to talk to each other through a *broker* (such as Mosquitto) |
 | **Subsonic** | A way for music apps to stream from your own server; many phone apps speak it |
 | **Hash (of a password)** | A scrambled form of a password that it can be checked against but not read back from |

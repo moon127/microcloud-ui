@@ -25,6 +25,8 @@ Every card says two things:
   of the software: check you're happy to run it.
 
 Web apps open at the **Reached at** address on the app's page, once it says **Ready**.
+Many are on a [MicroCloud address](networking.md#address-pools): one from your network,
+set aside for the cluster's apps.
 
 **Where to start:** Uptime Kuma for a first app (one container, nothing to answer), and
 Plex for media (tested end to end). For a small team: Mattermost, BookStack and Ghost,
@@ -106,8 +108,11 @@ Transcoding video in software takes a lot of CPU: give media servers the bigger 
 **Details for your own apps:** PostgreSQL is reached in its stack as `postgresql:5432`
 with the password in the stack secret `postgresql-password`; MariaDB as `mariadb:3306`
 (`mariadb-password`, `mariadb-root-password`); Valkey with `valkey-password`;
-MongoDB as `mongodb:27017`, user `root`, with `mongodb-root-password`; NATS as
-`nats:4222`, with no password (any app on this cluster can reach it); RabbitMQ as `rabbitmq:5672`, user `admin`, with the
+MongoDB as
+`mongodb://root:<mongodb-root-password>@mongodb:27017/?authSource=admin` (MongoDB 8
+needs a CPU with AVX: a VM with a generic CPU model won't start it); NATS as
+`nats:4222`, with no password (any app on this cluster can reach it, and its monitoring
+on 8222); RabbitMQ as `rabbitmq:5672`, user `admin`, with the
 password you gave. These generated passwords are never shown, and your apps use them by
 name; to see one, run `env` in a [shell in the pod](apps.md#open-a-shell-in-a-pod). The images, each pinned to a major version or an exact one, never `latest`. The
 Minecraft images are pinned, but each start downloads Mojang's latest server.
@@ -228,7 +233,7 @@ them, snapshot their volumes.
 
 ## Good to know
 
-- **Images** are each project's own official ones (except Minecraft's and BookStack's), pinned to a major version (or an exact
+- **Images** are each project's own official ones (except those marked community above), pinned to a major version (or an exact
   one where there's no major tag), never `latest`. **Update image** moves them on.
   Canonical publishes `ubuntu/*` images for PostgreSQL, MySQL and Valkey, with Ubuntu's
   security maintenance; edit the app to use one after checking its documentation (paths
@@ -244,7 +249,7 @@ them, snapshot their volumes.
   WordPress and Uptime Kuma set up their admin account on their first page.
 - **Health checks only mark an app Ready:** a template's check never restarts it, so an
   app that takes minutes to start (installing, migrating, downloading) isn't restarted
-  part-way. Some, such as Nextcloud and Paperless, have none.
+  part-way. Some, such as Nextcloud and Paperless, and Factorio (UDP only), have none.
 - **Shares and file owners:** Jellyfin and Immich run as root, so on an NFS export with
   `root_squash` they can read but not write. SMB shares appear as user 1000 (Plex and
   Paperless run as 1000 here). Paperless checks a consume folder on a share every minute,
@@ -403,8 +408,8 @@ What to do first, and what to know, for the newer templates.
 
 Other apps in the stack reach it as `rabbitmq:5672`, signed in as `admin` with the
 password you gave. Its management page is on port 15672, by host name or MicroCloud
-address if you chose one. The password is set on the first start only: change it later
-in the management page.
+address: on an address it's plain http, so the password travels unencrypted. The password
+is set on the first start only: change it later in the management page.
 
 ### Ghost
 
@@ -418,10 +423,12 @@ you can't be locked out; once mail works, set `security__staffDeviceVerification
 
 ### Static website
 
-Choose the network share holding your site: its top level is the site's root, with
-`index.html` there. It only reads the share, so a read-only share is enough, and changes
-there show at once. It serves files only: no PHP or other code runs, and hidden files
-such as `.git` or `.env` are never served.
+Choose the [network share](storage.md#add-a-share) holding your site: its top level is the
+site's root, with `index.html` there. It only reads the share, so a read-only share is
+enough, and changes there show at once. Success: its **Reached at** address shows your
+`index.html`; a *403* means there's no `index.html` at the share's top. It serves files
+only, no PHP or other code, and never hidden files such as `.git` or `.env` (except
+`.well-known/`, for `security.txt` and app links).
 
 ### Umami
 
@@ -432,7 +439,7 @@ script: give it a host name with HTTPS for a public website.
 
 ### BookStack
 
-The image is linuxserver.io's (BookStack publishes none). Sign in first as
+Sign in first as
 `admin@admin.com` with the password `password`, then change both at once. Its address is
 written into its links: give the host name people will use from the start. If you change
 it later, links and images break until `APP_URL` is updated (**Edit** the app, under
@@ -464,7 +471,7 @@ CPU and memory.
 **Open its web page (port 8384) straight after deploying** and set its sign-in, as it
 asks at the top: until then, anyone who reaches it can see and change what you sync. On
 its MicroCloud address the page is plain http, so also tick **Use HTTPS for GUI** in its
-settings.
+settings (your browser then warns about its own certificate: accept it).
 
 **To pair a device:** in its web page, **Actions → Show ID** gives its device ID. On your
 computer or phone, in Syncthing, **Add Remote Device**, paste the ID, and under
@@ -472,8 +479,11 @@ computer or phone, in Syncthing, **Add Remote Device**, paste the ID, and under
 the cluster's load balancer). Accept the device on the cluster's side, then share a
 folder between them.
 
-To sync onto your NAS, choose a read-write network share when you deploy: it's at
-`/var/syncthing/share`.
+**To keep it on your NAS,** choose a read-write network share when you deploy, and when
+you accept a shared folder on the cluster's side, set its **Folder Path** to
+`/var/syncthing/share/<name>`. Anywhere else, it's on the app's own volume and counts
+against its size. Success: the folder shows **Up to Date**, and the files appear on the
+NAS.
 
 ### Vikunja
 
@@ -495,9 +505,9 @@ who reaches it can. Each device keeps a copy of your budgets and syncs through i
 
 ### Grocy
 
-The image is linuxserver.io's. Sign in first as `admin` with the password `admin`, then
-change it at once (top right, user settings). Phones use it in the browser, or with a
-Grocy app pointed at its address.
+Sign in first as `admin` with the password `admin`, then change it at once (top right,
+user settings). Phones use it in the browser, or with a Grocy app pointed at its
+address.
 
 ### LubeLogger
 
@@ -531,9 +541,11 @@ connect to the same address. Each makes its admin account on its first page.
 
 ### Calibre-Web
 
-The image is linuxserver.io's. Choose the network share holding your Calibre library (the
-folder with `metadata.db`), read-write if you want to upload books. Sign in first as
-`admin` with the password `admin123`, change it at once, then point it at `/books`.
+Choose the network share holding your Calibre library (the folder with `metadata.db`),
+read-write if you want to upload books. Sign in first as `admin` with the password
+`admin123`, change it at once, then point it at `/books`. Don't change the library in
+desktop Calibre while Calibre-Web is running: its database can be corrupted over SMB or
+NFS.
 
 ### code-server
 
@@ -570,9 +582,9 @@ a push during it can corrupt images.
 
 Sign in with the token you gave. Anyone who signs in can run any code in the app, with a
 terminal: give it a host name with HTTPS (on a MicroCloud address the token travels
-unencrypted), and share the token only with people you'd trust with that. Your notebooks
-are kept in `work/`, on its volume; the rest of the home folder is lost when the app
-restarts.
+unencrypted), and share the token only with people you'd trust with that. Only `work/`
+is kept, on its volume: the rest of the home folder, packages you install with `pip`
+included, is lost when the app restarts, so keep a requirements file in `work/`.
 
 ### n8n
 
@@ -613,7 +625,9 @@ Make your account from a [shell in its pod](apps.md#open-a-shell-in-a-pod):
 `/opt/healthchecks/manage.py createsuperuser`, then sign in with that email and password.
 Sign-ups are off, as they email a link: to use them, add its `EMAIL_*` settings and set
 `REGISTRATION_OPEN` to `True` (**Edit** the app, under **Environment**). Your scripts ping
-its address when they run, and it alerts you when one misses.
+its address when they run. To be told when one misses, add an integration first (ntfy, a
+webhook, Telegram…) or its email settings: until then a missed ping only shows on its
+page.
 
 ### ntfy
 
@@ -710,30 +724,46 @@ down". To undo it, set your router's DNS back.
 
 Not sure whether this or [AdGuard Home](#adguard-home)? Use AdGuard Home, and run only
 one of them for your network. Pi-hole answers DNS on port 53 at its MicroCloud address,
-with its admin page at `http://<its address>/admin`. It sees every query as coming from
-one of the cluster's nodes, so per-device statistics and rules don't work, and the
-template turns its rate limit off for the same reason. It answers anyone who reaches
-its address: never put it on one the internet can reach. Try it on one device, then your
-router, with a second DNS server for while it restarts.
+with its admin page at `http://<its address>/admin`: plain http, so its password travels
+unencrypted. It sees every query as coming from one of the cluster's nodes, so
+per-device statistics and rules don't work. It answers anyone who reaches its address:
+never put it on one the internet can reach.
 
-Its admin password is set on every start from the one you gave: change it by
-**Edit**ing the app (under **Environment**, `FTLCONF_webserver_api_password`), not in
-Pi-hole's own settings.
+1. **Try it on one device** first: set that device's DNS server to the address. Success
+   looks like a page full of ads showing none, and Pi-hole's **Query Log** filling up.
+2. **Then your router:** set the DNS server it gives your devices to the address, with a
+   second one (your router's own, or your provider's) for while the app restarts.
+
+**If the cluster stops,** devices using it can't look names up. To undo it, set your
+router's DNS back. Its admin password is set on every start from the one you gave:
+change it by **Edit**ing the app (under **Environment**,
+`FTLCONF_webserver_api_password`), not in Pi-hole's own settings.
 
 ### Unbound
 
 A DNS resolver of your own: it asks the internet's root servers itself, not your
-provider. It answers on port 53 at its MicroCloud address, to anyone who reaches it: never put it
-on an address the internet can reach. Use
-it as Pi-hole's or AdGuard Home's upstream server (in the same stack, `unbound:53`), or
-point devices straight at it. The image is a community one (klutchell).
+provider. It answers on port 53 at its MicroCloud address, to anyone who reaches it:
+never put it on an address the internet can reach.
+
+**As the upstream of Pi-hole or AdGuard Home** (the server they ask in turn), use
+Unbound's MicroCloud address, which stays the same when it's redeployed; they can't look
+up names inside the cluster:
+
+- **Pi-hole:** **Settings → DNS**, untick every upstream server, and under **Custom DNS
+  servers** enter `<Unbound's address>#53`.
+- **AdGuard Home:** **Settings → DNS settings → Upstream DNS servers**,
+  `<Unbound's address>:53`.
+
+Success: their query log shows answers forwarded to that address.
 
 ### ESPHome
 
-Sign in as `admin` with the password you gave. It finds your devices by pinging them, as
-network discovery doesn't cross the cluster's load balancer, and updates them over the
-network; a device's first flash is over USB from your own computer. Building firmware
-uses a lot of CPU and memory for a minute or two.
+Sign in as `admin` with the password you gave. It checks each device by its name
+(`<name>.local`), which doesn't reach it through the cluster's load balancer (the
+cluster's front door, which your network's broadcasts don't cross): give each device a
+fixed address (`wifi: use_address:` in its config) or a name your router resolves. It
+updates devices over the network; a device's first flash is over USB from your own
+computer. Building firmware uses a lot of CPU and memory for a minute or two.
 
 ### evcc
 
@@ -769,23 +799,31 @@ Only the first 72 bytes of a password count.
 
 ### Zigbee2MQTT
 
-It needs a Zigbee coordinator on your network (one with Ethernet or Wi-Fi, such as an
-SLZB-06: the cluster has no USB) and an MQTT broker ([Mosquitto](#mosquitto) in the same
-stack is `mosquitto:1883`). **Open it straight after deploying:** its first page walks
-you through both. Its web page has no sign-in until you set one (an auth token, under
-its **Settings → Frontend**): until then, anyone who reaches it can change your devices.
+It needs a Zigbee coordinator on your network (the radio your Zigbee devices talk to,
+one with Ethernet or Wi-Fi such as an SLZB-06: the cluster has no USB) and an MQTT
+broker: deploy [Mosquitto](#mosquitto) first, into the same stack. **Open it straight
+after deploying:** its first page asks for both. The coordinator is
+`tcp://<the coordinator's address>:6638` (SLZB-06; check yours), and the MQTT server
+`mqtt://mosquitto:1883`. Success: the coordinator shows under **Settings → About**, and
+**Permit join** pairs a device. Its web page has no sign-in until you set one (an auth
+token, under **Settings → Frontend**): until then, anyone who reaches it can change your
+devices.
 
 ### Factorio
 
-Players connect to its address on UDP port 34197, each with their own copy of the game
-(the server is free). It makes a new map on its first start. Its server settings are in
-`config/` on its volume.
+Players connect with their own copy of the game (the server is free): **Multiplayer →
+Connect to address**, its **Reached at** address. It makes a new map on its first start;
+its server settings are in `config/` on its volume. For friends outside your home, first
+set `game_password` in `config/server-settings.json`, then forward UDP 34197 on your
+router: otherwise anyone who finds it can join.
 
-**To bring a save:** copy it into `saves/` on its volume from a [shell in its
-pod](apps.md#open-a-shell-in-a-pod) (say `saves/ours.zip`). Then **Edit** the app and,
-under **Environment**, add `LOAD_LATEST_SAVE` = `false` and `SAVE_NAME` = `ours`, and save:
-the app restarts on your save. (Left alone it loads the newest save, which is the map it
-saves as it stops.) The image is a community one (factoriotools).
+**To bring a save:** get it onto its volume, either with [the admin
+kubeconfig](access.md#your-own-kubeconfig) (`kubectl -n <stack> cp ours.zip <pod
+name>:/factorio/saves/ours.zip`) or, in a [shell in its pod](apps.md#open-a-shell-in-a-pod),
+by downloading it from a link (`curl -o /factorio/saves/ours.zip <link>`). Then **Edit**
+the app and, under **Environment**, add `LOAD_LATEST_SAVE` = `false` and `SAVE_NAME` =
+`ours`, and save: the app restarts on your save. (Left alone it loads the newest save,
+which is the map it saves as it stops.)
 
 ### Minecraft Java
 
