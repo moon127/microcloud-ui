@@ -434,7 +434,7 @@ async def test_an_empty_address_is_the_next_free_one():
     t = templates.catalogue()["minecraft-bedrock"]
     free: list = ["192.0.2.77"]
 
-    async def choose(project, network, hold=True):
+    async def choose(project, network, hold=True, skip=()):
         assert (project, network) == ("web", "ovn1")
         if not free:
             raise LXDError("no pool")
@@ -472,7 +472,7 @@ async def test_a_deploy_that_makes_nothing_gives_its_address_back():
 
     calls: list = []
 
-    async def choose(project, network, hold=True):
+    async def choose(project, network, hold=True, skip=()):
         calls.append(("choose", hold))
         return "192.0.2.77"
 
@@ -586,3 +586,38 @@ def test_a_password_given_as_its_hash(tmp_path):
     )
     with pytest.raises(templates.TemplateError, match="needs a required password"):
         templates._load(p)
+
+
+async def test_a_templates_apps_each_get_their_own_address():
+    """Review: TeslaMate's two apps each need an address. A typed one is never chosen
+    again for the other, and the same one given to both is refused, not left to clash."""
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from mcui.kubernetes import apps_api
+
+    pool = ["192.0.2.30", "192.0.2.31"]
+
+    async def choose(project, network, hold=True, skip=()):
+        return next(a for a in pool if a not in set(skip))
+
+    k3s = SimpleNamespace(row=lambda p: {"network": "n"}, lbs=SimpleNamespace(choose=choose))
+    t = templates.catalogue()["teslamate"]
+    answers = templates.answers_of(t, {"grafana_password": "pw", "address": "192.0.2.30"})
+    await apps_api._next_free_answers(k3s, "p", t, answers, True)
+    assert (answers["address"], answers["grafana_address"]) == ("192.0.2.30", "192.0.2.31")
+    both = apps_api.TemplateIn(
+        stack="car",
+        answers={
+            "grafana_password": "pw",
+            "address": "192.0.2.30",
+            "grafana_address": "192.0.2.30",
+        },
+    )
+    k3s.row = lambda p: None  # nothing to look up: the refusal comes first
+    with pytest.raises(HTTPException) as e:
+        await apps_api._template_checked(
+            k3s, "p", t, both, templates.answers_of(t, dict(both.answers)), picked=[]
+        )
+    assert e.value.status_code == 400 and "given to two of its apps" in e.value.detail

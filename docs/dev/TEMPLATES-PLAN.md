@@ -26,12 +26,12 @@ The owner's go-ahead, 2026-12-21: "+1 to implement". Towards **0.10.0**. Users' 
 | `building-blocks` | Building blocks | ✓ | ✓ | MariaDB, MongoDB, NATS, PostgreSQL, RabbitMQ, Valkey |
 | `websites` | Websites |  | ✓ | Ghost, Static website, Umami, WordPress |
 | `productivity` | Files and productivity | ✓ | ✓ | BookStack, FreshRSS, Karakeep, Nextcloud, Paperless-ngx, Stirling-PDF, Syncthing, Vikunja |
-| `home-life` | Home life | ✓ |  | Actual Budget, Grocy, LubeLogger, Mealie, Traccar |
+| `home-life` | Home life | ✓ |  | Actual Budget, Grocy, LubeLogger, Mealie, TeslaMate, Traccar |
 | `media` | Media | ✓ |  | Audiobookshelf, Calibre-Web, Immich, Jellyfin, Navidrome, Plex |
 | `developer` | Developer tools |  | ✓ | code-server, Container registry, Forgejo, JupyterLab, n8n |
 | `monitoring` | Monitoring | ✓ | ✓ | Gatus, Grafana, Healthchecks, ntfy, Prometheus, Uptime Kuma |
-| `security` | Security and sign-in | ✓ | ✓ | Keycloak, Pocket ID, Vaultwarden |
-| `communication` | Communication |  | ✓ | Mattermost |
+| `security` | Security and sign-in | ✓ | ✓ | Authentik, Keycloak, Pocket ID, Vaultwarden |
+| `communication` | Communication |  | ✓ | Matrix (Synapse and Element), Mattermost |
 | `network` | Network | ✓ |  | AdGuard Home, Pi-hole, Unbound |
 | `home-automation` | Home automation | ✓ |  | ESPHome, evcc, Mosquitto, Node-RED, Zigbee2MQTT |
 | `games` | Games | ✓ |  | Factorio, Minecraft Bedrock, Minecraft Java |
@@ -57,7 +57,7 @@ say-so):
 |---|---|
 | Home (built 2026-12-21) | Minecraft Java, AdGuard Home, Mosquitto, Mealie, LubeLogger, Audiobookshelf, Navidrome, Grafana, ntfy. Node-RED built later (2026-12-21, with `files` and a hashed password). **Held back:** Luanti (the image ships no game since Minetest Game was unbundled: a game to install first) |
 | Work (built 2026-12-21) | Ghost, Umami, code-server, Keycloak, Mattermost, BookStack, n8n, Vikunja. **Held back:** Woodpecker CI (its agent needs the Docker socket or rights to make pods), a container registry built later (2026-12-21) |
-| The rest (part 1 and 2 built 2026-12-21/22) | Built: Node-RED, a registry, Stirling-PDF, FreshRSS, Actual Budget, Traccar, Gatus, Prometheus, Pocket ID; MongoDB, RabbitMQ, NATS, Pi-hole, Unbound, Zigbee2MQTT, ESPHome, evcc (Home automation, not Home life), Factorio. **Held back:** Kavita (no pinned stable tag), Terraria (needs an interactive console), Valheim (no version tags; more memory than a Small node). Part 3 (2026-12-22): a static site, Syncthing, Karakeep, Grocy, Calibre-Web, JupyterLab, Healthchecks; held back: Garage (a hex RPC secret, and no shell in its image to make one), Collabora Online (needs Nextcloud and capabilities the form doesn't give). To do: Authentik, Matrix, TeslaMate |
+| The rest (part 1 and 2 built 2026-12-21/22) | Built: Node-RED, a registry, Stirling-PDF, FreshRSS, Actual Budget, Traccar, Gatus, Prometheus, Pocket ID; MongoDB, RabbitMQ, NATS, Pi-hole, Unbound, Zigbee2MQTT, ESPHome, evcc (Home automation, not Home life), Factorio. **Held back:** Kavita (no pinned stable tag), Terraria (needs an interactive console), Valheim (no version tags; more memory than a Small node). Part 3 (2026-12-22): a static site, Syncthing, Karakeep, Grocy, Calibre-Web, JupyterLab, Healthchecks; held back: Garage (a hex RPC secret, and no shell in its image to make one), Collabora Online (needs Nextcloud and capabilities the form doesn't give). Part 4 (2026-12-22): Authentik, Matrix (Synapse and Element), TeslaMate, built and checked against the deploy form; not run live (two need HTTPS, TeslaMate two addresses): K41. The plan's list is done. |
 
 **Left out:** apps needing privileges the deploy form doesn't give (WireGuard's
 `NET_ADMIN`, a Forgejo Actions runner's Docker-in-Docker), a GPU (Frigate; GPUs parked),

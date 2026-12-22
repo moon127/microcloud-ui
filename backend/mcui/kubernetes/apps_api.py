@@ -1076,6 +1076,11 @@ async def _template_checked(
         raise HTTPException(status_code=400, detail=_first(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    named = [b.address for b in bodies if b.address]
+    if dup := sorted({a for a in named if named.count(a) > 1}):  # one Service each (review)
+        raise HTTPException(
+            status_code=400, detail=f"{dup[0]} is given to two of its apps: give each its own"
+        )
     for b in bodies:
         await _address_ok(k3s, project, b, picked=picked)  # its own choice isn't another's
     # the claims it uses: there and free, before anything is deployed (review); a share
@@ -1112,12 +1117,14 @@ async def _next_free_answers(
     advertises it). None free, or no pool: left empty, and the deploy says why."""
     row = k3s.row(project)
     chosen: list[str] = []
+    # its other addresses, typed or chosen just now, are never chosen again (review)
+    typed = {str(answers[q.id]) for q in t.questions if q.kind == "address" and answers.get(q.id)}
     for q in t.questions:
         asked = not q.when or answers.get(q.when)
         if q.kind != "address" or not asked or answers.get(q.id) or row is None:
             continue
         try:  # uncached, and never one another deploy just chose (review)
-            nxt = await k3s.lbs.choose(project, row["network"], hold)
+            nxt = await k3s.lbs.choose(project, row["network"], hold, {*typed, *chosen})
         except (ClusterProblem, LXDError):
             nxt = None
         if nxt:

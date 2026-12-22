@@ -193,8 +193,9 @@ history.
   (owner, 2026-12-21). **Part 3 (2026-12-22):** a static site, Karakeep, Syncthing, Grocy,
   Calibre-Web, JupyterLab, Healthchecks deployed live; Garage and Collabora held back. The
   run found an app bug (a one-writer mount made RollingUpdate, then applied Recreate:
-  refused), fixed. Next: docs review of parts 2-3, then part 4 (Authentik, Matrix,
-  TeslaMate).
+  refused), fixed. **Part 4 (2026-12-22):** Authentik (admin password set on the first
+  start), Matrix (Synapse and Element), TeslaMate (two addresses; a template's apps now
+  never share one), built, not run live (K41). The plan's list is done: 58 templates.
 
 - **Releases:** 0.6.4 is the latest (2026-12-08: a cluster's own health, D109: known k3s
   fixes applied by the app, charts failing reported, nodes running hot alerted; live-checked

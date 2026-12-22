@@ -1,0 +1,52 @@
+id: authentik
+name: Authentik
+version: 1
+summary: Authentik 2026, single sign-on and user management for your apps (OpenID Connect, SAML, LDAP).
+category: security
+tested: untried
+https: true
+notes: |
+  Needs a host name with HTTPS your browsers trust. Sign in as akadmin with the password
+  you give here (set on its first start, so nobody can claim it before you). Then add
+  your apps as Applications with their
+  providers. microcloud-ui itself can sign in through it (Settings, Sign-in). Uploaded
+  icons and custom templates aren't kept over a restart. Passwords are generated stack
+  secrets.
+questions:
+  - {id: host, kind: host, label: Host name, required: true, help: "e.g. auth.example.com"}
+  - {id: admin_password, kind: password, label: The akadmin account's password, required: true}
+secrets: [authentik-db-password, authentik-secret-key]
+apps:
+  - name: authentik-db
+    image: postgres:18
+    env:
+      - {name: POSTGRES_DB, value: authentik}
+      - {name: POSTGRES_USER, value: authentik}
+      - {name: POSTGRES_PASSWORD, secret: authentik-db-password}
+      - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+    ports: [5432]
+    volume: {path: /var/lib/postgresql/data, size: 5}
+    check: {tcp: 5432}
+  - name: authentik-worker
+    image: ghcr.io/goauthentik/server:2026.11.1
+    args: ["worker"]
+    env:
+      - {name: AUTHENTIK_POSTGRESQL__HOST, value: authentik-db}
+      - {name: AUTHENTIK_POSTGRESQL__NAME, value: authentik}
+      - {name: AUTHENTIK_POSTGRESQL__USER, value: authentik}
+      - {name: AUTHENTIK_POSTGRESQL__PASSWORD, secret: authentik-db-password}
+      - {name: AUTHENTIK_SECRET_KEY, secret: authentik-secret-key}
+      # akadmin's password, set on the first start: no setup page for a stranger (review)
+      - {name: AUTHENTIK_BOOTSTRAP_PASSWORD, answer: admin_password}
+  - name: authentik
+    image: ghcr.io/goauthentik/server:2026.11.1
+    args: ["server"]
+    env:
+      - {name: AUTHENTIK_POSTGRESQL__HOST, value: authentik-db}
+      - {name: AUTHENTIK_POSTGRESQL__NAME, value: authentik}
+      - {name: AUTHENTIK_POSTGRESQL__USER, value: authentik}
+      - {name: AUTHENTIK_POSTGRESQL__PASSWORD, secret: authentik-db-password}
+      - {name: AUTHENTIK_SECRET_KEY, secret: authentik-secret-key}
+      - {name: AUTHENTIK_BOOTSTRAP_PASSWORD, answer: admin_password}
+    ports: [{port: 9000, host: "{{host}}"}]
+    # no health check: its first start migrates the database for a minute or more

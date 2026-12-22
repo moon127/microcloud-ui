@@ -271,7 +271,9 @@ class Controller:
         self._next[project] = (now, got)
         return got
 
-    async def choose(self, project: str, network: str, hold: bool = True) -> str | None:
+    async def choose(
+        self, project: str, network: str, hold: bool = True, skip: Iterable[str] = ()
+    ) -> str | None:
         """An address for a deploy to name now (D116: a template's slots need it before
         its Service exists): asked of LXD, not the pages' cache, skipping those other
         Services ask for and those chosen for deploys in the last ``HELD`` seconds whose
@@ -291,8 +293,8 @@ class Controller:
             except (KubeError, ValueError):
                 services = []
             asked = {w.requested for w in wanted(services, None) if w.requested}
-            got, _ = await self.k3s.next_address(
-                project, network, "services", skip=[f"{a}/32" for a in {*asked, *held}]
+            got, _ = await self.k3s.next_address(  # skip: a template's own other addresses
+                project, network, "services", skip=[f"{a}/32" for a in {*asked, *held, *skip}]
             )
             if got and hold:
                 held[got] = now

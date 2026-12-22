@@ -56,6 +56,7 @@ then Keycloak last, to sign in to them all.
 | Home life | Grocy | Cupboards, shopping lists, chores and meal plans | First sign-in `admin` / `admin`: change it at once. Community image (linuxserver.io) ([more](#grocy)) | Deployed, not checked end to end |
 | Home life | LubeLogger | Your vehicles' mileage, fuel, services and running costs | Open to anyone until you turn on its sign-in ([how](#lubelogger)) | Deployed, not checked end to end |
 | Home life | Mealie | Recipes, meal plans and shopping lists | First sign-in `changeme@example.com` / `MyPassword`: change both at once ([more](#mealie)) | Deployed, not checked end to end |
+| Home life | TeslaMate | Your Tesla's drives, charging and battery health, with dashboards | Two MicroCloud addresses; no sign-in on its own page: your network only ([more](#teslamate)) | Not yet tried |
 | Home life | Traccar | GPS tracking: trips, distances and mileage reports | A MicroCloud address (8082 web, 5055 for phones); claim it at once ([more](#traccar)) | Deployed, not checked end to end |
 | Media | Audiobookshelf | Audiobooks and podcasts, your place kept on every device | A network share with your audiobooks ([more](#audiobookshelf-and-navidrome)) | Deployed, not checked end to end |
 | Media | Calibre-Web | Your Calibre e-book library in a browser | A network share with your Calibre library; first sign-in `admin` / `admin123`: change it at once. Community image (linuxserver.io) ([more](#calibre-web)) | Deployed, not checked end to end |
@@ -74,9 +75,11 @@ then Keycloak last, to sign in to them all.
 | Monitoring | ntfy | Push notifications to your phone, from scripts and microcloud-ui's alerts | Open to anyone unless you tick **Only signed-in users** ([more](#ntfy)) | Deployed, not checked end to end |
 | Monitoring | Prometheus | Metrics from your own exporters | No sign-in: your own network only ([more](#prometheus)) | Deployed, not checked end to end |
 | Monitoring | Uptime Kuma | Status page and monitoring | | Deployed, not checked end to end |
+| Security and sign-in | Authentik | Single sign-on and user management for your apps | A host name with HTTPS your browsers trust; an admin password ([more](#authentik)) | Not yet tried |
 | Security and sign-in | Keycloak | Single sign-on for your apps | A host name with HTTPS your browsers trust; an admin password ([more](#keycloak)) | Not yet tried |
 | Security and sign-in | Pocket ID | Simple single sign-on with passkeys | A host name with HTTPS your browsers trust ([more](#pocket-id)) | Not yet tried |
 | Security and sign-in | Vaultwarden | Password manager (Bitwarden-compatible) | A host name with HTTPS your devices trust ([how](networking.md#web-addresses-and-https)) | Not yet tried |
+| Communication | Matrix (Synapse and Element) | Chat of your own: Synapse with the Element web app | Two host names with HTTPS your browsers trust ([more](#matrix-synapse-and-element)) | Not yet tried |
 | Communication | Mattermost | Team chat with channels and threads | Claim its admin account at once ([more](#mattermost)) | Deployed, not checked end to end |
 | Network | AdGuard Home | [DNS](../GLOSSARY.md#home-networking-basics) for your network that blocks ads and trackers | A MicroCloud address (port 53). Set it up at once, then try it on one device before your router ([how](#adguard-home)) | Deployed, not checked end to end |
 | Network | Pi-hole | [DNS](../GLOSSARY.md#home-networking-basics) that blocks ads and trackers | A MicroCloud address (port 53); an admin password; try one device first ([more](#pi-hole)) | Deployed, not checked end to end |
@@ -141,6 +144,7 @@ Minecraft images are pinned, but each start downloads Mojang's latest server.
 | Grocy | `lscr.io/linuxserver/grocy:v4.8.0-ls355` | community (linuxserver.io) |
 | LubeLogger | `ghcr.io/hargata/lubelogger:v1.7.5` | official |
 | Mealie | `ghcr.io/mealie-recipes/mealie:v3.33.0` | official |
+| TeslaMate | `postgres:18`, `teslamate/grafana:4.5.0`, `teslamate/teslamate:4.5.0` | official |
 | Traccar | `traccar/traccar:6.18` | official |
 | Audiobookshelf | `ghcr.io/advplyr/audiobookshelf:2.39.0` | official |
 | Calibre-Web | `lscr.io/linuxserver/calibre-web:0.6.28` | community (linuxserver.io) |
@@ -159,9 +163,11 @@ Minecraft images are pinned, but each start downloads Mojang's latest server.
 | ntfy | `binwiederhier/ntfy:v2` | official |
 | Prometheus | `prom/prometheus:v3.17.0` | official |
 | Uptime Kuma | `louislam/uptime-kuma:2` | official |
+| Authentik | `ghcr.io/goauthentik/server:2026.11.1`, `postgres:18` | official |
 | Keycloak | `postgres:18`, `quay.io/keycloak/keycloak:26.8` | official |
 | Pocket ID | `ghcr.io/pocket-id/pocket-id:v2.5.0` | official |
 | Vaultwarden | `vaultwarden/server:1.37.5` | official |
+| Matrix (Synapse and Element) | `matrixdotorg/synapse:v1.167.1`, `vectorim/element-web:v1.12.38` | official |
 | Mattermost | `mattermost/mattermost-team-edition:11.11`, `postgres:18` | official |
 | AdGuard Home | `adguard/adguardhome:v1.0.3` | official |
 | Pi-hole | `pihole/pihole:2026.12.0` | official |
@@ -519,6 +525,15 @@ Authentication**, and make a password. After a restart you sign in again.
 Sign in first as `changeme@example.com` with the password `MyPassword`, then change both
 at once. Sign-ups are off: invite your household from its settings.
 
+### TeslaMate
+
+TeslaMate's own page has no sign-in: anyone who reaches it sees where your car has been
+and can change its settings. Keep it on your own network, never forwarded from the
+internet. It takes two MicroCloud addresses, one for TeslaMate (port 4000) and one for
+its dashboards, Grafana (port 3000). Sign in to Tesla on TeslaMate's page with tokens from
+a token app, as TeslaMate's own docs describe; sign in to Grafana as `admin` with the
+password you gave.
+
 ### Traccar
 
 It records where your phones and vehicles go, with trips, distances and mileage reports:
@@ -658,6 +673,15 @@ Metrics are kept for the time you chose (30 days by default), with no cap on siz
 full volume stops it, so size the volume to match. It has no sign-in: keep it on your own
 network. Grafana in the same stack reaches it as `http://prometheus:9090`.
 
+### Authentik
+
+Single sign-on and user management. It needs a host name with HTTPS your browsers trust,
+and its first start takes a minute or two. Sign in as `akadmin` with the password you
+gave: it's set on the first start, so nobody can claim it before you. Then add each app as an **Application** with its provider; apps
+(microcloud-ui too, [single sign-on](../USERS.md#single-sign-on-with-openid-connect))
+connect through OpenID Connect. Uploaded icons and custom templates aren't kept over a
+restart.
+
 ### Keycloak
 
 Single sign-on: one account to sign in to all your apps. It needs a host name with HTTPS
@@ -689,6 +713,17 @@ passkey; until then, anyone who reaches it can. Register a second passkey (anoth
 device) in case you lose one. Apps (microcloud-ui too,
 [single sign-on](../USERS.md#single-sign-on-with-openid-connect)) connect to it through
 OpenID Connect.
+
+### Matrix (Synapse and Element)
+
+Chat of your own. It needs two host names with HTTPS your browsers trust: one for the
+server (users are `@you:<that name>`, so choose it with care: it can't change later) and
+one for Element, the web app. Nobody can sign up; make each account in a [shell in the
+synapse pod](apps.md#open-a-shell-in-a-pod):
+`register_new_matrix_user -c /data/homeserver.yaml http://localhost:8008`. Phone apps
+(Element X, say) sign in with the server's host name. Talking to other Matrix servers
+(federation) needs more set up than this template does. Its settings are
+`/data/homeserver.yaml`, made on the first start.
 
 ### Mattermost
 

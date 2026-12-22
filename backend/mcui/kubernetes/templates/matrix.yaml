@@ -1,0 +1,47 @@
+id: matrix
+name: Matrix (Synapse and Element)
+version: 1
+summary: Matrix chat of your own, Synapse with the Element web app, for a family or a team.
+category: communication
+tested: untried
+https: true
+notes: |
+  Needs two host names with HTTPS your browsers trust: one for the server (its address
+  in user names, @you:<server name>) and one for Element, the web app. Nobody can sign
+  up: make accounts from a shell in the synapse pod with register_new_matrix_user -c
+  /data/homeserver.yaml http://localhost:8008. Talking to other Matrix servers
+  (federation) needs more set up than this. Its settings are /data/homeserver.yaml, made
+  on the first start; chat is kept on its volume.
+questions:
+  - {id: server, kind: host, label: "The server's host name (its users are @name:this)", required: true, help: "e.g. matrix.example.com"}
+  - {id: web, kind: host, label: "Element's host name", required: true, help: "e.g. chat.example.com"}
+  - {id: size, kind: size, label: Its chat and media (GiB), default: 20}
+apps:
+  - name: synapse
+    image: matrixdotorg/synapse:v1.167.1
+    # its settings made on the first start (from the env), then used as they are
+    # (a failed generate stops it: run mode would otherwise build a config the old way)
+    command: ["/bin/sh", "-c", "[ -f /data/homeserver.yaml ] || /start.py generate || exit 1; exec /start.py"]
+    env:
+      - {name: SYNAPSE_SERVER_NAME, value: "{{server}}"}
+      - {name: SYNAPSE_REPORT_STATS, value: "no"}
+    ports: [{port: 8008, host: "{{server}}"}]
+    volume: {path: /data, size: "{{size}}"}
+    check: {port: 8008, path: /health}
+  - name: element
+    image: vectorim/element-web:v1.12.38
+    env:
+      # its nginx runs as its own user: a port it can always listen on (review)
+      - {name: ELEMENT_WEB_PORT, value: "8080"}
+    files:
+      - path: /app/config.json
+        content: |
+          {
+            "default_server_config": {
+              "m.homeserver": {"base_url": "https://{{server}}", "server_name": "{{server}}"}
+            },
+            "disable_custom_urls": false,
+            "brand": "Element"
+          }
+    ports: [{port: 8080, host: "{{web}}"}]
+    check: {tcp: 8080}

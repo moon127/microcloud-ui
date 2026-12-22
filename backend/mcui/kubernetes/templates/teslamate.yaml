@@ -1,0 +1,58 @@
+id: teslamate
+name: TeslaMate
+version: 1
+summary: TeslaMate 4, logs your Tesla's drives, charging, efficiency and battery health, with Grafana dashboards.
+category: home-life
+tested: untried
+notes: |
+  TeslaMate's own page has no sign-in: anyone who reaches it sees where your car has
+  been, and can change its settings. Keep it on your own network, on its MicroCloud
+  address, never forwarded from the internet. Sign in to Tesla on its page (port 4000)
+  with tokens from a token app. Its dashboards are Grafana, on a second address
+  (port 3000): sign in as admin with the password you give here (set on its first
+  start: change it later in Grafana). Passwords and its encryption key are generated
+  stack secrets.
+questions:
+  - {id: address, kind: address, label: TeslaMate's MicroCloud address (empty for the next free one)}
+  - {id: grafana_address, kind: address, label: "Grafana's MicroCloud address (another one; empty for the next free)"}
+  - {id: grafana_password, kind: password, label: Grafana's admin password, required: true}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its history (GiB), default: 10}
+secrets: [teslamate-db-password, teslamate-encryption-key]
+apps:
+  - name: teslamate-db
+    image: postgres:18
+    env:
+      - {name: POSTGRES_DB, value: teslamate}
+      - {name: POSTGRES_USER, value: teslamate}
+      - {name: POSTGRES_PASSWORD, secret: teslamate-db-password}
+      - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+    ports: [5432]
+    volume: {path: /var/lib/postgresql/data, size: "{{size}}"}
+    check: {tcp: 5432}
+  - name: teslamate
+    image: teslamate/teslamate:4.5.0
+    env:
+      - {name: ENCRYPTION_KEY, secret: teslamate-encryption-key}
+      - {name: DATABASE_HOST, value: teslamate-db}
+      - {name: DATABASE_NAME, value: teslamate}
+      - {name: DATABASE_USER, value: teslamate}
+      - {name: DATABASE_PASS, secret: teslamate-db-password}
+      - {name: DISABLE_MQTT, value: "true"}
+      - {name: TZ, value: "{{tz}}"}
+    ports: [{port: 4000, protocol: TCP, name: web, public: true}]
+    address: "{{address}}"
+    check: {tcp: 4000}
+  - name: teslamate-grafana
+    image: teslamate/grafana:4.5.0
+    env:
+      - {name: DATABASE_HOST, value: teslamate-db}
+      - {name: DATABASE_NAME, value: teslamate}
+      - {name: DATABASE_USER, value: teslamate}
+      - {name: DATABASE_PASS, secret: teslamate-db-password}
+      - {name: GF_SECURITY_ADMIN_USER, value: admin}
+      - {name: GF_SECURITY_ADMIN_PASSWORD, answer: grafana_password}
+    ports: [{port: 3000, protocol: TCP, name: grafana, public: true}]
+    address: "{{grafana_address}}"
+    volume: {path: /var/lib/grafana, size: 1, owner: "472:0"}
+    check: {port: 3000, path: /api/health}

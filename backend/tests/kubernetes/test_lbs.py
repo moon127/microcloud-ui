@@ -698,6 +698,8 @@ async def test_an_address_chosen_for_a_deploy_is_held():
     live = ctl._held["web"]  # the record itself, not a copy put back (review)
     await ctl.choose("web", "ovn1", hold=False)
     assert ctl._held["web"] is live
+    # a template's other addresses are skipped (review: TeslaMate's two apps)
+    assert await ctl.choose("web", "ovn1", hold=False, skip=["192.0.2.13"]) is None  # none left
     ctl.release("web", "192.0.2.13")  # its deploy made nothing: free again
     assert await ctl.choose("web", "ovn1") == "192.0.2.13"
 
