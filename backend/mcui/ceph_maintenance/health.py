@@ -179,10 +179,18 @@ CHECKS: dict[str, Explain] = {
         "Usually harmless on MicroCloud's single-disk OSDs; otherwise a bigger DB device helps.",
     ),
     "BLUESTORE_SLOW_OP_ALERT": Explain(
-        "A disk is slow",
-        "An OSD has had operations that took too long inside its storage.",
-        "Slow disks slow down everything that writes to them.",
-        "Check the disk named for errors or a failing drive.",
+        "A disk was slow",
+        "An OSD had an operation that took too long inside its storage. By default one is "
+        "enough (bluestore_slow_ops_warn_threshold 1), and the warning stays for a day "
+        "after it (bluestore_slow_ops_warn_lifetime 86400 s).",
+        "Once, after a burst of writes (new VMs, large images, a backup), it's usually "
+        "nothing: it clears by itself a day later. Again and again on the same OSD, that "
+        "disk may be struggling or failing.",
+        f"`{CEPH} health detail` names the OSD while it shows. If it keeps coming back "
+        "without heavy writes, check that disk (its SMART data, and the member's kernel "
+        "log). To warn only after more slow operations and clear sooner: "
+        f"`{CEPH} config set osd bluestore_slow_ops_warn_threshold 5` and "
+        f"`{CEPH} config set osd bluestore_slow_ops_warn_lifetime 3600`.",
     ),
     "BLUESTORE_DISK_SIZE_MISMATCH": Explain(
         "A disk's size doesn't match",

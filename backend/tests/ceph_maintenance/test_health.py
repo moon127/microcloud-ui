@@ -211,3 +211,15 @@ async def test_health_keeps_the_checks_when_only_the_status_fails(fake, tmp_path
     r = (await _health(_app(tmp_path))).json()
     assert "OSD_DOWN" in [c["code"] for c in r["checks"]] and r["status"] == "HEALTH_WARN"
     assert r["error"] and r["now"]["osds"]["total"] == 0
+
+
+def test_a_slow_disk_warning_says_how_long_it_lasts():
+    """Owner, 2026-12-22: one slow operation raises it for a day by default; usually a
+    burst of writes, a disk to check only when it keeps coming back, and the two settings
+    that make it less jumpy (left to the owner to run)."""
+    e = hc.CHECKS["BLUESTORE_SLOW_OP_ALERT"]
+    assert "one is enough" in e.meaning and "stays for a day" in e.meaning
+    assert "burst of writes" in e.matters and "again and again" in e.matters.lower()
+    assert "health detail" in e.todo
+    assert "bluestore_slow_ops_warn_threshold 5" in e.todo
+    assert "bluestore_slow_ops_warn_lifetime 3600" in e.todo
