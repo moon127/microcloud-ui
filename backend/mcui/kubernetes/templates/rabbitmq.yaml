@@ -1,0 +1,30 @@
+id: rabbitmq
+name: RabbitMQ
+version: 1
+summary: A RabbitMQ 4.3 message broker for other apps in the stack, with its management page.
+category: building-blocks
+tested: deployed
+notes: |
+  Other apps in the stack reach it as rabbitmq:5672, signed in as admin with the password
+  you give here (set on the first start only: change it later in the management page).
+  Its management page is on port 15672, by host name or MicroCloud address.
+questions:
+  - {id: password, kind: password, label: The admin password, required: true}
+  - {id: host, kind: host, label: Host name for its management page (optional), help: "e.g. mq.example.com"}
+  - {id: public, kind: bool, label: "Or its management page on a MicroCloud address (port 15672)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Volume (GiB), default: 5}
+apps:
+  - name: rabbitmq
+    image: rabbitmq:4.3-management-alpine
+    env:
+      - {name: RABBITMQ_DEFAULT_USER, value: admin}
+      - {name: RABBITMQ_DEFAULT_PASS, answer: password}
+      # a fixed node name: its data is kept under it, and a new pod's name would differ
+      - {name: RABBITMQ_NODENAME, value: rabbit@localhost}
+    ports:
+      - {port: 5672, name: amqp}
+      - {port: 15672, name: manage, host: "{{host}}", public: public}
+    address: "{{address}}"
+    volume: {path: /var/lib/rabbitmq, size: "{{size}}"}
+    check: {tcp: 5672}

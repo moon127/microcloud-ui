@@ -33,48 +33,57 @@ then Keycloak last, to sign in to them all.
 | Category | Template | What it is | Needs | Tried |
 |---|---|---|---|---|
 | Building blocks | MariaDB | Database (MySQL-compatible) | | Not yet tried |
+| Building blocks | MongoDB | Document database, for your own apps | | Deployed, not checked end to end |
+| Building blocks | NATS | Messaging with kept streams (JetStream), for your own apps | | Deployed, not checked end to end |
 | Building blocks | PostgreSQL | Database, for your own apps | | Not yet tried |
+| Building blocks | RabbitMQ | Message broker, for your own apps | An admin password ([more](#rabbitmq)) | Deployed, not checked end to end |
 | Building blocks | Valkey | Cache (Redis-compatible) | | Not yet tried |
-| Websites | WordPress | Website and blog | A host name or MicroCloud address | Deployed, not checked end to end |
 | Websites | Ghost | Website, blog and newsletter | Claim its owner account at once ([how](#ghost)) | Deployed, not checked end to end |
 | Websites | Umami | Website statistics, without cookies | First sign-in `admin` / `umami`: change it at once ([more](#umami)) | Deployed, not checked end to end |
+| Websites | WordPress | Website and blog | A host name or MicroCloud address | Deployed, not checked end to end |
+| Files and productivity | BookStack | A wiki: shelves, books and pages | First sign-in `admin@admin.com` / `password`: change both at once ([more](#bookstack)). Community image (linuxserver.io) | Deployed, not checked end to end |
+| Files and productivity | FreshRSS | A reader for news and blog feeds | Set it up at once ([more](#freshrss)) | Deployed, not checked end to end |
 | Files and productivity | Nextcloud | Files, calendar, contacts | A host name with HTTPS is best ([example](networking.md#example-nextcloud-at-a-name-with-a-padlock)); an admin password; minutes to install on first start | Deployed, not checked end to end |
 | Files and productivity | Paperless-ngx | Document archive | An admin password; optionally shares for documents and a scans folder | Deployed, not checked end to end |
-| Files and productivity | BookStack | A wiki: shelves, books and pages | First sign-in `admin@admin.com` / `password`: change both at once ([more](#bookstack)). Community image (linuxserver.io) | Deployed, not checked end to end |
-| Files and productivity | Vikunja | To-do lists and projects (lists, kanban, Gantt) | Sign-ups are on until you turn them off ([more](#vikunja)) | Deployed, not checked end to end |
-| Files and productivity | FreshRSS | A reader for news and blog feeds | Set it up at once ([more](#freshrss)) | Deployed, not checked end to end |
 | Files and productivity | Stirling-PDF | Merge, split, convert and OCR PDFs | Open to anyone who reaches it ([more](#stirling-pdf)) | Deployed, not checked end to end |
+| Files and productivity | Vikunja | To-do lists and projects (lists, kanban, Gantt) | Sign-ups are on until you turn them off ([more](#vikunja)) | Deployed, not checked end to end |
+| Home life | Actual Budget | Household budgeting, synced between devices | A host name with HTTPS your browsers trust; set its password at once ([more](#actual-budget)) | Deployed, not checked end to end |
 | Home life | LubeLogger | Your vehicles' mileage, fuel, services and running costs | Open to anyone until you turn on its sign-in ([how](#lubelogger)) | Deployed, not checked end to end |
 | Home life | Mealie | Recipes, meal plans and shopping lists | First sign-in `changeme@example.com` / `MyPassword`: change both at once ([more](#mealie)) | Deployed, not checked end to end |
-| Home life | Actual Budget | Household budgeting, synced between devices | A host name with HTTPS your browsers trust; set its password at once ([more](#actual-budget)) | Deployed, not checked end to end |
 | Home life | Traccar | GPS tracking: trips, distances and mileage reports | A MicroCloud address (8082 web, 5055 for phones); claim it at once ([more](#traccar)) | Deployed, not checked end to end |
+| Media | Audiobookshelf | Audiobooks and podcasts, your place kept on every device | A network share with your audiobooks ([more](#audiobookshelf-and-navidrome)) | Deployed, not checked end to end |
 | Media | Immich | Photo library | 2 to 4 GiB of memory for its machine learning (on the CPU: no GPU yet); a volume or a writable share for uploads | Not yet tried |
 | Media | Jellyfin | Media server | A network share with your media. Software transcoding only (no GPU yet) | Deployed, not checked end to end |
-| Media | Plex | Media server | A network share with your media; a MicroCloud address; a claim token ([example below](#example-plex-with-your-nass-films)). Software transcoding only (no GPU yet) | **Tested end to end** (on an SMB share) |
-| Media | Audiobookshelf | Audiobooks and podcasts, your place kept on every device | A network share with your audiobooks ([more](#audiobookshelf-and-navidrome)) | Deployed, not checked end to end |
 | Media | Navidrome | Your music, in a browser or [Subsonic](../GLOSSARY.md#kubernetes) phone apps | A network share with your music ([more](#audiobookshelf-and-navidrome)) | Deployed, not checked end to end |
-| Developer tools | Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet tried |
+| Media | Plex | Media server | A network share with your media; a MicroCloud address; a claim token ([example below](#example-plex-with-your-nass-films)). Software transcoding only (no GPU yet) | **Tested end to end** (on an SMB share) |
 | Developer tools | code-server | Visual Studio Code in your browser, with a terminal | A password; a host name with HTTPS ([more](#code-server)) | Deployed, not checked end to end |
-| Developer tools | n8n | Workflow automation between your apps | Claim its owner account at once; it runs code ([more](#n8n)) | Deployed, not checked end to end |
 | Developer tools | Container registry | Your own container images | A user name and password; a host name with HTTPS for Docker and Podman ([more](#container-registry)) | Deployed, not checked end to end |
-| Monitoring | Uptime Kuma | Status page and monitoring | | Deployed, not checked end to end |
+| Developer tools | Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet tried |
+| Developer tools | n8n | Workflow automation between your apps | Claim its owner account at once; it runs code ([more](#n8n)) | Deployed, not checked end to end |
+| Monitoring | Gatus | A status page that checks your sites | An address to watch; no sign-in ([more](#gatus)) | Deployed, not checked end to end |
 | Monitoring | Grafana | Dashboards for your own data sources | An admin password ([more](#grafana)) | Deployed, not checked end to end |
 | Monitoring | ntfy | Push notifications to your phone, from scripts and microcloud-ui's alerts | Open to anyone unless you tick **Only signed-in users** ([more](#ntfy)) | Deployed, not checked end to end |
-| Monitoring | Gatus | A status page that checks your sites | An address to watch; no sign-in ([more](#gatus)) | Deployed, not checked end to end |
 | Monitoring | Prometheus | Metrics from your own exporters | No sign-in: your own network only ([more](#prometheus)) | Deployed, not checked end to end |
-| Security and sign-in | Vaultwarden | Password manager (Bitwarden-compatible) | A host name with HTTPS your devices trust ([how](networking.md#web-addresses-and-https)) | Not yet tried |
+| Monitoring | Uptime Kuma | Status page and monitoring | | Deployed, not checked end to end |
 | Security and sign-in | Keycloak | Single sign-on for your apps | A host name with HTTPS your browsers trust; an admin password ([more](#keycloak)) | Not yet tried |
 | Security and sign-in | Pocket ID | Simple single sign-on with passkeys | A host name with HTTPS your browsers trust ([more](#pocket-id)) | Not yet tried |
+| Security and sign-in | Vaultwarden | Password manager (Bitwarden-compatible) | A host name with HTTPS your devices trust ([how](networking.md#web-addresses-and-https)) | Not yet tried |
 | Communication | Mattermost | Team chat with channels and threads | Claim its admin account at once ([more](#mattermost)) | Deployed, not checked end to end |
 | Network | AdGuard Home | [DNS](../GLOSSARY.md#home-networking-basics) for your network that blocks ads and trackers | A MicroCloud address (port 53). Set it up at once, then try it on one device before your router ([how](#adguard-home)) | Deployed, not checked end to end |
+| Network | Pi-hole | [DNS](../GLOSSARY.md#home-networking-basics) that blocks ads and trackers | A MicroCloud address (port 53); an admin password; try one device first ([more](#pi-hole)) | Deployed, not checked end to end |
+| Network | Unbound | A private DNS resolver, upstream for Pi-hole or AdGuard Home | A MicroCloud address (port 53). Community image (klutchell) ([more](#unbound)) | Deployed, not checked end to end |
+| Home automation | ESPHome | Firmware for your ESP32 and ESP8266 devices | A password ([more](#esphome)) | Deployed, not checked end to end |
+| Home automation | evcc | Charge your car from solar surplus or cheap tariffs | Set its password at once ([more](#evcc)) | Deployed, not checked end to end |
 | Home automation | Mosquitto | [MQTT](../GLOSSARY.md#kubernetes) broker: the messages smart-home devices use to talk | A MicroCloud address (port 1883). No password: your own network only ([more](#mosquitto)) | Deployed, not checked end to end |
 | Home automation | Node-RED | Flow-based automation, its editor behind a password | A password ([more](#node-red)) | Deployed, not checked end to end |
+| Home automation | Zigbee2MQTT | Your Zigbee devices on MQTT | A network Zigbee coordinator; an MQTT broker; set it up at once ([more](#zigbee2mqtt)) | Deployed, not checked end to end |
+| Games | Factorio | A Factorio server, its map made on the first start | A MicroCloud address (UDP 34197). Community image (factoriotools) ([more](#factorio)) | Deployed, not checked end to end |
 | Games | Minecraft Bedrock | A server for Minecraft's phone, tablet, Windows and console edition, new or with your existing world ([example below](#example-minecraft-bedrock-with-your-existing-world)) | A MicroCloud address (TCP 19132 to join, UDP 19140 to 19149 to play); accepting Minecraft's EULA. Community image (itzg) | Deployed, not checked end to end |
 | Games | Minecraft Java | A server for Minecraft's Java edition (PC and Mac), new or with your existing world | A MicroCloud address (port 25565); accepting Minecraft's EULA; 2 GiB for Java plus about 1 GiB. Community image (itzg) ([more](#minecraft-java)) | Deployed, not checked end to end |
 
-All of them use official images except the Minecraft servers (Mojang publishes no
-container images, so they use the community's usual ones, from itzg) and BookStack's
-(from linuxserver.io, as BookStack publishes none).
+Most use official images; the community ones are labelled (Minecraft's from itzg, as
+Mojang publishes none; BookStack's from linuxserver.io; Unbound's from klutchell; Factorio's from
+factoriotools).
 
 **How big a cluster:** a rough guide, for one node (each node of a three-node cluster
 needs the same):
@@ -89,13 +98,20 @@ Transcoding video in software takes a lot of CPU: give media servers the bigger 
 
 **Details for your own apps:** PostgreSQL is reached in its stack as `postgresql:5432`
 with the password in the stack secret `postgresql-password`; MariaDB as `mariadb:3306`
-(`mariadb-password`, `mariadb-root-password`); Valkey with `valkey-password`. The images, each pinned to a major version or an exact one, never `latest`. The
+(`mariadb-password`, `mariadb-root-password`); Valkey with `valkey-password`;
+MongoDB as `mongodb:27017`, user `root`, with `mongodb-root-password`; NATS as
+`nats:4222`, with no password (any app on this cluster can reach it); RabbitMQ as `rabbitmq:5672`, user `admin`, with the
+password you gave. These generated passwords are never shown, and your apps use them by
+name; to see one, run `env` in a [shell in the pod](apps.md#open-a-shell-in-a-pod). The images, each pinned to a major version or an exact one, never `latest`. The
 Minecraft images are pinned, but each start downloads Mojang's latest server.
 
 | Template | Images | Whose |
 |---|---|---|
 | MariaDB | `mariadb:11.8` | official |
+| MongoDB | `mongo:8.0` | official |
+| NATS | `nats:2.15-alpine` | official |
 | PostgreSQL | `postgres:18` | official |
+| RabbitMQ | `rabbitmq:4.3-management-alpine` | official |
 | Valkey | `valkey/valkey:9` | official |
 | Ghost | `ghost:6`, `mysql:8.4` | official |
 | Umami | `ghcr.io/umami-software/umami:3.5.1`, `postgres:18` | official |
@@ -129,8 +145,14 @@ Minecraft images are pinned, but each start downloads Mojang's latest server.
 | Vaultwarden | `vaultwarden/server:1.37.5` | official |
 | Mattermost | `mattermost/mattermost-team-edition:11.11`, `postgres:18` | official |
 | AdGuard Home | `adguard/adguardhome:v1.0.3` | official |
+| Pi-hole | `pihole/pihole:2026.12.0` | official |
+| Unbound | `klutchell/unbound:1.26.3` | community (klutchell) |
+| ESPHome | `esphome/esphome:2026.12.2` | official |
+| evcc | `evcc/evcc:0.321.1` | official |
 | Mosquitto | `eclipse-mosquitto:2` | official |
 | Node-RED | `nodered/node-red:4.1.20-22` | official |
+| Zigbee2MQTT | `koenkk/zigbee2mqtt:2.14.4` | official |
+| Factorio | `factoriotools/factorio:2.1.28` | community (factoriotools) |
 | Minecraft Bedrock | `itzg/minecraft-bedrock-server:2026.12.1` | community (itzg) |
 | Minecraft Java | `itzg/minecraft-server:2026.12.0` | community (itzg) |
 
@@ -362,6 +384,13 @@ running, have everyone leave first: the server saves its loaded world when it st
 ## Setting up each app
 
 What to do first, and what to know, for the newer templates.
+
+### RabbitMQ
+
+Other apps in the stack reach it as `rabbitmq:5672`, signed in as `admin` with the
+password you gave. Its management page is on port 15672, by host name or MicroCloud
+address if you chose one. The password is set on the first start only: change it later
+in the management page.
 
 ### Ghost
 
@@ -598,8 +627,46 @@ description** (**System Console → Push Notifications**).
    set the DNS server it gives your devices to the address, with a second DNS server
    (your router's own, or your provider's) for while the app restarts.
 
+It answers anyone who reaches its address: never put it on one the internet can reach,
+where it would be an open resolver used in attacks.
+
 **If the cluster stops,** devices using it can't look names up and "the internet is
 down". To undo it, set your router's DNS back.
+
+### Pi-hole
+
+Not sure whether this or [AdGuard Home](#adguard-home)? Use AdGuard Home, and run only
+one of them for your network. Pi-hole answers DNS on port 53 at its MicroCloud address,
+with its admin page at `http://<its address>/admin`. It sees every query as coming from
+one of the cluster's nodes, so per-device statistics and rules don't work, and the
+template turns its rate limit off for the same reason. It answers anyone who reaches
+its address: never put it on one the internet can reach. Try it on one device, then your
+router, with a second DNS server for while it restarts.
+
+Its admin password is set on every start from the one you gave: change it by
+**Edit**ing the app (under **Environment**, `FTLCONF_webserver_api_password`), not in
+Pi-hole's own settings.
+
+### Unbound
+
+A DNS resolver of your own: it asks the internet's root servers itself, not your
+provider. It answers on port 53 at its MicroCloud address, to anyone who reaches it: never put it
+on an address the internet can reach. Use
+it as Pi-hole's or AdGuard Home's upstream server (in the same stack, `unbound:53`), or
+point devices straight at it. The image is a community one (klutchell).
+
+### ESPHome
+
+Sign in as `admin` with the password you gave. It finds your devices by pinging them, as
+network discovery doesn't cross the cluster's load balancer, and updates them over the
+network; a device's first flash is over USB from your own computer. Building firmware
+uses a lot of CPU and memory for a minute or two.
+
+### evcc
+
+**Open it straight after deploying** to set its admin password: until then, anyone who
+reaches it can. Then add your charger, meters and car in its own setup pages, by their
+addresses: it can't discover them through the cluster's load balancer.
 
 ### Mosquitto
 
@@ -626,6 +693,26 @@ unencrypted). Mosquitto in the same stack is `mosquitto:1883`.
    `NODE_RED_ADMIN_HASH`, then save. The app restarts; sign in with the new password.
 
 Only the first 72 bytes of a password count.
+
+### Zigbee2MQTT
+
+It needs a Zigbee coordinator on your network (one with Ethernet or Wi-Fi, such as an
+SLZB-06: the cluster has no USB) and an MQTT broker ([Mosquitto](#mosquitto) in the same
+stack is `mosquitto:1883`). **Open it straight after deploying:** its first page walks
+you through both. Its web page has no sign-in until you set one (an auth token, under
+its **Settings → Frontend**): until then, anyone who reaches it can change your devices.
+
+### Factorio
+
+Players connect to its address on UDP port 34197, each with their own copy of the game
+(the server is free). It makes a new map on its first start. Its server settings are in
+`config/` on its volume.
+
+**To bring a save:** copy it into `saves/` on its volume from a [shell in its
+pod](apps.md#open-a-shell-in-a-pod) (say `saves/ours.zip`). Then **Edit** the app and,
+under **Environment**, add `LOAD_LATEST_SAVE` = `false` and `SAVE_NAME` = `ours`, and save:
+the app restarts on your save. (Left alone it loads the newest save, which is the map it
+saves as it stops.) The image is a community one (factoriotools).
 
 ### Minecraft Java
 

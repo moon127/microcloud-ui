@@ -1,0 +1,28 @@
+id: esphome
+name: ESPHome
+version: 1
+summary: ESPHome's dashboard, to build and update firmware for your ESP32 and ESP8266 devices.
+category: home-automation
+tested: deployed
+notes: |
+  Sign in with admin and the password you give here. It finds devices by pinging them
+  (network discovery doesn't cross the cluster's load balancer), and updates them over
+  the network; a device's first flash is over USB from your own computer. Building
+  firmware takes a lot of CPU and memory for a minute or two.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. esphome.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 6052)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: password, kind: password, label: The dashboard's password, required: true}
+  - {id: size, kind: size, label: Its device configs and builds (GiB), default: 5}
+apps:
+  - name: esphome
+    image: esphome/esphome:2026.12.2
+    env:
+      - {name: USERNAME, value: admin}
+      - {name: PASSWORD, answer: password}
+      - {name: ESPHOME_DASHBOARD_USE_PING, value: "true"}
+    ports: [{port: 6052, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /config, size: "{{size}}"}
+    check: {tcp: 6052}

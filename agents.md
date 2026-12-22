@@ -187,7 +187,10 @@ history.
   `bcrypt`, owner agreed); Node-RED, a container registry, Stirling-PDF, FreshRSS,
   Actual Budget, Traccar, Gatus, Prometheus deployed and reached live (`--batch third`,
   sign-ins checked), Pocket ID built (HTTPS needed). Kavita held back (no pinned stable
-  tag). Next: the rest of the plan's third row.
+  tag). **Part 2 (2026-12-22):** MongoDB, RabbitMQ, NATS, Pi-hole, Unbound, Zigbee2MQTT,
+  ESPHome, evcc, Factorio, all deployed live (`--batch part2`); Terraria (needs a console)
+  and Valheim (no version tags, too big) held back. Template health checks are Ready-only
+  (owner, 2026-12-21). Next: parts 3 (files and productivity) and 4 (stacks).
 
 - **Releases:** 0.6.4 is the latest (2026-12-08: a cluster's own health, D109: known k3s
   fixes applied by the app, charts failing reported, nodes running hot alerted; live-checked

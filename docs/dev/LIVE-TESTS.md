@@ -272,6 +272,7 @@ Switch it on (Settings, as [`../KUBERNETES.md`](../KUBERNETES.md) says), in an u
 | K36 | (D116) The first Home batch, each from its template: AdGuard Home as your devices' DNS for a day; Mosquitto with a device publishing; Mealie importing a recipe; LubeLogger with a fill-up; Audiobookshelf and Navidrome on your NAS's shares; Grafana with a data source; ntfy on your phone, then as an alert channel; Minecraft Java with your world | Each does its job; the session deployed and reached each (above, 2026-12-21) |
 | K37 | (D116) The Work batch, each from its template: Ghost with a post and email set up; Umami counting a page; code-server behind a host name with HTTPS; Keycloak on a host name with HTTPS as microcloud-ui's sign-in; Mattermost with the phone app; BookStack, n8n and Vikunja each used a little | Each does its job; Keycloak signs you in to microcloud-ui. The session deployed and reached all but Keycloak (above, 2026-12-21) |
 | K38 | (D116) The third batch, each from its template: Node-RED with a flow, then its password changed as the guide says; the registry behind a host name with HTTPS, a `docker push` and pull, its password changed; Pocket ID on a host name with HTTPS as microcloud-ui's sign-in; Traccar with the phone app reporting; Gatus and Prometheus with your own targets | Each does its job; the changed passwords work and the old ones don't. The session deployed and reached all but Pocket ID (above, 2026-12-21) |
+| K39 | (D116) Part 2: Pi-hole or Unbound as a device's DNS (Unbound as Pi-hole's upstream); Zigbee2MQTT with a network coordinator and Mosquitto; ESPHome updating a device over the network; evcc with your charger; Factorio with a player and a save brought in as the guide says; an app using MongoDB, RabbitMQ or NATS | Each does its job. The session deployed each and reached those on an address (above, 2026-12-22) |
 | K28 | A small one-node cluster: add a worker, deploy an app with two replicas; remove the worker; (with the headroom) make a one-node cluster highly available | The worker Ready with no control-plane role, a pod on it; removed: drained, gone from `kubectl get nodes` and LXD; HA: three servers, etcd three members, the API's load balancer on all three |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
@@ -296,6 +297,12 @@ and the real browser on your own install, is yours. **Your OSDs run near full: c
 | CM8 | After CM1, put the previous release back (bundle or image), then 0.7.0 again | The old one refuses the database (0.6.5 restarts with a traceback, as DEPLOY says); 0.7.0 starts again with everything as it was |
 
 ## Already verified live by the session (for reference)
+
+App templates, part 2 of the rest (2026-12-22, D116, `k3s_templates.py --batch part2`, a
+one-node cluster in `mcui-test`; OSDs at 61%, everything removed after): passes. MongoDB
+(70 s) and NATS (16 s) Ready inside the stack; RabbitMQ's management page (15672),
+Pi-hole (TCP 53), Unbound (TCP 53), Zigbee2MQTT (8080), ESPHome (6052) and evcc (7070)
+Ready and reached on their address; Factorio (UDP only) running. Their real use is K39.
 
 App templates, the third batch (2026-12-21, D116, `k3s_templates.py --batch third`, a
 one-node cluster in `mcui-test`; OSDs at 61%, everything removed after): passes. Node-RED

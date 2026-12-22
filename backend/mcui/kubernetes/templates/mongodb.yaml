@@ -1,0 +1,21 @@
+id: mongodb
+name: MongoDB
+version: 1
+summary: A MongoDB 8.0 document database on its own volume, for other apps in the stack.
+category: building-blocks
+tested: deployed
+notes: |
+  Other apps in the stack reach it as mongodb:27017, signed in as root with the stack
+  secret mongodb-root-password (generated). It isn't on a MicroCloud address.
+secrets: [mongodb-root-password]
+questions:
+  - {id: size, kind: size, label: Volume (GiB), default: 10}
+apps:
+  - name: mongodb
+    image: mongo:8.0
+    env:
+      - {name: MONGO_INITDB_ROOT_USERNAME, value: root}
+      - {name: MONGO_INITDB_ROOT_PASSWORD, secret: mongodb-root-password}
+    ports: [27017]
+    volume: {path: /data/db, size: "{{size}}"}
+    check: {tcp: 27017}

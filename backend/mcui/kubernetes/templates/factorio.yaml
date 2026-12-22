@@ -1,0 +1,22 @@
+id: factorio
+name: Factorio
+version: 1
+summary: A Factorio 2.1 headless server on a MicroCloud address, its map made on the first start.
+category: games
+tested: deployed
+community: factoriotools (not Wube)
+notes: |
+  Players connect to its address on UDP port 34197, with their own copy of the game (the
+  server itself is free). It makes a new map on its first start; to bring a save, copy it
+  into saves/ on its volume and name it with SAVE_NAME (and LOAD_LATEST_SAVE false) by
+  editing the app: the guide says how. Its server settings are in config/.
+questions:
+  - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
+  - {id: size, kind: size, label: Its saves and mods (GiB), default: 5}
+apps:
+  - name: factorio
+    image: factoriotools/factorio:2.1.28
+    ports: [{port: 34197, protocol: UDP, name: game, public: true}]
+    address: "{{address}}"
+    volume: {path: /factorio, size: "{{size}}"}
+    # no health check: UDP only

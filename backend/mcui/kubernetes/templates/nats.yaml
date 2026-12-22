@@ -1,0 +1,21 @@
+id: nats
+name: NATS
+version: 1
+summary: A NATS 2.15 messaging server with JetStream (kept messages), for other apps in the stack.
+category: building-blocks
+tested: deployed
+notes: |
+  Other apps in the stack reach it as nats:4222. It has no password and isn't on a
+  MicroCloud address, but any app on this cluster can reach it (as nats.<stack>), so use
+  it only on a cluster whose apps you trust. JetStream keeps its streams on the volume.
+questions:
+  - {id: size, kind: size, label: Volume (GiB), default: 5}
+apps:
+  - name: nats
+    image: nats:2.15-alpine
+    args: ["-js", "-sd", "/data", "-m", "8222"]
+    ports:
+      - {port: 4222, name: client}
+      - {port: 8222, name: monitor}
+    volume: {path: /data, size: "{{size}}"}
+    check: {port: 8222, path: /healthz}

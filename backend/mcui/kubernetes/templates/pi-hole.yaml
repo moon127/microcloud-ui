@@ -1,0 +1,33 @@
+id: pi-hole
+name: Pi-hole
+version: 1
+summary: Pi-hole, a DNS server that blocks ads and trackers for your whole network.
+category: network
+tested: deployed
+notes: |
+  It answers DNS on port 53 (UDP and TCP) at its MicroCloud address; its admin page is
+  http://<address>/admin, with the password you give here. It sees every query as coming
+  from one of the cluster's nodes, not from each device, so per-device statistics and
+  rules don't work, and its rate limit is off. It answers anyone who reaches its address:
+  never put it on one the internet can reach. Try it on one device before your router.
+questions:
+  - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
+  - {id: password, kind: password, label: The admin page's password, required: true}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its settings and query log (GiB), default: 2}
+apps:
+  - name: pi-hole
+    image: pihole/pihole:2026.12.0
+    env:
+      - {name: TZ, value: "{{tz}}"}
+      - {name: FTLCONF_webserver_api_password, answer: password}
+      # queries reach it from the cluster's nodes, not your devices' own network
+      - {name: FTLCONF_dns_listeningMode, value: ALL}
+      - {name: FTLCONF_dns_rateLimit_count, value: "0"}
+    ports:
+      - {port: 53, protocol: UDP, name: dns, public: true}
+      - {port: 53, protocol: TCP, name: dns-tcp, public: true}
+      - {port: 80, protocol: TCP, name: admin, public: true}
+    address: "{{address}}"
+    volume: {path: /etc/pihole, size: "{{size}}"}
+    check: {tcp: 80}

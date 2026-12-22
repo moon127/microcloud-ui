@@ -11,6 +11,7 @@ notes: |
   port 80; the setup makes the admin account. Then point your router's DHCP (or a
   device) at the address for DNS. It sees every query as coming from one of the
   cluster's nodes, not from each device, so per-device statistics and rules don't work.
+  It answers anyone who reaches its address: never put it on one the internet can reach.
 questions:
   - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
   - {id: size, kind: size, label: Its settings and query log (GiB), default: 2}

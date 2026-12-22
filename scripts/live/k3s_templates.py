@@ -306,6 +306,8 @@ BATCHES = {
     # Pocket ID needs a host name with HTTPS: not here
     "third": ["node-red", "registry", "stirling-pdf", "freshrss", "traccar",
               "gatus", "prometheus", "vikunja"],
+    "part2": ["mongodb", "rabbitmq", "nats", "pi-hole", "unbound", "zigbee2mqtt", "esphome",
+              "evcc", "factorio"],
 }  # fmt: skip
 
 

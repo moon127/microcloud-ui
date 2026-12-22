@@ -21,20 +21,20 @@ The owner's go-ahead, 2026-12-21: "+1 to implement". Towards **0.10.0**. Users' 
 
 ## Categories
 
-| id | Name | Home | Work | Templates (2026-12-21) |
+| id | Name | Home | Work | Templates (2026-12-22) |
 |---|---|---|---|---|
-| `building-blocks` | Building blocks | ✓ | ✓ | PostgreSQL, MariaDB, Valkey |
-| `websites` | Websites | | ✓ | WordPress, Ghost, Umami |
-| `productivity` | Files and productivity | ✓ | ✓ | Nextcloud, Paperless-ngx, BookStack, Vikunja |
-| `home-life` | Home life | ✓ | | Mealie, LubeLogger |
-| `media` | Media | ✓ | | Plex, Jellyfin, Immich, Audiobookshelf, Navidrome |
-| `developer` | Developer tools | | ✓ | Forgejo, code-server, n8n |
-| `monitoring` | Monitoring | ✓ | ✓ | Uptime Kuma, Grafana, ntfy |
-| `security` | Security and sign-in | ✓ | ✓ | Vaultwarden, Keycloak |
-| `communication` | Communication | | ✓ | Mattermost |
-| `network` | Network | ✓ | | AdGuard Home |
-| `home-automation` | Home automation | ✓ | | Mosquitto |
-| `games` | Games | ✓ | | Minecraft Bedrock, Minecraft Java |
+| `building-blocks` | Building blocks | ✓ | ✓ | MariaDB, MongoDB, NATS, PostgreSQL, RabbitMQ, Valkey |
+| `websites` | Websites |  | ✓ | Ghost, Umami, WordPress |
+| `productivity` | Files and productivity | ✓ | ✓ | BookStack, FreshRSS, Nextcloud, Paperless-ngx, Stirling-PDF, Vikunja |
+| `home-life` | Home life | ✓ |  | Actual Budget, LubeLogger, Mealie, Traccar |
+| `media` | Media | ✓ |  | Audiobookshelf, Immich, Jellyfin, Navidrome, Plex |
+| `developer` | Developer tools |  | ✓ | code-server, Container registry, Forgejo, n8n |
+| `monitoring` | Monitoring | ✓ | ✓ | Gatus, Grafana, ntfy, Prometheus, Uptime Kuma |
+| `security` | Security and sign-in | ✓ | ✓ | Keycloak, Pocket ID, Vaultwarden |
+| `communication` | Communication |  | ✓ | Mattermost |
+| `network` | Network | ✓ |  | AdGuard Home, Pi-hole, Unbound |
+| `home-automation` | Home automation | ✓ |  | ESPHome, evcc, Mosquitto, Node-RED, Zigbee2MQTT |
+| `games` | Games | ✓ |  | Factorio, Minecraft Bedrock, Minecraft Java |
 
 ## Steps
 
@@ -57,7 +57,7 @@ say-so):
 |---|---|
 | Home (built 2026-12-21) | Minecraft Java, AdGuard Home, Mosquitto, Mealie, LubeLogger, Audiobookshelf, Navidrome, Grafana, ntfy. Node-RED built later (2026-12-21, with `files` and a hashed password). **Held back:** Luanti (the image ships no game since Minetest Game was unbundled: a game to install first) |
 | Work (built 2026-12-21) | Ghost, Umami, code-server, Keycloak, Mattermost, BookStack, n8n, Vikunja. **Held back:** Woodpecker CI (its agent needs the Docker socket or rights to make pods), a container registry built later (2026-12-21) |
-| The rest | MongoDB, RabbitMQ, NATS, Garage; a static site; Stirling-PDF, Syncthing, FreshRSS, Karakeep, Collabora Online; Actual Budget, Grocy; Kavita, Calibre-Web; JupyterLab; Prometheus, Gatus, Healthchecks; Authentik, Pocket ID; Matrix; Pi-hole, Unbound; Zigbee2MQTT, ESPHome; Terraria, Valheim, Factorio; Traccar, TeslaMate, evcc |
+| The rest (part 1 and 2 built 2026-12-21/22) | Built: Node-RED, a registry, Stirling-PDF, FreshRSS, Actual Budget, Traccar, Gatus, Prometheus, Pocket ID; MongoDB, RabbitMQ, NATS, Pi-hole, Unbound, Zigbee2MQTT, ESPHome, evcc (Home automation, not Home life), Factorio. **Held back:** Kavita (no pinned stable tag), Terraria (needs an interactive console), Valheim (no version tags; more memory than a Small node). To do: Garage, a static site, Syncthing, Karakeep, Collabora Online, Grocy, Calibre-Web, JupyterLab, Healthchecks, Authentik, Matrix, TeslaMate |
 
 **Left out:** apps needing privileges the deploy form doesn't give (WireGuard's
 `NET_ADMIN`, a Forgejo Actions runner's Docker-in-Docker), a GPU (Frigate; GPUs parked),

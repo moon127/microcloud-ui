@@ -271,8 +271,11 @@ async def test_routes(svc, k8s):  # noqa: F811
         assert {"id", "apps", "questions", "category", "tested", "hidden"} <= listed[0].keys()
         assert not any(t["hidden"] for t in listed)
         # the gallery's order: by category, then name
-        assert [t["id"] for t in listed][:3] == ["mariadb", "postgresql", "valkey"]
-        assert listed[3]["category"] == "websites"  # then the next category, by name
+        cats = [t["category"] for t in listed]
+        order = list(templates.CATEGORIES)
+        assert cats == sorted(cats, key=order.index)  # by category, in the gallery's order
+        blocks = [t["name"].lower() for t in listed if t["category"] == "building-blocks"]
+        assert blocks == sorted(blocks) and listed[0]["category"] == "building-blocks"
         assert listed[0]["category_name"] == "Building blocks"
         # a hidden category: said on its cards, which still come (not access control, D116)
         from mcui.kubernetes import switch

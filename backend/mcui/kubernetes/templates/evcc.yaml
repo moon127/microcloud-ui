@@ -1,0 +1,23 @@
+id: evcc
+name: evcc
+version: 1
+summary: evcc, charges your electric car from solar surplus or cheap tariffs, and logs each session.
+category: home-automation
+tested: deployed
+notes: |
+  Open it straight after deploying to set its admin password: until then, anyone who
+  reaches it can. Then add your charger, meters and car in its own setup pages. It
+  reaches them over your network by their addresses (it can't discover them through the
+  cluster's load balancer).
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. charging.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 7070)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Its settings and history (GiB), default: 1}
+apps:
+  - name: evcc
+    image: evcc/evcc:0.321.1
+    ports: [{port: 7070, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /root/.evcc, size: "{{size}}"}
+    check: {tcp: 7070}

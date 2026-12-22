@@ -1,0 +1,22 @@
+id: unbound
+name: Unbound
+version: 1
+summary: Unbound, a private DNS resolver that asks the internet's root servers itself, not your provider.
+category: network
+tested: deployed
+community: klutchell (not NLnet Labs)
+notes: |
+  It answers DNS on port 53 at its MicroCloud address, to anyone who reaches it: never
+  put it on an address the internet can reach. Point
+  Pi-hole or AdGuard Home at it as their upstream server (in the same stack:
+  unbound:53), or your devices straight at it.
+questions:
+  - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
+apps:
+  - name: unbound
+    image: klutchell/unbound:1.26.3
+    ports:
+      - {port: 53, protocol: UDP, name: dns, public: true}
+      - {port: 53, protocol: TCP, name: dns-tcp, public: true}
+    address: "{{address}}"
+    check: {tcp: 53}

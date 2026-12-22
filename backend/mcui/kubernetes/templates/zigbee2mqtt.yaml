@@ -1,0 +1,27 @@
+id: zigbee2mqtt
+name: Zigbee2MQTT
+version: 1
+summary: Zigbee2MQTT 2, your Zigbee devices on MQTT, through a network Zigbee coordinator.
+category: home-automation
+tested: deployed
+notes: |
+  Needs a Zigbee coordinator on your network (one with Ethernet or Wi-Fi, such as an
+  SLZB-06), as the cluster has no USB, and an MQTT broker (Mosquitto in the same stack
+  is mosquitto:1883). Its first page walks you through both: open it straight after
+  deploying. Its web page has no sign-in until you set one (an auth token in its
+  settings): until then, anyone who reaches it can change your devices.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. zigbee.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8080)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its settings and device list (GiB), default: 1}
+apps:
+  - name: zigbee2mqtt
+    image: koenkk/zigbee2mqtt:2.14.4
+    env:
+      - {name: TZ, value: "{{tz}}"}
+    ports: [{port: 8080, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /app/data, size: "{{size}}"}
+    check: {tcp: 8080}
