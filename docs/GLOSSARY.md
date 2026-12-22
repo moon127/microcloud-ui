@@ -122,6 +122,7 @@ The words these docs use, in one or two lines each. Back to [the docs](README.md
 | **Subsonic** | A way for music apps to stream from your own server; many phone apps speak it |
 | **Hash (of a password)** | A scrambled form of a password that it can be checked against but not read back from |
 | **Single sign-on, OpenID Connect** | One account to sign in to many apps; OpenID Connect is the usual way apps ask a sign-in service (such as Keycloak) who you are |
+| **Federation (Matrix)** | Matrix servers talking to each other, so people on different servers can chat |
 | **Realm** | In Keycloak: a separate set of users and the apps they sign in to |
 | **Allow list** | A game server's list of the players allowed to join (by their gamertag); anyone else is turned away |
 | **EULA** | End User License Agreement: the terms some software (a game server, say) asks you to accept before it runs |

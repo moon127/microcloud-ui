@@ -56,7 +56,7 @@ then Keycloak last, to sign in to them all.
 | Home life | Grocy | Cupboards, shopping lists, chores and meal plans | First sign-in `admin` / `admin`: change it at once. Community image (linuxserver.io) ([more](#grocy)) | Deployed, not checked end to end |
 | Home life | LubeLogger | Your vehicles' mileage, fuel, services and running costs | Open to anyone until you turn on its sign-in ([how](#lubelogger)) | Deployed, not checked end to end |
 | Home life | Mealie | Recipes, meal plans and shopping lists | First sign-in `changeme@example.com` / `MyPassword`: change both at once ([more](#mealie)) | Deployed, not checked end to end |
-| Home life | TeslaMate | Your Tesla's drives, charging and battery health, with dashboards | Two MicroCloud addresses; no sign-in on its own page: your network only ([more](#teslamate)) | Not yet tried |
+| Home life | TeslaMate | Your Tesla's drives, charging and battery health, with dashboards | Two MicroCloud addresses. No sign-in: your network only, never the internet ([more](#teslamate)) | Not yet tried |
 | Home life | Traccar | GPS tracking: trips, distances and mileage reports | A MicroCloud address (8082 web, 5055 for phones); claim it at once ([more](#traccar)) | Deployed, not checked end to end |
 | Media | Audiobookshelf | Audiobooks and podcasts, your place kept on every device | A network share with your audiobooks ([more](#audiobookshelf-and-navidrome)) | Deployed, not checked end to end |
 | Media | Calibre-Web | Your Calibre e-book library in a browser | A network share with your Calibre library; first sign-in `admin` / `admin123`: change it at once. Community image (linuxserver.io) ([more](#calibre-web)) | Deployed, not checked end to end |
@@ -527,12 +527,21 @@ at once. Sign-ups are off: invite your household from its settings.
 
 ### TeslaMate
 
-TeslaMate's own page has no sign-in: anyone who reaches it sees where your car has been
-and can change its settings. Keep it on your own network, never forwarded from the
-internet. It takes two MicroCloud addresses, one for TeslaMate (port 4000) and one for
-its dashboards, Grafana (port 3000). Sign in to Tesla on TeslaMate's page with tokens from
-a token app, as TeslaMate's own docs describe; sign in to Grafana as `admin` with the
-password you gave.
+**Anyone on your network can see where your car has been:** TeslaMate's own page has no
+sign-in, and anyone who reaches it can change its settings too. Never forward it from
+the internet. It takes two MicroCloud addresses: one for TeslaMate (port 4000) and one for
+its dashboards, Grafana (port 3000), which is reachable on your network as well, behind
+its password.
+
+1. Open TeslaMate's page and sign in to Tesla with an access token and a refresh token,
+   which you get from a token app as [TeslaMate's docs](https://docs.teslamate.org/docs/faq)
+   describe, and paste in. Success: your car shows as asleep or online.
+2. In TeslaMate's **Settings**, set the dashboards' address to
+   `http://<Grafana's address>:3000`, so its links work.
+3. Sign in to Grafana as `admin` with the password you gave. It's set on the first start
+   only: change it later in Grafana.
+
+MQTT is off, so Home Assistant can't connect to it.
 
 ### Traccar
 
@@ -675,12 +684,16 @@ network. Grafana in the same stack reaches it as `http://prometheus:9090`.
 
 ### Authentik
 
-Single sign-on and user management. It needs a host name with HTTPS your browsers trust,
-and its first start takes a minute or two. Sign in as `akadmin` with the password you
-gave: it's set on the first start, so nobody can claim it before you. Then add each app as an **Application** with its provider; apps
-(microcloud-ui too, [single sign-on](../USERS.md#single-sign-on-with-openid-connect))
-connect through OpenID Connect. Uploaded icons and custom templates aren't kept over a
-restart.
+Single sign-on and user management. It needs a host name with HTTPS your browsers trust;
+its first start takes a minute or two, and a blank page meanwhile is normal. Open
+`https://<host>/` and sign in as `akadmin` with the password you gave: it's set on the
+first start, so nobody can claim it before you (change it later in Authentik itself).
+
+**To connect an app:** make a **Provider** (choose OAuth2/OpenID), then an
+**Application** that uses it, and give the app the client ID and secret Authentik shows.
+microcloud-ui connects the same way ([single
+sign-on](../USERS.md#single-sign-on-with-openid-connect)). Uploaded icons and custom
+templates aren't kept over a restart.
 
 ### Keycloak
 
@@ -716,13 +729,24 @@ OpenID Connect.
 
 ### Matrix (Synapse and Element)
 
-Chat of your own. It needs two host names with HTTPS your browsers trust: one for the
-server (users are `@you:<that name>`, so choose it with care: it can't change later) and
-one for Element, the web app. Nobody can sign up; make each account in a [shell in the
-synapse pod](apps.md#open-a-shell-in-a-pod):
-`register_new_matrix_user -c /data/homeserver.yaml http://localhost:8008`. Phone apps
-(Element X, say) sign in with the server's host name. Talking to other Matrix servers
-(federation) needs more set up than this template does. Its settings are
+Chat of your own. It needs two host names with HTTPS your browsers trust, [set up
+first](networking.md#web-addresses-and-https): one for the server, `matrix.example.com`
+say (users are `@you:matrix.example.com`, and that can't change later), and one for
+Element, the web app, `chat.example.com` say.
+
+**Make each account** in a [shell in the **synapse** pod](apps.md#open-a-shell-in-a-pod):
+`register_new_matrix_user -c /data/homeserver.yaml http://localhost:8008`. It asks for a
+user name, a password and "Make admin": answer `yes` for your own account and `no` for
+the family's. Nobody can sign up on their own.
+
+**Success:** you sign in to Element and send a message. Phone apps (Element X, say) sign
+in with the server's host name; `https://<server>/.well-known/matrix/client` should
+answer with its address, which they need to find it.
+
+*Federation*, chatting with people on other Matrix servers such as matrix.org, is off:
+other servers can't reach yours, as they look for port 8448 or the server's
+`/.well-known/matrix/server`. It keeps its data in SQLite, fine for a family; for a team,
+plan a move to PostgreSQL (Synapse's `synapse_port_db`). Its settings are
 `/data/homeserver.yaml`, made on the first start.
 
 ### Mattermost
