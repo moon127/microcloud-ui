@@ -1,0 +1,30 @@
+id: calibre-web
+name: Calibre-Web
+version: 1
+summary: Calibre-Web, your Calibre e-book library in a browser, with downloads to e-readers.
+category: media
+tested: deployed
+community: linuxserver.io (Calibre-Web publishes no image of its own)
+notes: |
+  Choose the network share holding your Calibre library (the folder with
+  metadata.db); read-write if you want to upload books. Sign in first as admin with the
+  password admin123, change it at once, then point it at /books.
+questions:
+  - {id: books, kind: share, label: Your Calibre library (a network share), required: true}
+  - {id: host, kind: host, label: Host name, help: "e.g. books.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8083)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its settings (GiB), default: 1}
+apps:
+  - name: calibre-web
+    image: lscr.io/linuxserver/calibre-web:0.6.28
+    env:
+      - {name: PUID, value: "1000"}
+      - {name: PGID, value: "1000"}
+      - {name: TZ, value: "{{tz}}"}
+    ports: [{port: 8083, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /config, size: "{{size}}"}
+    mounts: [{claim: "{{books}}", path: /books}]
+    check: {tcp: 8083}

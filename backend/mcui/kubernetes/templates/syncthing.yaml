@@ -1,0 +1,28 @@
+id: syncthing
+name: Syncthing
+version: 1
+summary: Syncthing 2, keeps folders in sync between your computers, phones and the cluster.
+category: productivity
+tested: deployed
+notes: |
+  Open its web page straight after deploying and set its sign-in (it says so at the
+  top): until then, anyone who reaches it can see and change what you sync. It's plain
+  http on its address, so turn on Use HTTPS for GUI in its settings too. Your
+  devices connect to its MicroCloud address on port 22000; local discovery doesn't
+  cross the cluster's load balancer, so add it on each device by address. To sync onto
+  your NAS, choose a read-write network share: it's at /var/syncthing/share.
+questions:
+  - {id: address, kind: address, label: Its MicroCloud address (empty for the next free one)}
+  - {id: share, kind: share, label: "A network share to sync into (read-write; optional)"}
+  - {id: size, kind: size, label: Its settings and folders (GiB), default: 20}
+apps:
+  - name: syncthing
+    image: syncthing/syncthing:2.2
+    ports:
+      - {port: 8384, protocol: TCP, name: web, public: true}
+      - {port: 22000, protocol: TCP, name: sync, public: true}
+      - {port: 22000, protocol: UDP, name: sync-udp, public: true}
+    address: "{{address}}"
+    volume: {path: /var/syncthing, size: "{{size}}", owner: "1000:1000"}
+    mounts: [{claim: "{{share}}", path: /var/syncthing/share, when: share}]
+    check: {tcp: 8384}

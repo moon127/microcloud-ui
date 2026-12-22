@@ -273,6 +273,7 @@ Switch it on (Settings, as [`../KUBERNETES.md`](../KUBERNETES.md) says), in an u
 | K37 | (D116) The Work batch, each from its template: Ghost with a post and email set up; Umami counting a page; code-server behind a host name with HTTPS; Keycloak on a host name with HTTPS as microcloud-ui's sign-in; Mattermost with the phone app; BookStack, n8n and Vikunja each used a little | Each does its job; Keycloak signs you in to microcloud-ui. The session deployed and reached all but Keycloak (above, 2026-12-21) |
 | K38 | (D116) The third batch, each from its template: Node-RED with a flow, then its password changed as the guide says; the registry behind a host name with HTTPS, a `docker push` and pull, its password changed; Pocket ID on a host name with HTTPS as microcloud-ui's sign-in; Traccar with the phone app reporting; Gatus and Prometheus with your own targets | Each does its job; the changed passwords work and the old ones don't. The session deployed and reached all but Pocket ID (above, 2026-12-21) |
 | K39 | (D116) Part 2: Pi-hole or Unbound as a device's DNS (Unbound as Pi-hole's upstream); Zigbee2MQTT with a network coordinator and Mosquitto; ESPHome updating a device over the network; evcc with your charger; Factorio with a player and a save brought in as the guide says; an app using MongoDB, RabbitMQ or NATS | Each does its job. The session deployed each and reached those on an address (above, 2026-12-22) |
+| K40 | (D116) Part 3: a static site from a share (and `/.git` refused); Karakeep saving a page; Syncthing paired with a device; Grocy and Calibre-Web signed in and their passwords changed; JupyterLab behind a host name with HTTPS; Healthchecks' account made with `createsuperuser`, then signed in behind HTTPS and pinged | Each does its job. The session deployed and reached each (above, 2026-12-22) |
 | K28 | A small one-node cluster: add a worker, deploy an app with two replicas; remove the worker; (with the headroom) make a one-node cluster highly available | The worker Ready with no control-plane role, a pod on it; removed: drained, gone from `kubectl get nodes` and LXD; HA: three servers, etcd three members, the API's load balancer on all three |
 | K20 | A local LXD pool (ZFS, say) on each member; **Set up local storage** on it; a three-replica StatefulSet on `local`; evacuate one member | One replica per member, its LXD volume on that member's pool; during the evacuation that node is stopped (not moved) and the other replicas serve; back after restore. Removing the local class while claims use it is refused |
 | K9 | An app's page: Follow its logs, Restart, Scale, Delete keeping its volume; then delete the stack | Each does what it says; deleting the stack names the kept volume and deletes it only when asked |
@@ -297,6 +298,17 @@ and the real browser on your own install, is yours. **Your OSDs run near full: c
 | CM8 | After CM1, put the previous release back (bundle or image), then 0.7.0 again | The old one refuses the database (0.6.5 restarts with a traceback, as DEPLOY says); 0.7.0 starts again with everything as it was |
 
 ## Already verified live by the session (for reference)
+
+App templates, part 3 (2026-12-22, D116, `k3s_templates.py --batch part3`, a one-node
+cluster in `mcui-test`; OSDs at 61%, everything removed after): passes on the second
+run. The first found an app bug: an app mounting a ReadWriteOnce claim with no volume of
+its own was created RollingUpdate (before the claim's access mode was read) and then
+applied as Recreate, which Kubernetes refused ("rollingUpdate may not be specified");
+fixed (created Recreate, and Recreate clears rollingUpdate). Then: the static website
+(80, 11 s, on that claim), Karakeep with Meilisearch and Chrome (3000, 140 s), Syncthing
+(8384), Grocy (80), Calibre-Web (8083), JupyterLab (8888, 270 s) and Healthchecks (8000,
+its volume made over to 999) Ready and reached. Using them, and Healthchecks'
+`createsuperuser` and sign-in behind HTTPS, are K40.
 
 App templates, part 2 of the rest (2026-12-22, D116, `k3s_templates.py --batch part2`, a
 one-node cluster in `mcui-test`; OSDs at 61%, everything removed after): passes. MongoDB

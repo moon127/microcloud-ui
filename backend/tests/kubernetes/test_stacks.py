@@ -100,6 +100,10 @@ class FakeK8s:
             manager = request.url.params.get("fieldManager", "python-httpx/0.28")
             meta.setdefault("managedFields", [{"manager": manager, "operation": "Update"}])
             meta.setdefault("resourceVersion", "1")
+            strategy = (body.get("spec") or {}).get("strategy")
+            if strategy and strategy.get("type") == "RollingUpdate":
+                # as the API server: a RollingUpdate Deployment gets its defaults
+                strategy.setdefault("rollingUpdate", {"maxSurge": "25%", "maxUnavailable": "25%"})
             self.objects[f"{path}/{name}"] = body
             return httpx.Response(201, json=body)
         if method == "PATCH":
@@ -107,6 +111,19 @@ class FakeK8s:
             if ctype == "application/apply-patch+yaml":
                 if self.fail_apply:
                     return httpx.Response(422, json={"message": "Deployment is invalid"})
+                # as the API server: a defaulted rollingUpdate the apply doesn't clear stays,
+                # and Recreate refuses it (live, 2026-12-22)
+                had = ((self.objects.get(path, {}).get("spec") or {}).get("strategy")) or {}
+                want = (body.get("spec") or {}).get("strategy") or {}
+                if (
+                    want.get("type") == "Recreate"
+                    and had.get("rollingUpdate")
+                    and "rollingUpdate" not in want
+                ):
+                    msg = "spec.strategy.rollingUpdate: Forbidden: may not be specified when "
+                    return httpx.Response(
+                        422, json={"message": msg + "strategy `type` is 'Recreate'"}
+                    )
                 kept = {
                     k: v
                     for k, v in (self.objects.get(path, {}).get("metadata") or {}).items()
@@ -115,6 +132,11 @@ class FakeK8s:
                 body.setdefault("metadata", {}).update(kept)  # the server keeps these
                 if "status" in self.objects.get(path, {}):  # and the status (a subresource)
                     body["status"] = self.objects[path]["status"]
+                strategy = (body.get("spec") or {}).get("strategy")
+                if strategy and strategy.get("type") == "RollingUpdate":  # its defaults
+                    strategy.setdefault(
+                        "rollingUpdate", {"maxSurge": "25%", "maxUnavailable": "25%"}
+                    )
                 self.objects[path] = body
             elif ctype == "application/json-patch+json":  # adopt's managedFields rewrite
                 obj = self.objects[path]
@@ -795,7 +817,7 @@ async def test_k3b_review_cases(k8s, stacks):
     )
     await stacks.deploy("lab", two, {}, "admin")  # cephfs: several replicas fine
     d = k8s.objects["/apis/apps/v1/namespaces/shop/deployments/files"]
-    assert d["spec"]["strategy"] == {"type": "RollingUpdate"}
+    assert d["spec"]["strategy"]["type"] == "RollingUpdate"
     k8s.objects[f"{base}/persistentvolumeclaims/rbd"] = {
         "metadata": {"name": "rbd", "namespace": "shop"},
         "spec": {"storageClassName": "ceph"},
@@ -881,3 +903,21 @@ async def test_k3b_review_cases_two(k8s, stacks):
         await stacks.deploy(
             "lab", replace(spec, volume=Volume(1, "/etc/a.conf")), {"API_KEY": "k"}, "admin"
         )
+
+
+async def test_an_edit_to_recreate_clears_the_defaulted_rolling_update(k8s, stacks):
+    """Live, 2026-12-22: a Deployment made RollingUpdate keeps the server's rollingUpdate
+    defaults, which no apply owns; Recreate refuses them. Going to Recreate (an edit that
+    adds a one-writer mount, say), a merge patch clears them first (the fake refuses as
+    the API server does)."""
+    from dataclasses import replace
+
+    await stacks.deploy("lab", db(), {}, "admin")  # db-data, a one-writer claim
+    await stacks.delete("lab", "shop", "db", True, "admin")
+    plain = AppSpec("shop", "files", "nginx")
+    await stacks.deploy("lab", plain, {}, "admin")
+    dep = "/apis/apps/v1/namespaces/shop/deployments/files"
+    assert k8s.objects[dep]["spec"]["strategy"].get("rollingUpdate")  # the server's defaults
+    mounted = replace(plain, mounts=[apps.Mount("db-data", "/data")])
+    await stacks.update("lab", mounted, {}, "admin")
+    assert k8s.objects[dep]["spec"]["strategy"] == {"type": "Recreate"}

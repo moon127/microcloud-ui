@@ -1,0 +1,46 @@
+id: karakeep
+name: Karakeep
+version: 1
+summary: Karakeep, bookmarks, notes and pictures saved for later, with full-text search.
+category: productivity
+tested: deployed
+notes: |
+  Make your account at once: the first becomes the admin, and anyone who reaches it
+  can sign up until you turn sign-ups off (Edit the app: DISABLE_SIGNUPS to true). It
+  keeps a copy of each page you save (through a headless Chrome in the stack) and
+  searches them. Phone apps and browser extensions connect to its address.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. keep.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 3000)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Its saved pages and pictures (GiB), default: 10}
+secrets: [karakeep-nextauth-secret, karakeep-meili-key]
+apps:
+  - name: karakeep-meili
+    image: getmeili/meilisearch:v1.60.2
+    env:
+      - {name: MEILI_MASTER_KEY, secret: karakeep-meili-key}
+      - {name: MEILI_NO_ANALYTICS, value: "true"}
+    ports: [7700]
+    volume: {path: /meili_data, size: 5}
+    check: {port: 7700, path: /health}
+  - name: karakeep-chrome
+    image: ghcr.io/karakeep-app/karakeep-chrome:159.0.8154.112-r1
+    args: ["--disable-gpu", "--disable-dev-shm-usage", "--hide-scrollbars", "--disable-blink-features=AutomationControlled", "--window-size=1440,900"]
+    ports: [9222]
+    check: {tcp: 9222}
+  - name: karakeep
+    image: ghcr.io/karakeep-app/karakeep:0.36.0
+    env:
+      - {name: DATA_DIR, value: /data}
+      - {name: MEILI_ADDR, value: "http://karakeep-meili:7700"}
+      - {name: MEILI_MASTER_KEY, secret: karakeep-meili-key}
+      - {name: BROWSER_WEB_URL, value: "http://karakeep-chrome:9222"}
+      - {name: NEXTAUTH_SECRET, secret: karakeep-nextauth-secret}
+      - {name: NEXTAUTH_URL, value: "https://{{host}}", when: _tls}
+      - {name: NEXTAUTH_URL, value: "http://{{host}}", when: host, unless: _tls}
+      - {name: NEXTAUTH_URL, value: "http://{{address}}:3000", when: address, unless: host}
+    ports: [{port: 3000, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /data, size: "{{size}}"}
+    check: {tcp: 3000}

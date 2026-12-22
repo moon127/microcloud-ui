@@ -39,19 +39,24 @@ then Keycloak last, to sign in to them all.
 | Building blocks | RabbitMQ | Message broker, for your own apps | An admin password ([more](#rabbitmq)) | Deployed, not checked end to end |
 | Building blocks | Valkey | Cache (Redis-compatible) | | Not yet tried |
 | Websites | Ghost | Website, blog and newsletter | Claim its owner account at once ([how](#ghost)) | Deployed, not checked end to end |
+| Websites | Static website | A website of plain files from a network share | A network share with your site ([more](#static-website)) | Deployed, not checked end to end |
 | Websites | Umami | Website statistics, without cookies | First sign-in `admin` / `umami`: change it at once ([more](#umami)) | Deployed, not checked end to end |
 | Websites | WordPress | Website and blog | A host name or MicroCloud address | Deployed, not checked end to end |
 | Files and productivity | BookStack | A wiki: shelves, books and pages | First sign-in `admin@admin.com` / `password`: change both at once ([more](#bookstack)). Community image (linuxserver.io) | Deployed, not checked end to end |
 | Files and productivity | FreshRSS | A reader for news and blog feeds | Set it up at once ([more](#freshrss)) | Deployed, not checked end to end |
+| Files and productivity | Karakeep | Bookmarks, notes and pictures, with full-text search | Make your account at once ([more](#karakeep)) | Deployed, not checked end to end |
 | Files and productivity | Nextcloud | Files, calendar, contacts | A host name with HTTPS is best ([example](networking.md#example-nextcloud-at-a-name-with-a-padlock)); an admin password; minutes to install on first start | Deployed, not checked end to end |
 | Files and productivity | Paperless-ngx | Document archive | An admin password; optionally shares for documents and a scans folder | Deployed, not checked end to end |
 | Files and productivity | Stirling-PDF | Merge, split, convert and OCR PDFs | Open to anyone who reaches it ([more](#stirling-pdf)) | Deployed, not checked end to end |
+| Files and productivity | Syncthing | Keeps folders in sync between your devices | A MicroCloud address (8384 web, 22000 sync); set its sign-in at once ([more](#syncthing)) | Deployed, not checked end to end |
 | Files and productivity | Vikunja | To-do lists and projects (lists, kanban, Gantt) | Sign-ups are on until you turn them off ([more](#vikunja)) | Deployed, not checked end to end |
 | Home life | Actual Budget | Household budgeting, synced between devices | A host name with HTTPS your browsers trust; set its password at once ([more](#actual-budget)) | Deployed, not checked end to end |
+| Home life | Grocy | Cupboards, shopping lists, chores and meal plans | First sign-in `admin` / `admin`: change it at once. Community image (linuxserver.io) ([more](#grocy)) | Deployed, not checked end to end |
 | Home life | LubeLogger | Your vehicles' mileage, fuel, services and running costs | Open to anyone until you turn on its sign-in ([how](#lubelogger)) | Deployed, not checked end to end |
 | Home life | Mealie | Recipes, meal plans and shopping lists | First sign-in `changeme@example.com` / `MyPassword`: change both at once ([more](#mealie)) | Deployed, not checked end to end |
 | Home life | Traccar | GPS tracking: trips, distances and mileage reports | A MicroCloud address (8082 web, 5055 for phones); claim it at once ([more](#traccar)) | Deployed, not checked end to end |
 | Media | Audiobookshelf | Audiobooks and podcasts, your place kept on every device | A network share with your audiobooks ([more](#audiobookshelf-and-navidrome)) | Deployed, not checked end to end |
+| Media | Calibre-Web | Your Calibre e-book library in a browser | A network share with your Calibre library; first sign-in `admin` / `admin123`: change it at once. Community image (linuxserver.io) ([more](#calibre-web)) | Deployed, not checked end to end |
 | Media | Immich | Photo library | 2 to 4 GiB of memory for its machine learning (on the CPU: no GPU yet); a volume or a writable share for uploads | Not yet tried |
 | Media | Jellyfin | Media server | A network share with your media. Software transcoding only (no GPU yet) | Deployed, not checked end to end |
 | Media | Navidrome | Your music, in a browser or [Subsonic](../GLOSSARY.md#kubernetes) phone apps | A network share with your music ([more](#audiobookshelf-and-navidrome)) | Deployed, not checked end to end |
@@ -59,9 +64,11 @@ then Keycloak last, to sign in to them all.
 | Developer tools | code-server | Visual Studio Code in your browser, with a terminal | A password; a host name with HTTPS ([more](#code-server)) | Deployed, not checked end to end |
 | Developer tools | Container registry | Your own container images | A user name and password; a host name with HTTPS for Docker and Podman ([more](#container-registry)) | Deployed, not checked end to end |
 | Developer tools | Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet tried |
+| Developer tools | JupyterLab | Notebooks in your browser, with Python's scientific libraries | A sign-in token; a host name with HTTPS ([more](#jupyterlab)) | Deployed, not checked end to end |
 | Developer tools | n8n | Workflow automation between your apps | Claim its owner account at once; it runs code ([more](#n8n)) | Deployed, not checked end to end |
 | Monitoring | Gatus | A status page that checks your sites | An address to watch; no sign-in ([more](#gatus)) | Deployed, not checked end to end |
 | Monitoring | Grafana | Dashboards for your own data sources | An admin password ([more](#grafana)) | Deployed, not checked end to end |
+| Monitoring | Healthchecks | Alerts when backups and cron jobs stop checking in | Make your account from its pod's shell ([more](#healthchecks)) | Deployed, not checked end to end |
 | Monitoring | ntfy | Push notifications to your phone, from scripts and microcloud-ui's alerts | Open to anyone unless you tick **Only signed-in users** ([more](#ntfy)) | Deployed, not checked end to end |
 | Monitoring | Prometheus | Metrics from your own exporters | No sign-in: your own network only ([more](#prometheus)) | Deployed, not checked end to end |
 | Monitoring | Uptime Kuma | Status page and monitoring | | Deployed, not checked end to end |
@@ -81,9 +88,9 @@ then Keycloak last, to sign in to them all.
 | Games | Minecraft Bedrock | A server for Minecraft's phone, tablet, Windows and console edition, new or with your existing world ([example below](#example-minecraft-bedrock-with-your-existing-world)) | A MicroCloud address (TCP 19132 to join, UDP 19140 to 19149 to play); accepting Minecraft's EULA. Community image (itzg) | Deployed, not checked end to end |
 | Games | Minecraft Java | A server for Minecraft's Java edition (PC and Mac), new or with your existing world | A MicroCloud address (port 25565); accepting Minecraft's EULA; 2 GiB for Java plus about 1 GiB. Community image (itzg) ([more](#minecraft-java)) | Deployed, not checked end to end |
 
-Most use official images; the community ones are labelled (Minecraft's from itzg, as
-Mojang publishes none; BookStack's from linuxserver.io; Unbound's from klutchell; Factorio's from
-factoriotools).
+Most use official images; the community ones are labelled: Minecraft's from itzg, as
+Mojang publishes none; BookStack's, Calibre-Web's and Grocy's from linuxserver.io;
+Unbound's from klutchell; Factorio's from factoriotools.
 
 **How big a cluster:** a rough guide, for one node (each node of a three-node cluster
 needs the same):
@@ -114,19 +121,24 @@ Minecraft images are pinned, but each start downloads Mojang's latest server.
 | RabbitMQ | `rabbitmq:4.3-management-alpine` | official |
 | Valkey | `valkey/valkey:9` | official |
 | Ghost | `ghost:6`, `mysql:8.4` | official |
+| Static website | `nginx:1.30` | official |
 | Umami | `ghcr.io/umami-software/umami:3.5.1`, `postgres:18` | official |
 | WordPress | `mariadb:11.8`, `wordpress:7` | official |
 | BookStack | `lscr.io/linuxserver/bookstack:v26.12.1-ls306`, `mariadb:11.8` | community (linuxserver.io) |
 | FreshRSS | `freshrss/freshrss:1.31.0` | official |
+| Karakeep | `getmeili/meilisearch:v1.60.2`, `ghcr.io/karakeep-app/karakeep-chrome:159.0.8154.112-r1`, `ghcr.io/karakeep-app/karakeep:0.36.0` | official |
 | Nextcloud | `mariadb:11.8`, `nextcloud:35-apache`, `valkey/valkey:9` | official |
 | Paperless-ngx | `apache/tika:3.3.1.0`, `ghcr.io/paperless-ngx/paperless-ngx:3.5`, `gotenberg/gotenberg:8`, `postgres:17`, `valkey/valkey:9` | official |
 | Stirling-PDF | `ghcr.io/stirling-tools/stirling-pdf:3.6.2` | official |
+| Syncthing | `syncthing/syncthing:2.2` | official |
 | Vikunja | `vikunja/vikunja:2.9.1` | official |
 | Actual Budget | `actualbudget/actual-server:26.12.0` | official |
+| Grocy | `lscr.io/linuxserver/grocy:v4.8.0-ls355` | community (linuxserver.io) |
 | LubeLogger | `ghcr.io/hargata/lubelogger:v1.7.5` | official |
 | Mealie | `ghcr.io/mealie-recipes/mealie:v3.33.0` | official |
 | Traccar | `traccar/traccar:6.18` | official |
 | Audiobookshelf | `ghcr.io/advplyr/audiobookshelf:2.39.0` | official |
+| Calibre-Web | `lscr.io/linuxserver/calibre-web:0.6.28` | community (linuxserver.io) |
 | Immich | `ghcr.io/immich-app/immich-machine-learning:v3`, `ghcr.io/immich-app/immich-server:v3`, `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0`, `valkey/valkey:9` | official |
 | Jellyfin | `jellyfin/jellyfin:12` | official |
 | Navidrome | `deluan/navidrome:0.65.0` | official |
@@ -134,9 +146,11 @@ Minecraft images are pinned, but each start downloads Mojang's latest server.
 | code-server | `codercom/code-server:4.151.0` | official |
 | Container registry | `registry:3` | official |
 | Forgejo | `codeberg.org/forgejo/forgejo:15`, `postgres:17` | official |
+| JupyterLab | `quay.io/jupyter/scipy-notebook:lab-4.7.0` | official |
 | n8n | `n8nio/n8n:2.50.17` | official |
 | Gatus | `twinproduction/gatus:v5.38.0` | official |
 | Grafana | `grafana/grafana:13.3` | official |
+| Healthchecks | `healthchecks/healthchecks:v5.1` | official |
 | ntfy | `binwiederhier/ntfy:v2` | official |
 | Prometheus | `prom/prometheus:v3.17.0` | official |
 | Uptime Kuma | `louislam/uptime-kuma:2` | official |
@@ -402,6 +416,13 @@ device's sign-in need mail, which you add by editing the app, under **Environmen
 you can't be locked out; once mail works, set `security__staffDeviceVerification` to
 `true`. Newsletters are set up in Ghost's own settings.
 
+### Static website
+
+Choose the network share holding your site: its top level is the site's root, with
+`index.html` there. It only reads the share, so a read-only share is enough, and changes
+there show at once. It serves files only: no PHP or other code runs, and hidden files
+such as `.git` or `.env` are never served.
+
 ### Umami
 
 Sign in first as `admin` with the password `umami`, then change it at once. Add your
@@ -424,11 +445,35 @@ account, and until then anyone who reaches it can. It fetches feeds every 20 min
 For phone apps, tick **Allow API access** under **Administration → Authentication**, then
 set an API password in each user's **Profile**.
 
+### Karakeep
+
+**Make your account straight after deploying:** the first becomes the admin, and anyone
+who reaches it can sign up until you turn sign-ups off (**Edit** the app, under
+**Environment**: `DISABLE_SIGNUPS` to `true`). It keeps a copy of each page you save,
+through a headless Chrome in the same stack, and searches them all. Phone apps and
+browser extensions connect to its address.
+
 ### Stirling-PDF
 
 Anyone who can reach it can use it. It keeps no documents (each is processed and handed
 back), but keep it on your own network. Converting office documents and OCR use a lot of
 CPU and memory.
+
+### Syncthing
+
+**Open its web page (port 8384) straight after deploying** and set its sign-in, as it
+asks at the top: until then, anyone who reaches it can see and change what you sync. On
+its MicroCloud address the page is plain http, so also tick **Use HTTPS for GUI** in its
+settings.
+
+**To pair a device:** in its web page, **Actions → Show ID** gives its device ID. On your
+computer or phone, in Syncthing, **Add Remote Device**, paste the ID, and under
+**Advanced → Addresses** enter `tcp://<its address>:22000` (local discovery doesn't cross
+the cluster's load balancer). Accept the device on the cluster's side, then share a
+folder between them.
+
+To sync onto your NAS, choose a read-write network share when you deploy: it's at
+`/var/syncthing/share`.
 
 ### Vikunja
 
@@ -447,6 +492,12 @@ create -u <name> -e <email>`.
 It needs a host name with HTTPS your browsers trust: its web app won't load over plain
 http. **Open it straight after deploying** to set its server password: until then, anyone
 who reaches it can. Each device keeps a copy of your budgets and syncs through it.
+
+### Grocy
+
+The image is linuxserver.io's. Sign in first as `admin` with the password `admin`, then
+change it at once (top right, user settings). Phones use it in the browser, or with a
+Grocy app pointed at its address.
 
 ### LubeLogger
 
@@ -478,6 +529,12 @@ from `/audiobooks`; podcasts it downloads need a share it can write to. Navidrom
 your music at `/music`; phone apps that speak [Subsonic](../GLOSSARY.md#kubernetes)
 connect to the same address. Each makes its admin account on its first page.
 
+### Calibre-Web
+
+The image is linuxserver.io's. Choose the network share holding your Calibre library (the
+folder with `metadata.db`), read-write if you want to upload books. Sign in first as
+`admin` with the password `admin123`, change it at once, then point it at `/books`.
+
 ### code-server
 
 Anyone who signs in gets a terminal in the app and its files, so give it a host name
@@ -508,6 +565,14 @@ CA or an http address, that needs `/etc/rancher/k3s/registries.yaml` on each nod
 frees nothing until a garbage collection, in a [shell in its pod](apps.md#open-a-shell-in-a-pod):
 `registry garbage-collect /etc/distribution/config.yml`. Run it when nothing is pushing:
 a push during it can corrupt images.
+
+### JupyterLab
+
+Sign in with the token you gave. Anyone who signs in can run any code in the app, with a
+terminal: give it a host name with HTTPS (on a MicroCloud address the token travels
+unencrypted), and share the token only with people you'd trust with that. Your notebooks
+are kept in `work/`, on its volume; the rest of the home folder is lost when the app
+restarts.
 
 ### n8n
 
@@ -541,6 +606,14 @@ who reaches it sees what you watch.
 
 Sign in as `admin` with the password you gave. It's set on the first start only:
 changing it by editing the app does nothing, so change it in Grafana itself.
+
+### Healthchecks
+
+Make your account from a [shell in its pod](apps.md#open-a-shell-in-a-pod):
+`/opt/healthchecks/manage.py createsuperuser`, then sign in with that email and password.
+Sign-ups are off, as they email a link: to use them, add its `EMAIL_*` settings and set
+`REGISTRATION_OPEN` to `True` (**Edit** the app, under **Environment**). Your scripts ping
+its address when they run, and it alerts you when one misses.
 
 ### ntfy
 

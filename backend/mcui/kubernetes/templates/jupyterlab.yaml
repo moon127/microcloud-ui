@@ -1,0 +1,27 @@
+id: jupyterlab
+name: JupyterLab
+version: 1
+summary: JupyterLab 4 with Python's scientific libraries, for notebooks in your browser.
+category: developer
+tested: deployed
+notes: |
+  Sign in with the token you give here. Anyone who signs in can run any code in the app,
+  with a terminal: give it a host name with HTTPS, and share the token only with people
+  you'd trust with that. Your notebooks are kept in work/, on its volume; the rest of
+  the home folder is lost when the app restarts.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. notebooks.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8888; plain http: the token travels unencrypted)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: token, kind: password, label: Its sign-in token (a long password), required: true}
+  - {id: size, kind: size, label: Your notebooks (GiB), default: 10}
+apps:
+  - name: jupyterlab
+    image: quay.io/jupyter/scipy-notebook:lab-4.7.0
+    env:
+      - {name: JUPYTER_TOKEN, answer: token}
+    ports: [{port: 8888, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    # it runs as jovyan (1000, group 100): its new volume is made over to it first
+    volume: {path: /home/jovyan/work, size: "{{size}}", owner: "1000:100"}
+    check: {tcp: 8888}

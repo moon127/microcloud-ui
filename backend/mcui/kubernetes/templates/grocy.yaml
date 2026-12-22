@@ -1,0 +1,28 @@
+id: grocy
+name: Grocy
+version: 1
+summary: Grocy 4, what's in the cupboards, shopping lists, chores and meal plans for the household.
+category: home-life
+tested: deployed
+community: linuxserver.io (Grocy publishes no image of its own)
+notes: |
+  Sign in first as admin with the password admin, then change it at once (top right,
+  user settings). Phones can use it in the browser, or with a Grocy app pointed at its
+  address.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. grocy.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 80)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: tz, kind: text, label: Time zone, default: Etc/UTC}
+  - {id: size, kind: size, label: Its data and pictures (GiB), default: 2}
+apps:
+  - name: grocy
+    image: lscr.io/linuxserver/grocy:v4.8.0-ls355
+    env:
+      - {name: PUID, value: "1000"}
+      - {name: PGID, value: "1000"}
+      - {name: TZ, value: "{{tz}}"}
+    ports: [{port: 80, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /config, size: "{{size}}"}
+    check: {tcp: 80}

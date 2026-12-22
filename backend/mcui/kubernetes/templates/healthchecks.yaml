@@ -1,0 +1,34 @@
+id: healthchecks
+name: Healthchecks
+version: 1
+summary: Healthchecks 5, alerts you when your backups, cron jobs and scripts stop checking in.
+category: monitoring
+tested: deployed
+notes: |
+  Make your account from a shell in its pod: /opt/healthchecks/manage.py
+  createsuperuser, then sign in with that email and password. Sign-ups are off (they
+  email a link, which needs its EMAIL_* settings). Your scripts ping its address when
+  they run; it alerts you when one misses. Its signing key is a generated stack secret.
+questions:
+  - {id: host, kind: host, label: Host name, help: "e.g. checks.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8000)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: Its data (GiB), default: 1}
+secrets: [healthchecks-secret-key]
+apps:
+  - name: healthchecks
+    image: healthchecks/healthchecks:v5.1
+    env:
+      - {name: SECRET_KEY, secret: healthchecks-secret-key}
+      - {name: DB, value: sqlite}
+      - {name: DB_NAME, value: /data/hc.sqlite}
+      - {name: REGISTRATION_OPEN, value: "False"}  # sign-up emails a link: no mail yet
+      - {name: SITE_ROOT, value: "https://{{host}}", when: _tls}
+      - {name: SITE_ROOT, value: "http://{{host}}", when: host, unless: _tls}
+      - {name: SITE_ROOT, value: "http://{{address}}:8000", when: address, unless: host}
+      - {name: ALLOWED_HOSTS, value: "*"}
+    ports: [{port: 8000, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    # it runs as its own system user (hc, 999): its new volume is made over to it first
+    volume: {path: /data, size: "{{size}}", owner: "999:999"}
+    check: {tcp: 8000}

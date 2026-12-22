@@ -538,6 +538,8 @@ def deployment(spec: AppSpec, restarted: str = "") -> dict[str, Any]:
             "selector": {"matchLabels": {"app.kubernetes.io/name": spec.name}},
             # one writer: the old pod lets go of the volume before the new one starts
             # a mounted one-writer claim too (K5c review)
+            # (one made RollingUpdate keeps the server's rollingUpdate defaults, which
+            # Recreate refuses: stacks._apply_workload clears them first, live 2026-12-22)
             "strategy": {"type": "Recreate"}
             if (
                 spec.volume

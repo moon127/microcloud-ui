@@ -308,6 +308,8 @@ BATCHES = {
               "gatus", "prometheus", "vikunja"],
     "part2": ["mongodb", "rabbitmq", "nats", "pi-hole", "unbound", "zigbee2mqtt", "esphome",
               "evcc", "factorio"],
+    "part3": ["static-site", "karakeep", "syncthing", "grocy", "calibre-web", "jupyterlab",
+              "healthchecks"],
 }  # fmt: skip
 
 

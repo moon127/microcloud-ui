@@ -764,6 +764,12 @@ class Stacks:
             # a job made suspended, a scheduled one paused (K5d): nothing runs yet either
             batch = spec.kind in apps.BATCH
             idle = replace(spec, suspend=True) if batch else replace(spec, replicas=0)
+            if not batch and (spec.mounts or (spec.volume and spec.volume.seed)):
+                # whether a mounted claim takes one writer is found only below: made
+                # Recreate until then, a safe way round for the apply (live, 2026-12-22)
+                idle = replace(idle, mounts=[replace(m, one_writer=True) for m in spec.mounts])
+                if idle.volume and idle.volume.seed:
+                    idle = replace(idle, volume=replace(idle.volume, seed_one_writer=True))
             try:
                 await k.create(apps.workloads_path(spec.stack, spec.kind), apps.deployment(idle))
             except KubeError as e:
@@ -773,7 +779,7 @@ class Stacks:
             path = apps.workload_path(spec.stack, spec.name, spec.kind)
             try:
                 await self._needs(k, spec, secret_values, registry_auth, None, tls_pem)
-                await k.apply(path, apps.deployment(spec))
+                await _apply_workload(k, path, apps.deployment(spec))
             except KubeError:
                 await k.delete(path, propagationPolicy="Background")  # just made; nothing runs
                 raise
@@ -833,13 +839,15 @@ class Stacks:
             if old and await k.updated_by_us(path):
                 # an app from before: its fields taken over by an apply of the form it
                 # has, so this edit can drop what it no longer sets (review)
-                await k.apply(path, apps.deployment(apps.spec_of(spec.stack, old), stamp))
+                await _apply_workload(
+                    k, path, apps.deployment(apps.spec_of(spec.stack, old), stamp)
+                )
                 await k.adopt(path)
             notes, after = await self._needs(k, spec, secret_values, registry_auth, old, tls_pem)
             if any(secret_values.values()) or registry_auth:
                 # new secret values or credentials: the pods read them when they start
                 stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
-            await k.apply(path, apps.deployment(spec, stamp))
+            await _apply_workload(k, path, apps.deployment(spec, stamp))
             await _adopt_softly(k, path, spec.name)
             await self._service(k, spec)
             await self._after(k, after)
@@ -1126,7 +1134,7 @@ class Stacks:
             if spec.kind == "job":  # its run made again with it (K5d)
                 await _rerun(k, _path_of(d), spec, _uid(d))
                 return
-            await k.apply(_path_of(d), apps.deployment(spec, apps.restarted_of(d)))
+            await _apply_workload(k, _path_of(d), apps.deployment(spec, apps.restarted_of(d)))
 
         await self._call(project, go)
         self.audit(
@@ -1396,7 +1404,7 @@ class Stacks:
                 raise KubeError(f"{name} isn't a scheduled job of microcloud-ui's", 409)
             spec = apps.spec_of(stack, form)
             spec.suspend = paused
-            await k.apply(_path_of(d), apps.deployment(spec))
+            await _apply_workload(k, _path_of(d), apps.deployment(spec))
 
         await self._call(project, go)
         self.audit(
@@ -1421,7 +1429,7 @@ class Stacks:
             except ValueError as e:
                 raise KubeError(str(e), 409) from e
             # through the form, so an edit or a new image keeps the count (review)
-            await k.apply(_path_of(d), apps.deployment(spec, apps.restarted_of(d)))
+            await _apply_workload(k, _path_of(d), apps.deployment(spec, apps.restarted_of(d)))
 
         await self._call(project, go)
         self.audit(
@@ -2019,6 +2027,24 @@ async def _rerun(k: Kube, path: str, spec: AppSpec, uid: str = "") -> None:
             f"{e}; its last run was removed: run it again, or deploy it again", e.status or 409
         ) from e
     await _adopt_softly(k, path, spec.name)
+
+
+async def _apply_workload(k: Kube, path: str, obj: dict[str, Any]) -> None:
+    """Server-side apply of a Deployment (or another workload). One going to Recreate
+    first loses the rollingUpdate the server defaulted when it was RollingUpdate: owned
+    by no one, an apply can't clear it, and Recreate refuses it (live, 2026-12-22). A
+    merge patch deletes it, then the apply goes on as ever."""
+    want = (obj.get("spec") or {}).get("strategy") or {}
+    if want.get("type") == "Recreate":
+        try:
+            have = ((await k.get(path)).get("spec") or {}).get("strategy") or {}
+        except KubeError as e:
+            if e.status != 404:
+                raise
+            have = {}
+        if have.get("rollingUpdate"):
+            await k.patch(path, {"spec": {"strategy": {"type": "Recreate", "rollingUpdate": None}}})
+    await k.apply(path, obj)
 
 
 async def _adopt_softly(k: Kube, path: str, app: str) -> None:
