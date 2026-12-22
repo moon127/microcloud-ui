@@ -162,6 +162,8 @@ history.
   in on `main`. The first scan of 0.9.0's `latest` (issue #17) found Go CVEs in the base
   image's pebble, which no package owns: removed from the image (D76) and released in
   **0.9.1** (2026-12-21, owner: "yes pls"). New work goes into 0.9.2.dev.
+- **0.10.1 (2026-12-22, owner: "push a point release ... before Christmas"):** the Ceph
+  page explains `BLUESTORE_SLOW_OP_ALERT` as raised by default (one slow op, a day).
 - **Released in 0.10.0 (2026-12-22, owner: "lets cut 0.10.0"): app templates (D116,
   `docs/dev/TEMPLATES-PLAN.md`)**: **T1 done** (categories, labels, licences to accept); **T2 built**: a volume
   started from a claim's files (`volume.seed`: busybox init container, only into an
