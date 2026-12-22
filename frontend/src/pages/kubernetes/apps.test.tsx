@@ -172,7 +172,7 @@ describe("k3s apps and stacks (D102, K3a)", () => {
         memory: "",
         command: [],
         args: [],
-        check: { kind: "http", port: 8080, path: "/", restart: true },
+        check: { kind: "http", port: 8080, path: "/", restart: false }, // Ready only, unless ticked
         pull: "",
         registry: "",
         registry_username: "",
@@ -337,6 +337,19 @@ describe("k3s apps and stacks (D102, K3a)", () => {
     fireEvent.click(form.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(edit).toHaveBeenCalled());
     expect(edit.mock.calls[0][3].check).toEqual({ kind: "tcp", port: 5433, path: "/", restart: false });
+  });
+
+  it("an older app's check keeps restarting when edited (owner, 2026-12-22)", async () => {
+    vi.spyOn(api, "fetchApp").mockResolvedValue({ ...DETAIL, form: { ...DETAIL.form!, check: { kind: "tcp", port: 5432, path: "/" } } });
+    vi.spyOn(api, "fetchApps").mockResolvedValue([DB]);
+    vi.spyOn(api, "fetchStackSecrets").mockResolvedValue({ keys: ["db-password"] });
+    const edit = vi.spyOn(api, "editApp").mockResolvedValue({ status: "updated", notes: [] });
+    renderAt(<EditPage />, { url: "/kubernetes/lab/apps/shop/db/edit", path: "/kubernetes/:project/apps/:stack/:app/edit" });
+    const form = within(await screen.findByRole("form", { name: "Edit db" }));
+    expect(form.getByRole("checkbox", { name: /Also restart it/ })).toBeChecked();
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(edit).toHaveBeenCalled());
+    expect(edit.mock.calls[0][3].check).toEqual({ kind: "tcp", port: 5432, path: "/", restart: true });
   });
 
   it("lets go of the claim a volume's first files came from (D116)", async () => {

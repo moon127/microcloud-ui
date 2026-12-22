@@ -396,10 +396,12 @@ sudo snap refresh lxd --cohort=+      # later, when you choose
 
 Upgrading usually needs nothing beyond the usual steps. Note:
 
-- **Kubernetes apps from templates, before 0.10.0:** their health checks also restart
-  the app when it keeps failing. From 0.10.0 a template's check only marks the app
-  **Ready**. To change one made earlier, **Edit** it and untick **Also restart it when
-  the check keeps failing**.
+- **Kubernetes apps' health checks, before 0.10.0:** they also restart the app when it
+  keeps failing. From 0.10.0 a check only marks the app **Ready** unless you tick **Also
+  restart it when the check keeps failing**. Apps made earlier keep restarting: **Edit**
+  one and the box shows ticked; untick it to stop. A script that edits apps through the
+  API should now send `"restart": true` in a check it wants restarting: left out, it's
+  off.
 
 - **Disaster recovery set up with LXD's commands from an earlier guide:** that guide gave
   the link's group `server admin`. It needs much less: give `dr-link` `can_view` and

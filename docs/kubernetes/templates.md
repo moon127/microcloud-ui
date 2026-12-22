@@ -253,7 +253,8 @@ them, snapshot their volumes.
 - **Per app:** see [Setting up each app](#setting-up-each-app) for the newer templates. Nextcloud upgrades one major version at a time. Vaultwarden: turn sign-ups
   off once your accounts exist. Immich reads existing photos read-only at `/mnt/photos`.
   WordPress and Uptime Kuma set up their admin account on their first page.
-- **Health checks only mark an app Ready:** a template's check never restarts it, so an
+- **Health checks only mark an app Ready:** like any new check, a template's doesn't
+  restart the app unless you tick **Also restart it when the check keeps failing**, so an
   app that takes minutes to start (installing, migrating, downloading) isn't restarted
   part-way. Some, such as Nextcloud and Paperless, and Factorio (UDP only), have none.
 - **Shares and file owners:** Jellyfin and Immich run as root, so on an NFS export with

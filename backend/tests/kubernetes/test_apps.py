@@ -298,3 +298,16 @@ def test_a_check_that_only_takes_it_out_of_service():
     assert form and apps.spec_of("s", form).check == Check("tcp", 80, "/", False)
     old = {"name": "a", "image": "x:1", "check": {"kind": "tcp", "port": 80, "path": "/"}}
     assert apps.spec_of("s", old).check.restart is True
+
+
+def test_a_new_check_is_ready_only_unless_asked():
+    """Owner, 2026-12-22: a check from the form or the API restarts the app only when
+    asked (restart true); forms stored before then read as they were made (restart on)."""
+    from mcui.kubernetes.apps_api import Deploy
+
+    body = {"stack": "s", "name": "a", "image": "x:1", "check": {"kind": "tcp", "port": 80}}
+    c = apps.deployment(Deploy(**body).spec())["spec"]["template"]["spec"]["containers"][0]
+    assert "readinessProbe" in c and "livenessProbe" not in c
+    body["check"]["restart"] = True
+    c = apps.deployment(Deploy(**body).spec())["spec"]["template"]["spec"]["containers"][0]
+    assert "livenessProbe" in c

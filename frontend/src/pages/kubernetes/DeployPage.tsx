@@ -132,7 +132,8 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
   const [mounts, setMounts] = useState(f?.mounts ?? []);
   const [cpu, setCpu] = useState(f?.cpu ?? "");
   const [memory, setMemory] = useState(f?.memory ?? "");
-  const [check, setCheck] = useState(f?.check ?? null);
+  // a check stored before "restart" was asked for kept restarting: shown and sent as such
+  const [check, setCheck] = useState(f?.check ? { ...f.check, restart: f.check.restart ?? true } : null);
   const [command, setCommand] = useState(f?.command.join("\n") ?? "");
   const [args, setArgs] = useState(f?.args.join("\n") ?? "");
   const [pull, setPull] = useState<NonNullable<AppForm["pull"]>>(f?.pull ?? "");
@@ -723,7 +724,7 @@ function Form({ project, stacks, apps, editing }: { project: string; stacks: Sta
           aria-label="Health check"
           value={check?.kind ?? ""}
           onChange={(e) =>
-            setCheck(e.target.value ? { kind: e.target.value as "http" | "tcp", port: ports[0]?.port ?? 80, path: "/", restart: check?.restart ?? true } : null)
+            setCheck(e.target.value ? { kind: e.target.value as "http" | "tcp", port: ports[0]?.port ?? 80, path: "/", restart: check?.restart ?? false } : null)
           }
         >
           <option value="">none</option>

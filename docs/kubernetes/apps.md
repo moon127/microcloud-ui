@@ -80,8 +80,9 @@ On a ready cluster's **Apps** tab, **Deploy an app** (cluster admins) asks for:
   - `cephfs` can be shared by several replicas;
   - `local`, where the cluster has it, keeps one copy on the node's member.
 - **CPU and memory** (request and limit), a **health check** (an HTTP path or a TCP port;
-  it marks the app **Ready**, and restarts it when it keeps failing unless you untick
-  **Also restart it when the check keeps failing**, for an app that starts slowly),
+  it marks the app **Ready**, or takes it out of service while it fails. Tick **Also
+  restart it when the check keeps failing** to have it restarted too. Leave it off for an
+  app that starts slowly or gets busy: restarting it only makes things worse),
   and a **command and arguments** if not the image's own.
 
 ![Deploy an app](../screenshots/k3s-deploy.png)

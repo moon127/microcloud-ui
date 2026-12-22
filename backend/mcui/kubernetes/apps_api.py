@@ -100,7 +100,9 @@ class CheckIn(BaseModel):
     kind: Literal["http", "tcp"]
     port: int = Field(ge=1, le=65535)
     path: str = Field(default="/", max_length=1024)
-    restart: bool = True  # a liveness probe too (templates: off, D116)
+    # a liveness probe too: off unless asked (owner, 2026-12-22); forms stored before it
+    # was asked for read as on (apps.Check's default), as those apps were made
+    restart: bool = False
 
 
 class Deploy(BaseModel):

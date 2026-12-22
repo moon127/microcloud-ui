@@ -90,7 +90,8 @@ Pods stuck in `ImagePullBackOff` or `ErrImagePull`:
   goes over is killed. A health check with **Also restart it when the check keeps
   failing** ticked restarts an app that's slow to answer too: untick it (**Edit**).
 - **Running, but never Ready:** its health check is failing. Look at the pod's **logs**
-  for why it doesn't answer; a template's checks don't restart it, so it waits as it is.
+  for why it doesn't answer; a health check restarts it only if you ticked **Also restart
+  it when the check keeps failing**, so otherwise it waits as it is.
 
 ## A chart keeps failing
 
