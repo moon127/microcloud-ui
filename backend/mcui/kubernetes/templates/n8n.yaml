@@ -3,6 +3,7 @@ name: n8n
 version: 1
 summary: n8n 2, workflow automation that connects your apps and services, on its own volume.
 category: developer
+icon: n8n.svg
 tested: deployed
 notes: |
   Open it straight after deploying to make the owner account: until then, anyone who

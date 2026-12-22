@@ -3,6 +3,7 @@ name: Authentik
 version: 1
 summary: Authentik 2026, single sign-on and user management for your apps (OpenID Connect, SAML, LDAP).
 category: security
+icon: authentik.svg
 tested: untried
 https: true
 notes: |

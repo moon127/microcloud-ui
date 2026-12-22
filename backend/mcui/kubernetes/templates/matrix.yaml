@@ -3,6 +3,7 @@ name: Matrix (Synapse and Element)
 version: 1
 summary: Matrix chat of your own, Synapse with the Element web app, for a family or a team.
 category: communication
+icon: element.svg
 tested: untried
 https: true
 notes: |

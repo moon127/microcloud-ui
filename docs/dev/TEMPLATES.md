@@ -6,6 +6,10 @@ A template is a YAML file in `backend/mcui/kubernetes/templates/`, named after i
 The files there are examples, and `backend/mcui/kubernetes/templates.py` describes the
 format. In short:
 
+- **`icon`:** a file name from [dashboard-icons](https://github.com/homarr-labs/dashboard-icons)
+  (`node-red.svg`, `ghost.png`); run `.venv/bin/python scripts/template_icons.py` to fetch
+  it into `frontend/public/template-icons/` (it refuses SVGs with scripts). None: the
+  card shows the name's first letter.
 - **`category`** (required): one of `CATEGORIES` in `templates.py`, its group in the
   gallery (D116). **`tested`:** `end-to-end`, `deployed` or `untried` (the default), said
   on its card: move it on only when it's true. **`community`:** who maintains its images

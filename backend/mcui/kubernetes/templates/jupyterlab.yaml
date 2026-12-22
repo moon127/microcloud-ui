@@ -3,6 +3,7 @@ name: JupyterLab
 version: 1
 summary: JupyterLab 4 with Python's scientific libraries, for notebooks in your browser.
 category: developer
+icon: jupyter.svg
 tested: deployed
 notes: |
   Sign in with the token you give here. Anyone who signs in can run any code in the app,

@@ -3,6 +3,7 @@ name: Unbound
 version: 1
 summary: Unbound, a private DNS resolver that asks the internet's root servers itself, not your provider.
 category: network
+icon: unbound.svg
 tested: deployed
 community: klutchell (not NLnet Labs)
 notes: |

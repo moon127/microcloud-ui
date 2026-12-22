@@ -3,6 +3,7 @@ name: Grocy
 version: 1
 summary: Grocy 4, what's in the cupboards, shopping lists, chores and meal plans for the household.
 category: home-life
+icon: grocy.svg
 tested: deployed
 community: linuxserver.io (Grocy publishes no image of its own)
 notes: |

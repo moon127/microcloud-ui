@@ -3,6 +3,7 @@ name: Syncthing
 version: 1
 summary: Syncthing 2, keeps folders in sync between your computers, phones and the cluster.
 category: productivity
+icon: syncthing.svg
 tested: deployed
 notes: |
   Open its web page straight after deploying and set its sign-in (it says so at the

@@ -3,6 +3,7 @@ name: Prometheus
 version: 1
 summary: Prometheus 3, metrics collected from your own exporters and apps, kept for a month.
 category: monitoring
+icon: prometheus.svg
 tested: deployed
 notes: |
   It starts by collecting its own metrics; add your exporters by editing the app's

@@ -13,7 +13,8 @@ communication, network, home automation and games. Find one by name, by what it 
 by its image with the search box. A cluster admin can hide categories you don't need
 ([below](#show-only-the-categories-you-use)).
 
-Every card says two things:
+Each card shows the app's logo (its maker's trademark; a card without one shows the
+name's first letter), and says two things:
 
 - **How well it's been tried:** *Tested end to end* (deployed on a real cluster and
   used), *Deployed, not checked end to end* (its apps started on a real cluster, but

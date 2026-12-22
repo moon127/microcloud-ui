@@ -3,6 +3,7 @@ name: Mealie
 version: 1
 summary: Mealie 3, recipes, meal plans and shopping lists for the household.
 category: home-life
+icon: mealie.svg
 tested: deployed
 notes: |
   Sign in first as changeme@example.com with the password MyPassword, then change both

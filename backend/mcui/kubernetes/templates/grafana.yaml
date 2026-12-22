@@ -3,6 +3,7 @@ name: Grafana
 version: 1
 summary: Grafana 13, dashboards for your own data sources (Prometheus, databases, and more).
 category: monitoring
+icon: grafana.svg
 tested: deployed
 notes: |
   Sign in as admin with the password you give here. It's set on the first start only:

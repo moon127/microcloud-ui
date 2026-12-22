@@ -3,6 +3,7 @@ name: Actual Budget
 version: 2
 summary: Actual Budget, envelope budgeting for the household, synced between your devices.
 category: home-life
+icon: actual-budget.svg
 tested: deployed
 https: true
 notes: |

@@ -3,6 +3,7 @@ name: LubeLogger
 version: 1
 summary: LubeLogger, a log of your vehicles' mileage, fuel, services and running costs.
 category: home-life
+icon: lubelogger.png
 tested: deployed
 notes: |
   Anyone who can open it can use it until you turn on its sign-in (Settings, then

@@ -3,6 +3,7 @@ name: Keycloak
 version: 1
 summary: Keycloak 26, single sign-on for your apps (OpenID Connect and SAML), with its own PostgreSQL.
 category: security
+icon: keycloak.svg
 tested: untried
 https: true
 notes: |

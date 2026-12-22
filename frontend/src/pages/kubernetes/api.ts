@@ -549,6 +549,8 @@ export interface TemplateCard {
   tested: "end-to-end" | "deployed" | "untried";
   /** who maintains its images, when it isn't the project itself ("" for official ones) */
   community: string;
+  /** its icon's file under /template-icons/ ("": its first letter) */
+  icon?: string;
   /** its category is hidden on Settings */
   hidden?: boolean;
   notes: string;

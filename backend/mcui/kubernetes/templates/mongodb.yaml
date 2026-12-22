@@ -3,6 +3,7 @@ name: MongoDB
 version: 1
 summary: A MongoDB 8.0 document database on its own volume, for other apps in the stack.
 category: building-blocks
+icon: mongodb.svg
 tested: deployed
 notes: |
   Other apps in the stack reach it as mongodb:27017, signed in as root with the stack

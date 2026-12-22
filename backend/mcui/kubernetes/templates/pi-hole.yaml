@@ -3,6 +3,7 @@ name: Pi-hole
 version: 1
 summary: Pi-hole, a DNS server that blocks ads and trackers for your whole network.
 category: network
+icon: pi-hole.svg
 tested: deployed
 notes: |
   It answers DNS on port 53 (UDP and TCP) at its MicroCloud address; its admin page is

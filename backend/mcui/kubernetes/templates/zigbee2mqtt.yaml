@@ -3,6 +3,7 @@ name: Zigbee2MQTT
 version: 1
 summary: Zigbee2MQTT 2, your Zigbee devices on MQTT, through a network Zigbee coordinator.
 category: home-automation
+icon: zigbee2mqtt.svg
 tested: deployed
 notes: |
   Needs a Zigbee coordinator on your network (one with Ethernet or Wi-Fi, such as an

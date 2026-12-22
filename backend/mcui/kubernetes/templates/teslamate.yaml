@@ -3,6 +3,7 @@ name: TeslaMate
 version: 1
 summary: TeslaMate 4, logs your Tesla's drives, charging, efficiency and battery health, with Grafana dashboards.
 category: home-life
+icon: teslamate.svg
 tested: untried
 notes: |
   TeslaMate's own page has no sign-in: anyone who reaches it sees where your car has

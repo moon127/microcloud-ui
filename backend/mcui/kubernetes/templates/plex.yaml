@@ -3,6 +3,7 @@ name: Plex
 version: 1
 summary: Plex Media Server, reading your media from a network share, on a MicroCloud address.
 category: media
+icon: plex.svg
 tested: end-to-end
 notes: |
   Choose your media: one of the cluster's network shares (a cluster admin adds them once,

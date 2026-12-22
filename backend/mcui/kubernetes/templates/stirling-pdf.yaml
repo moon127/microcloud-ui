@@ -3,6 +3,7 @@ name: Stirling-PDF
 version: 1
 summary: Stirling-PDF 3, merge, split, convert, compress and OCR PDFs in your browser.
 category: productivity
+icon: stirling-pdf.svg
 tested: deployed
 notes: |
   Anyone who can reach it can use it: it keeps no documents (each is processed and

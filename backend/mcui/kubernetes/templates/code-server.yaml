@@ -3,6 +3,7 @@ name: code-server
 version: 1
 summary: code-server 4, Visual Studio Code in your browser, with a terminal, on its own volume.
 category: developer
+icon: code-server.png
 tested: deployed
 notes: |
   Signed in with the password you give here. Anyone who signs in gets a terminal in the

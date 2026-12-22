@@ -3,6 +3,7 @@ name: WordPress
 version: 1
 summary: WordPress 7 with its own MariaDB, by host name and/or on a MicroCloud address.
 category: websites
+icon: wordpress.svg
 tested: deployed
 notes: |
   Its first page sets up the site and its admin account. The database's passwords are

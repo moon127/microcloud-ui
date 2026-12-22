@@ -3,6 +3,7 @@ name: Pocket ID
 version: 1
 summary: Pocket ID 2, simple single sign-on with passkeys (OpenID Connect) for your apps.
 category: security
+icon: pocket-id.svg
 tested: untried
 https: true
 notes: |

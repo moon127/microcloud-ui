@@ -3,6 +3,7 @@ name: Forgejo
 version: 1
 summary: Forgejo 15 (LTS), Git hosting, with its own PostgreSQL; Git over HTTPS and SSH.
 category: developer
+icon: forgejo.svg
 tested: untried
 notes: |
   Its first page finishes the setup (the database is filled in already) and creates the

@@ -3,6 +3,7 @@ name: Container registry
 version: 1
 summary: A private container registry (CNCF Distribution 3) for your own images, behind a user name and password.
 category: developer
+icon: distribution.svg
 tested: deployed
 notes: |
   Push and pull with the user name and password you give here (the password is kept

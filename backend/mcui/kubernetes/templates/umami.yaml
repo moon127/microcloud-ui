@@ -3,6 +3,7 @@ name: Umami
 version: 1
 summary: Umami 3, privacy-friendly website statistics, with its own PostgreSQL.
 category: websites
+icon: umami.svg
 tested: deployed
 notes: |
   Sign in first as admin with the password umami, then change it at once. Add your

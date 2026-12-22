@@ -3,6 +3,7 @@ name: Audiobookshelf
 version: 1
 summary: Audiobookshelf 2, audiobooks and podcasts from a network share, with your place kept on every device.
 category: media
+icon: audiobookshelf.svg
 tested: deployed
 notes: |
   Choose your audiobooks: one of the cluster's network shares (read-only is fine). Its

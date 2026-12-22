@@ -3,6 +3,7 @@ name: ntfy
 version: 1
 summary: ntfy 2, push notifications to your phone from scripts, apps and microcloud-ui's own alerts.
 category: monitoring
+icon: ntfy.svg
 tested: deployed
 notes: |
   Phones subscribe to a topic with the ntfy app, pointed at this server. Tick "Only

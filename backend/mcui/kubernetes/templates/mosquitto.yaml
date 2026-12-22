@@ -3,6 +3,7 @@ name: Mosquitto
 version: 1
 summary: Eclipse Mosquitto 2, an MQTT broker for your home automation devices.
 category: home-automation
+icon: mosquitto.svg
 tested: deployed
 notes: |
   Devices connect to its MicroCloud address on port 1883. It takes connections without

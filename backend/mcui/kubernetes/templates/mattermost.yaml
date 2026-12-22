@@ -3,6 +3,7 @@ name: Mattermost
 version: 1
 summary: Mattermost 11 (Team Edition), team chat with channels and threads, with its own PostgreSQL.
 category: communication
+icon: mattermost.svg
 tested: deployed
 notes: |
   Open it straight after deploying to make the first account, which becomes the system

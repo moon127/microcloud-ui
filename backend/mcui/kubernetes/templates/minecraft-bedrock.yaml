@@ -3,6 +3,7 @@ name: Minecraft Bedrock
 version: 2
 summary: A Minecraft Bedrock Edition server on a MicroCloud address, new or started from an existing server's world.
 category: games
+icon: minecraft.svg
 tested: deployed
 community: itzg (not Mojang or Microsoft)
 notes: |

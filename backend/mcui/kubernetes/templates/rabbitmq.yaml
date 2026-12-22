@@ -3,6 +3,7 @@ name: RabbitMQ
 version: 1
 summary: A RabbitMQ 4.3 message broker for other apps in the stack, with its management page.
 category: building-blocks
+icon: rabbitmq.svg
 tested: deployed
 notes: |
   Other apps in the stack reach it as rabbitmq:5672, signed in as admin with the password

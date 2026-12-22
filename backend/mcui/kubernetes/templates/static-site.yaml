@@ -3,6 +3,7 @@ name: Static website
 version: 1
 summary: A website of plain files (HTML, CSS, pictures) from a network share, served by nginx.
 category: websites
+icon: nginx.svg
 tested: deployed
 notes: |
   Choose the network share holding your site: its top level is the site's root, with

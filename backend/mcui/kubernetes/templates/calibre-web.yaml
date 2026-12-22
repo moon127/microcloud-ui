@@ -3,6 +3,7 @@ name: Calibre-Web
 version: 1
 summary: Calibre-Web, your Calibre e-book library in a browser, with downloads to e-readers.
 category: media
+icon: calibre-web.svg
 tested: deployed
 community: linuxserver.io (Calibre-Web publishes no image of its own)
 notes: |

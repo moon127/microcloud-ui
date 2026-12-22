@@ -3,6 +3,7 @@ name: Vikunja
 version: 1
 summary: Vikunja 2, to-do lists and projects (lists, kanban, Gantt) for you or a team.
 category: productivity
+icon: vikunja.svg
 tested: deployed
 notes: |
   Anyone who reaches it can make an account while sign-ups are on: make yours, then turn

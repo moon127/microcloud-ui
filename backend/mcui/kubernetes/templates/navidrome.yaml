@@ -3,6 +3,7 @@ name: Navidrome
 version: 1
 summary: Navidrome, your music collection from a network share, streamed to a browser or Subsonic apps.
 category: media
+icon: navidrome.svg
 tested: deployed
 notes: |
   Choose your music: one of the cluster's network shares (read-only is fine). Its first

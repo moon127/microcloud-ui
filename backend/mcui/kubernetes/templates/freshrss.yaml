@@ -3,6 +3,7 @@ name: FreshRSS
 version: 1
 summary: FreshRSS, a news and blog feed reader, with apps for your phone.
 category: productivity
+icon: freshrss.svg
 tested: deployed
 notes: |
   Open it straight after deploying: its first page sets it up and makes the admin

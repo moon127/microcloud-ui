@@ -82,7 +82,10 @@ CATEGORIES = {
 }
 TESTED = ("end-to-end", "deployed", "untried")  # what's been tried, on its card
 TOP_KEYS = {"id", "name", "version", "summary", "category", "tested", "community", "notes",
-            "questions", "secrets", "https", "apps"}  # fmt: skip
+            "questions", "secrets", "https", "apps", "icon"}  # fmt: skip
+# its card's icon: a file the app serves from /template-icons/, fetched from
+# dashboard-icons by scripts/template_icons.py (none: the name's first letter)
+ICON = re.compile(r"[a-z0-9][a-z0-9-]{0,62}\.(svg|png)")  # whole name: fullmatch
 ID = re.compile(r"^[a-z][a-z0-9-]{0,30}[a-z0-9]$")
 SLOT = re.compile(r"\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}")
 BCRYPT_ROUNDS = 10
@@ -133,6 +136,7 @@ class Template:
     category: str = ""
     tested: str = "untried"
     community: str = ""  # who maintains its images, when it isn't the project itself
+    icon: str = ""  # its card's icon file under /template-icons/ ("": a letter)
     https: bool = False  # a host name needs HTTPS (Vaultwarden's web vault)
     images: list[str] = field(default_factory=list)
     hashed: list[str] = field(default_factory=list)  # passwords given as a bcrypt hash
@@ -148,6 +152,7 @@ class Template:
             "category_name": CATEGORIES[self.category],
             "tested": self.tested,
             "community": self.community,
+            "icon": self.icon,
             "notes": self.notes,
             "https": self.https,
             "apps": [
@@ -181,6 +186,7 @@ def _load(path: Path) -> Template:
             category=str(doc["category"]),
             tested=str(doc.get("tested") or "untried"),
             community=str(doc.get("community") or ""),
+            icon=str(doc.get("icon") or ""),
             https=bool(doc.get("https", False)),
         )
     except (KeyError, TypeError, ValueError) as e:
@@ -189,6 +195,8 @@ def _load(path: Path) -> Template:
         raise TemplateError(f"{path.name}: its id must be its file's name")
     if t.category not in CATEGORIES:
         raise TemplateError(f"{path.name}: category {t.category}? ({', '.join(CATEGORIES)})")
+    if t.icon and not ICON.fullmatch(t.icon):
+        raise TemplateError(f"{path.name}: icon {t.icon}? (a file name, .svg or .png)")
     if t.tested not in TESTED:
         raise TemplateError(f"{path.name}: tested {t.tested}? ({', '.join(TESTED)})")
     ids = {q.id for q in qs}

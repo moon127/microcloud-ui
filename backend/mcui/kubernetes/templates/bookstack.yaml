@@ -3,6 +3,7 @@ name: BookStack
 version: 1
 summary: BookStack, a wiki for documentation organised as shelves, books and pages, with its own MariaDB.
 category: productivity
+icon: bookstack.svg
 tested: deployed
 community: linuxserver.io (BookStack publishes no image of its own)
 notes: |

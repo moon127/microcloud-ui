@@ -3,6 +3,7 @@ name: Valkey
 version: 1
 summary: Valkey 9 (Redis-compatible), with a password and its data kept on a volume.
 category: building-blocks
+icon: valkey.svg
 tested: untried
 notes: |
   Other apps in the stack reach it as valkey:6379, with the stack secret valkey-password

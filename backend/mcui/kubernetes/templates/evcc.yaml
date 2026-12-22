@@ -3,6 +3,7 @@ name: evcc
 version: 1
 summary: evcc, charges your electric car from solar surplus or cheap tariffs, and logs each session.
 category: home-automation
+icon: evcc.svg
 tested: deployed
 notes: |
   Open it straight after deploying to set its admin password: until then, anyone who

@@ -3,6 +3,7 @@ name: Karakeep
 version: 1
 summary: Karakeep, bookmarks, notes and pictures saved for later, with full-text search.
 category: productivity
+icon: karakeep-dark.svg
 tested: deployed
 notes: |
   Make your account at once: the first becomes the admin, and anyone who reaches it

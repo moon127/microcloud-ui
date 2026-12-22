@@ -3,6 +3,7 @@ name: Vaultwarden
 version: 1
 summary: Vaultwarden, a Bitwarden-compatible password manager; needs a host name with HTTPS.
 category: security
+icon: vaultwarden.svg
 tested: untried
 https: true
 notes: |

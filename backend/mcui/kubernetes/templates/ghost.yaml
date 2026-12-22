@@ -3,6 +3,7 @@ name: Ghost
 version: 1
 summary: Ghost 6, a website, blog and newsletter, with its own MySQL.
 category: websites
+icon: ghost.png
 tested: deployed
 notes: |
   Open /ghost on its address straight after deploying to make the owner account: until

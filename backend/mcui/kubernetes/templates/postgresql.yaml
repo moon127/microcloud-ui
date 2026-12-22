@@ -3,6 +3,7 @@ name: PostgreSQL
 version: 1
 summary: A PostgreSQL 18 database on its own volume, for other apps in the stack.
 category: building-blocks
+icon: postgresql.svg
 tested: untried
 notes: |
   Other apps in the stack reach it as postgresql:5432. Its password is the stack secret

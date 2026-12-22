@@ -3,6 +3,7 @@ name: Factorio
 version: 1
 summary: A Factorio 2.1 headless server on a MicroCloud address, its map made on the first start.
 category: games
+icon: factorio.png
 tested: deployed
 community: factoriotools (not Wube)
 notes: |

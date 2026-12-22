@@ -3,6 +3,7 @@ name: Traccar
 version: 1
 summary: Traccar 6, GPS tracking for your vehicles and phones, with trips, distances and mileage reports.
 category: home-life
+icon: traccar.svg
 tested: deployed
 notes: |
   Open it straight after deploying to make the first account, which becomes the admin:

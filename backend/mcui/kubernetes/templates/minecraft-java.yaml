@@ -3,6 +3,7 @@ name: Minecraft Java
 version: 1
 summary: A Minecraft Java Edition server on a MicroCloud address, new or started from an existing server's world.
 category: games
+icon: minecraft.svg
 tested: deployed
 community: itzg (not Mojang or Microsoft)
 notes: |

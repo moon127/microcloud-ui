@@ -3,6 +3,7 @@ name: Node-RED
 version: 1
 summary: Node-RED 4, flow-based automation for your devices and services, its editor behind a password.
 category: home-automation
+icon: node-red.svg
 tested: deployed
 notes: |
   Sign in to its editor as admin with the password you give here (kept only as a hash,

@@ -64,6 +64,17 @@ function portsText(ports: TemplatePreview["apps"][number]["ports"], address = ""
   return [...out, ...inside].join(", ");
 }
 
+/** Its icon, served by the app (dashboard-icons, fetched at build time: never from the
+ * internet as the page loads), or its first letter. Decorative: the name follows. */
+function TemplateIcon({ t }: { t: TemplateCard }) {
+  if (t.icon) return <img className="template-icon" src={`/template-icons/${t.icon}`} alt="" width={32} height={32} loading="lazy" />;
+  return (
+    <span className="template-icon template-letter" aria-hidden="true">
+      {t.name.charAt(0)}
+    </span>
+  );
+}
+
 const TRIED: Record<TemplateCard["tested"], string> = {
   "end-to-end": "Tested end to end",
   deployed: "Deployed, not checked end to end",
@@ -109,7 +120,9 @@ function Gallery({ cards, admin, onUse }: { cards: TemplateCard[]; admin: boolea
           <div className="grid" role="list" aria-label={`${g.name} templates`}>
             {g.cards.map((t) => (
               <section className="card" role="listitem" key={t.id} aria-label={t.name}>
-                <h3>{t.name}</h3>
+                <h3 className="template-title">
+                  <TemplateIcon t={t} /> {t.name}
+                </h3>
                 <p>{t.summary}</p>
                 <p className="chips">
                   <span className="chip">{TRIED[t.tested]}</span>
@@ -213,7 +226,9 @@ function TemplateForm({ project, t, onBack }: { project: string; t: TemplateCard
         );
       }}
     >
-      <h2>{t.name}</h2>
+      <h2 className="template-title">
+        <TemplateIcon t={t} /> {t.name}
+      </h2>
       <p>{t.summary}</p>
       <p className="chips">
         <span className="chip">{TRIED[t.tested]}</span>

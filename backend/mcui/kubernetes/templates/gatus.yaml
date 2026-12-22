@@ -3,6 +3,7 @@ name: Gatus
 version: 1
 summary: Gatus 5, a status page that checks your sites and services, configured in one file.
 category: monitoring
+icon: gatus.svg
 tested: deployed
 notes: |
   It starts by watching one address; add the rest by editing the app's config file

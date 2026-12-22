@@ -621,3 +621,62 @@ async def test_a_templates_apps_each_get_their_own_address():
             k3s, "p", t, both, templates.answers_of(t, dict(both.answers)), picked=[]
         )
     assert e.value.status_code == 400 and "given to two of its apps" in e.value.detail
+
+
+def test_every_icon_is_shipped_and_safe():
+    """D116: each template's icon is in frontend/public/template-icons/ (fetched by
+    scripts/template_icons.py from dashboard-icons), nothing unused is shipped, and none
+    can run a script (they're served from the app's own origin)."""
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[3]
+    spec = importlib.util.spec_from_file_location("ti", root / "scripts/template_icons.py")
+    assert spec and spec.loader
+    ti = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ti)
+    names = {t.icon for t in templates.catalogue().values() if t.icon}
+    assert names == ti.wanted()
+    shipped = {p.name for p in ti.OUT.iterdir() if not p.name.startswith(".")}
+    assert shipped == names, (names - shipped, shipped - names)
+    for n in names:
+        assert ti.safe(n, (ti.OUT / n).read_bytes()) == "", n
+    assert ti.safe("x.svg", b"<svg onload='x()'></svg>") == "x.svg: has script or active content"
+    assert ti.safe("x.svg", b"<svg><script>x()</script></svg>")
+    assert ti.safe("x.png", b"<svg/>") == "x.png: not a PNG"
+    assert templates.ICON.fullmatch("node-red.svg")
+    for bad in ("../x.svg", "node-red.svg\n", "x.gif"):
+        assert templates.ICON.fullmatch(bad) is None
+    # the tripwire, on ways round a simpler one (review)
+    for svg in (
+        b"<svg><svg:script>x</svg:script></svg>",
+        b'<!DOCTYPE svg [<!ENTITY s "x">]><svg>&s;</svg>',
+        b'<svg><a href="javascript&#58;x()">a</a></svg>',
+        b'<svg><use href="https://example.com/x.svg#a"/></svg>',
+        b"<svg><style>@import url(https://example.com/x.css);</style></svg>",
+        b"<svg/onload=alert(1)>",
+        b'<svg><a href="&#106;avascript:x()">a</a></svg>',
+    ):
+        assert ti.safe("x.svg", svg) == "x.svg: has script or active content", svg
+    assert ti.safe("x.svg", b'<svg><use href="#a"/><rect fill="url(#g)"/></svg>') == ""
+
+
+async def test_icons_are_served_as_pictures_only(svc, tmp_path):  # noqa: F811
+    """Review: the app's policy covers its static files, and an icon opened on its own
+    gets a stricter one: nothing runs, nothing is fetched, sandboxed."""
+    from mcui.main import create_app
+    from tests.test_api import client
+
+    (tmp_path / "index.html").write_text("<html></html>")
+    (tmp_path / "template-icons").mkdir()
+    (tmp_path / "template-icons" / "x.svg").write_text("<svg></svg>")
+    (tmp_path / "logo.svg").write_text("<svg></svg>")
+    app = create_app(services=svc, static_dir=tmp_path)
+    async with client(app) as c:
+        icon = await c.get("/template-icons/x.svg")
+        assert icon.status_code == 200 and icon.text == "<svg></svg>"
+        csp = icon.headers["content-security-policy"]
+        assert csp == "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        other = await c.get("/logo.svg")
+        assert "script-src 'self'" in other.headers["content-security-policy"]
+        assert other.headers["x-content-type-options"] == "nosniff"

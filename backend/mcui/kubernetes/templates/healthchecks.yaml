@@ -3,6 +3,7 @@ name: Healthchecks
 version: 1
 summary: Healthchecks 5, alerts you when your backups, cron jobs and scripts stop checking in.
 category: monitoring
+icon: healthchecks.svg
 tested: deployed
 notes: |
   Make your account from a shell in its pod: /opt/healthchecks/manage.py

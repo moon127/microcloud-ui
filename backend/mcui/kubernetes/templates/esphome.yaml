@@ -3,6 +3,7 @@ name: ESPHome
 version: 1
 summary: ESPHome's dashboard, to build and update firmware for your ESP32 and ESP8266 devices.
 category: home-automation
+icon: esphome.svg
 tested: deployed
 notes: |
   Sign in with admin and the password you give here. It finds devices by pinging them

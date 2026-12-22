@@ -3,6 +3,7 @@ name: AdGuard Home
 version: 1
 summary: AdGuard Home 1.0, a DNS server that blocks ads and trackers for your whole network.
 category: network
+icon: adguard-home.svg
 tested: deployed
 notes: |
   It answers DNS on port 53 (UDP and TCP) at its MicroCloud address. Set it up straight

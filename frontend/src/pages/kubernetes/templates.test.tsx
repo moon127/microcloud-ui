@@ -180,7 +180,7 @@ describe("k3s templates (D102, K5c)", () => {
 
   it("groups the cards by category, says what's been tried and whose images, and finds them (D116)", async () => {
     vi.spyOn(api, "fetchTemplates").mockResolvedValue([
-      { ...JELLYFIN },
+      { ...JELLYFIN, icon: "jellyfin.svg" },
       { ...JELLYFIN, id: "pg", name: "PostgreSQL", summary: "A database.", category: "building-blocks", category_name: "Building blocks", tested: "untried", apps: [{ name: "postgresql", image: "postgres:18", when: "" }] },
       { ...JELLYFIN, id: "mc", name: "Minecraft", summary: "A game server.", category: "games", category_name: "Games", tested: "end-to-end", community: "itzg (not Mojang)", hidden: true },
       { ...JELLYFIN, id: "lm", name: "Luanti", summary: "Another game.", category: "games", category_name: "Games", hidden: true },
@@ -189,6 +189,9 @@ describe("k3s templates (D102, K5c)", () => {
     const media = within(await screen.findByRole("region", { name: "Media" }));
     expect(media.getByRole("heading", { name: "Media" })).toBeInTheDocument();
     const jellyfin = within(media.getByRole("listitem", { name: "Jellyfin" }));
+    // its icon, served by the app (decorative: the name follows); none: its first letter
+    expect(media.getByRole("listitem", { name: "Jellyfin" }).querySelector("img")).toHaveAttribute("src", "/template-icons/jellyfin.svg");
+    expect(screen.getByRole("listitem", { name: "PostgreSQL" }).querySelector(".template-letter")).toHaveTextContent("P");
     expect(jellyfin.getByText("Deployed, not checked end to end")).toBeInTheDocument();
     expect(jellyfin.getByText("Official image")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Building blocks" })).toHaveTextContent("Not yet tried on a real cluster");

@@ -68,6 +68,12 @@ def security_headers_for(request: Request) -> dict[str, str]:
     }
     if request.url.scheme == "https":
         headers["Strict-Transport-Security"] = "max-age=31536000"
+    if request.url.path.startswith("/template-icons/"):
+        # pictures only: an icon opened on its own can run nothing and fetch nothing
+        # (app templates' icons, D116 review)
+        headers["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        )
     return headers
 
 
