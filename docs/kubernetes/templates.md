@@ -65,7 +65,7 @@ then Keycloak last, to sign in to them all.
 | Media | Jellyfin | Media server | A network share with your media. Software transcoding only (no GPU yet) | Deployed, not checked end to end |
 | Media | Navidrome | Your music, in a browser or [Subsonic](../GLOSSARY.md#kubernetes) phone apps | A network share with your music ([more](#audiobookshelf-and-navidrome)) | Deployed, not checked end to end |
 | Media | Plex | Media server | A network share with your media; a MicroCloud address; a claim token ([example below](#example-plex-with-your-nass-films)). Software transcoding only (no GPU yet) | **Tested end to end** (on an SMB share) |
-| Media | VinylFlow | Splits a recording of a record side into tagged tracks, with the tracklist and cover from Discogs | A network share it can write the albums to (SMB is easiest); a free Discogs token. No sign-in: your network only. This project's build of its image ([more](#vinylflow)) | Not yet tried |
+| Media | VinylFlow | Splits a recording of a record side into tagged tracks, with the tracklist and cover from Discogs | A network share it can write to (SMB with the default user, 1000, is easiest); a free Discogs token. No sign-in: keep it on your network. Community image, built by this project from VinylFlow's releases ([more](#vinylflow)) | Not yet tried |
 | Developer tools | code-server | Visual Studio Code in your browser, with a terminal | A password; a host name with HTTPS ([more](#code-server)) | Deployed, not checked end to end |
 | Developer tools | Container registry | Your own container images | A user name and password; a host name with HTTPS for Docker and Podman ([more](#container-registry)) | Deployed, not checked end to end |
 | Developer tools | Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet tried |
@@ -98,7 +98,7 @@ then Keycloak last, to sign in to them all.
 Most use official images; the community ones are labelled: Minecraft's from itzg, as
 Mojang publishes none; BookStack's, Calibre-Web's and Grocy's from linuxserver.io;
 Unbound's from klutchell; Factorio's from factoriotools. VinylFlow publishes no image, so
-this project builds one from each VinylFlow release ([more](#vinylflow)).
+this project builds one from VinylFlow's releases ([more](#vinylflow)).
 
 **How big a cluster:** a rough guide, for one node (each node of a three-node cluster
 needs the same):
@@ -155,7 +155,7 @@ Minecraft images are pinned, but each start downloads Mojang's latest server.
 | Jellyfin | `jellyfin/jellyfin:12` | official |
 | Navidrome | `deluan/navidrome:0.65.0` | official |
 | Plex | `plexinc/pms-docker:public` | official |
-| VinylFlow | `ghcr.io/moon127/vinylflow:0.2.0-beta19` | community (this project's build) |
+| VinylFlow | `ghcr.io/moon127/vinylflow:0.2.0-beta19` | community (built by this project) |
 | code-server | `codercom/code-server:4.151.0` | official |
 | Container registry | `registry:3` | official |
 | Forgejo | `codeberg.org/forgejo/forgejo:15`, `postgres:17` | official |
@@ -570,29 +570,68 @@ connect to the same address. Each makes its admin account on its first page.
 
 ### VinylFlow
 
-VinylFlow turns a recording of a record side into tagged tracks. You need:
-- **A network share for the albums**, which it can write to. **Not sure? Use SMB:** its
-  files appear to belong to user 1000, the user VinylFlow runs as, and every write
-  reaches your NAS as the share's account. With NFS, the export must let user 1000
-  write, or map every user to one account that can.
-- **A Discogs personal access token**, free: on discogs.com, **Settings → Developers →
-  Generate new token**. Give it in the form, or on VinylFlow's first page.
-- **Optionally, a share of recordings to import**, read-only, so a large WAV doesn't have
-  to go through your browser.
+VinylFlow turns a recording of a record side (a WAV or AIFF) into tagged tracks: it finds
+where each track starts, fetches the tracklist and cover from Discogs, and saves FLAC,
+MP3 or AIFF to your NAS. It hasn't been tried on a real cluster yet with a real record:
+tell us how it goes.
 
-Upload a WAV or AIFF (or pick one from the import share), check the tracks it found,
-choose the Discogs release, and export. The tracks are saved as
-`Artist - Album/A1-Track.flac` (or MP3 or AIFF) with the cover, in the albums share.
-Uploads are kept on the app's own volume and cleared after two hours.
+**Before you start:**
+- **A free Discogs account and its token.** Sign in on discogs.com, open **Settings →
+  Developers** and choose **Generate new token**. Copy it and keep it private, like a
+  password.
+- **A NAS account just for the cluster,** that can write to the folder your albums go in
+  (say `mcui-vinyl`).
 
-**VinylFlow has no sign-in.** Anyone who reaches it can use it, and can change the folder
-it saves to. Keep it on your own network, never the internet.
+**Then:**
+1. **Add the share** (a cluster admin, on the cluster's Volumes page: **Add a network
+   share**, [how](storage.md#add-a-share)). **Not sure? Use SMB**, the kind of share
+   Windows and Macs use: give it the NAS account, **untick Read-only** (VinylFlow
+   writes to it), and leave **Files appear as user** and group at 1000, the defaults
+   (VinylFlow runs as user 1000). Call it `albums`.
+2. **From a template → VinylFlow → Use it.** Choose `albums`, paste the token, and tick
+   **on a MicroCloud address** (a host name needs the cluster's [web
+   address](networking.md#web-addresses-and-https) set up first). **Check it**, then
+   **Deploy**.
+3. When it's **Ready**, open `http://<its address>:8000`. Success: VinylFlow's upload
+   page.
+4. Upload a recording, check the tracks it found, choose the Discogs release and export.
+   The album lands in the share as `Artist - Album/A1-Track.flac` (or MP3 or AIFF), with
+   `folder.jpg`, ready for Plex, Jellyfin or Navidrome.
+
+**Where things are kept:**
+- **The token:** given in the form, it's kept as the app's secret. Typed on VinylFlow's
+  own page instead, it's saved in plain text in VinylFlow's settings on its volume, and
+  from then on it's used instead of the form's. Not sure? Give it in the form.
+- **Recordings:** an upload is a copy, kept on VinylFlow's own volume while you work and
+  deleted after two hours. A 24-bit/96 kHz side is about 1 GB: the default 20 GiB holds a
+  good stack of them.
+- **Recordings to import (optional):** to skip uploading large files through your
+  browser, copy them into a folder on the NAS, add it as a share (read-only is fine), and
+  choose it as **Recordings to import**. VinylFlow only reads it: your originals are
+  never changed.
+
+**VinylFlow has no sign-in.** Anyone who can reach it can upload, write anywhere in your
+albums share (it can change where it saves), change its settings, and use your Discogs
+token. Keep it on your own network: don't forward a port on your router to it, and don't
+give it a host name in public DNS.
+
+**With NFS instead of SMB:** VinylFlow writes as user and group 1000, and NFS passes those
+numbers to the NAS as they are. Either make the export's folder writable by 1000 (on a
+Linux server, `chown -R 1000:1000` on it), or have the NAS treat every client user as one
+account that can write: **Squash all users** (QNAP and Synology; UniFi has it in the
+share's NFS settings), or `all_squash,anonuid=<uid>,anongid=<gid>` in `/etc/exports`.
+`root_squash` alone isn't enough, since VinylFlow doesn't run as root. Untick
+**Read-only** when you add the share.
 
 **About its image:** VinylFlow publishes none, so this project builds
-`ghcr.io/moon127/vinylflow` from each VinylFlow release: an Ubuntu base, run as an
-ordinary user (1000) rather than root, and checked with VinylFlow's own tests before
-it's published. A new VinylFlow release reaches the template in a later release of this
-app.
+`ghcr.io/moon127/vinylflow` from VinylFlow's latest release, at its exact code on
+GitHub (MIT licence), with a public [GitHub Actions
+workflow](https://github.com/moon127/microcloud-ui/blob/main/.github/workflows/vinylflow.yml):
+an Ubuntu base, run as an ordinary user rather than root. Before it's published it must
+pass VinylFlow's own tests (all but two that need files outside the image) and a
+locked-down run. It's rebuilt weekly for security fixes, as `<version>-r2`, `-r3` and so
+on, and a published tag never changes. A new image reaches the template only after it's
+been reviewed here, in a later release of this app.
 
 ### Calibre-Web
 
