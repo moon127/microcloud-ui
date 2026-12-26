@@ -199,7 +199,7 @@ history.
   refused), fixed. **Part 4 (2026-12-22):** Authentik (admin password set on the first
   start), Matrix (Synapse and Element), TeslaMate (two addresses; a template's apps now
   never share one), built, not run live (K41). The plan's list is done: 58 templates.
-  **VinylFlow (2026-12-26, D117):** template 59, on our own build of its image
+  **VinylFlow (2026-12-26, D117), released in 0.10.2 (owner: "publish a point release... not tested yet"):** template 59, on our own build of its image
   (`ghcr.io/moon127/vinylflow`, daily upstream workflow opening a pull request per version).
 
 - **Releases:** 0.6.4 is the latest (2026-12-08: a cluster's own health, D109: known k3s
