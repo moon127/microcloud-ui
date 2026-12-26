@@ -1,0 +1,38 @@
+id: vinylflow
+name: VinylFlow
+version: 1
+summary: VinylFlow, split a recorded record side into tagged tracks, saved to your music share.
+category: media
+community: microcloud-ui's build (VinylFlow publishes no image)
+tested: untried
+notes: |
+  Upload a WAV or AIFF of a record side (or put it in the import share); VinylFlow finds
+  the tracks, fetches the tracklist and cover from Discogs, and saves tagged FLAC, MP3 or
+  AIFF to the albums share as "Artist - Album/A1-Track.flac". It needs a Discogs personal
+  access token (discogs.com, Settings, Developers): give it below, or on its first page.
+  VinylFlow has no sign-in: anyone who reaches it can use it, and change the folder it
+  saves to. Keep it on your own network. It runs as user 1000: an SMB share is the easy
+  choice (its files appear as 1000, and reach the NAS as the share's account); an NFS
+  export must let user 1000 write, or map every user to one that can.
+questions:
+  - {id: albums, kind: share, label: "Saved albums (a network share, read-write)", required: true}
+  - {id: incoming, kind: share, label: "Recordings to import, read-only (optional)"}
+  - {id: token, kind: password, label: "Discogs token (optional: or on its first page)"}
+  - {id: host, kind: host, label: Host name, help: "e.g. vinyl.example.com"}
+  - {id: public, kind: bool, label: "Or, without a host name, on a MicroCloud address (port 8000)"}
+  - {id: address, kind: address, label: The address (empty for the next free one), when: public}
+  - {id: size, kind: size, label: "Its settings and uploaded recordings (GiB)", default: 20}
+apps:
+  - name: vinylflow
+    image: ghcr.io/moon127/vinylflow:0.2.0-beta19
+    env:
+      # a host name is refused unless listed (an address always works)
+      - {name: VINYLFLOW_ALLOWED_HOSTS, value: "{{host}}"}
+      - {name: DISCOGS_USER_TOKEN, answer: token}
+    ports: [{port: 8000, host: "{{host}}", public: public}]
+    address: "{{address}}"
+    volume: {path: /data, size: "{{size}}", owner: "1000:1000"}
+    mounts:
+      - {claim: "{{albums}}", path: /output}
+      - {claim: "{{incoming}}", path: /incoming, read_only: true}
+    check: {port: 8000, path: /api/queue}

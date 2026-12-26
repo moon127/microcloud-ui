@@ -1,0 +1,367 @@
+# Our build of VinylFlow's image for its app template (D117): VinylFlow publishes none.
+# Daily: VinylFlow's latest release, if not built yet, is built from its exact commit with
+# deploy/images/vinylflow/Containerfile, natively for amd64 and arm64, and pushed by
+# digest (untagged). A separate job that can only read the registry checks that digest:
+# VinylFlow's own tests in it, then run locked down. Only checked digests are tagged
+# ghcr.io/<owner>/vinylflow:<version>, and a pull request (or, if workflows may not open
+# one, an issue) moves the template to it, listing what changed in VinylFlow and in its
+# Python packages. Nothing reaches users until that's merged. Mondays, the current
+# release is also rebuilt for fixes in Ubuntu's and PyPI's packages, as <version>-r2,
+# -r3...: a published tag never changes (the merge refuses one that exists), and a
+# rebuild must come from the commit the version was built from.
+# scripts/vinylflow_image.py decides the tag and moves the pin.
+name: VinylFlow image
+on:
+  schedule:
+    - cron: "41 5 * * 0,2-6"  # daily but Monday: a new release?
+    - cron: "41 5 * * 1"      # Monday: that, or else a rebuild of the current one
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: "Rebuild the current release even if it's built (as -rN)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: vinylflow-image
+  cancel-in-progress: false
+env:
+  UPSTREAM: olimic1000/vinylflow
+  IMAGE: ghcr.io/${{ github.repository_owner }}/vinylflow
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      first: ${{ steps.plan.outputs.first }}
+      sha: ${{ steps.upstream.outputs.sha }}
+      release: ${{ steps.upstream.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: upstream
+        name: VinylFlow's latest release and its commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+          version=$(python3 scripts/vinylflow_image.py version "$release")  # refuses a strange tag
+          sha=$(gh api "repos/$UPSTREAM/commits/refs/tags/$release" --jq .sha)  # the tag, not a branch
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "not a commit: $sha"; exit 1; }
+          {
+            echo "release=$release"
+            echo "version=$version"
+            echo "sha=$sha"
+          } >> "$GITHUB_OUTPUT"
+          echo "VinylFlow $release is commit $sha"
+      - id: plan
+        name: The tag to build, if any
+        shell: bash
+        env:
+          RELEASE: ${{ steps.upstream.outputs.release }}
+          VERSION: ${{ steps.upstream.outputs.version }}
+          SHA: ${{ steps.upstream.outputs.sha }}
+          REBUILD: ${{ inputs.rebuild || github.event.schedule == '41 5 * * 1' }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # only "no such package" (which GHCR may give as denied) means none yet, the
+          # first run; any other error stops the run (review). Even a wrong "none" can't
+          # replace a published tag: the merge refuses unless GHCR says the tag isn't there
+          if out=$(skopeo list-tags --creds "$ACTOR:$TOKEN" "docker://$IMAGE" 2>&1); then
+            tags=$(jq -r '.Tags[]' <<< "$out")
+            echo "first=false" >> "$GITHUB_OUTPUT"
+          elif grep -qiE 'name unknown|repository name not known|manifest unknown|denied|403 Forbidden' <<< "$out"; then
+            tags=""
+            echo "first=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$out"; exit 1
+          fi
+          built=()
+          if grep -qxF "$VERSION" <<< "$tags"; then  # the commit it was built from
+            rev=$(skopeo inspect --creds "$ACTOR:$TOKEN" --override-os linux --override-arch amd64 \
+              "docker://$IMAGE:$VERSION" | jq -r '.Labels["org.opencontainers.image.revision"] // ""')
+            built=(--built "$rev")
+          fi
+          flag=(); [[ "$REBUILD" == true ]] && flag=(--rebuild)
+          tag=$(python3 scripts/vinylflow_image.py plan "$RELEASE" "$SHA" "${flag[@]}" "${built[@]}" <<< "$tags")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "published: $(xargs <<< "$tags"); to build: ${tag:-nothing}"
+
+  image:
+    needs: plan
+    if: needs.plan.outputs.tag != ''
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ours
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.plan.outputs.sha }}
+          path: upstream
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        name: Build it once and push it by digest (untagged until checked)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: upstream
+          file: ours/deploy/images/vinylflow/Containerfile
+          platforms: ${{ matrix.platform }}
+          pull: true
+          no-cache: true
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.url=https://github.com/${{ env.UPSTREAM }}
+            org.opencontainers.image.revision=${{ needs.plan.outputs.sha }}
+            org.opencontainers.image.version=${{ needs.plan.outputs.tag }}
+            org.opencontainers.image.licenses=MIT
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - name: Hand the digest on, to be checked
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: mkdir -p "$RUNNER_TEMP/digests" && touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vinylflow-digest-${{ matrix.runner }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+
+  check:
+    # upstream's code and tests run here, in a job that can only read the registry
+    needs: [plan, image]
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+          - runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.plan.outputs.sha }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vinylflow-digest-${{ matrix.runner }}
+          path: ${{ runner.temp }}/digest
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull exactly the pushed digest
+        working-directory: ${{ runner.temp }}/digest
+        run: |
+          digest=$(ls)
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo "not a digest: $digest"; exit 1; }
+          docker pull "$IMAGE@sha256:$digest" && docker tag "$IMAGE@sha256:$digest" vinylflow:check
+          docker logout ghcr.io
+      - name: VinylFlow's own tests, in the image
+        # the image has no pip (D76): it's run from its wheel. Two tests read
+        # docker-compose.yml and the Dockerfile, which upstream's .dockerignore leaves out
+        run: |
+          python3 -m pip download -q --no-deps -d "$RUNNER_TEMP/pip" pip
+          docker run --rm --user 0 -v "$RUNNER_TEMP/pip:/pip:ro" \
+            -v "$PWD/upstream/requirements-dev.txt:/tmp/dev.txt:ro" vinylflow:check sh -c '
+            grep -viE "^(-r|pywebview|pyside6|pyinstaller)" /tmp/dev.txt > /tmp/r.txt
+            python3 "$(ls /pip/pip-*.whl)/pip" install -q --root-user-action=ignore -r /tmp/r.txt
+            python3 -m pytest -q -p no:cacheprovider tests \
+              --deselect tests/test_vendor_offline.py::test_compose_binds_localhost_by_default \
+              --deselect tests/test_vendor_offline.py::test_dockerfile_keeps_container_bind_all'
+      - name: Run it locked down
+        run: |
+          docker run -d --name vf --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /data:uid=1000,gid=1000 --tmpfs /output:uid=1000,gid=1000 \
+            -e VINYLFLOW_ALLOWED_HOSTS=vinyl.example.com -p 8000:8000 vinylflow:check
+          for _ in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:8000/api/queue && break; sleep 1; done
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          fail=0
+          check() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: $2, not $3"; fail=1; fi; }
+          check "runs as 1000" "$(docker exec vf id -u)" 1000
+          check "no setuid or setgid files" "$(docker exec -u 0 vf find / -xdev -perm /6000 -type f | wc -l)" 0
+          check "no pip" "$(docker exec vf sh -c 'python3 -m pip --version > /dev/null 2>&1 && echo yes || echo no')" no
+          check "its page by host name" "$(code -H 'Host: vinyl.example.com' http://127.0.0.1:8000/)" 200
+          check "another host name refused" "$(code -H 'Host: other.example.net' http://127.0.0.1:8000/)" 400
+          check "a save over HTTPS through an ingress" "$(code -X PUT -H 'Host: vinyl.example.com' \
+            -H 'Origin: https://vinyl.example.com' -H 'X-Forwarded-Proto: https' \
+            -H 'Content-Type: application/json' -d '{"bit_depth":"24"}' http://127.0.0.1:8000/api/config)" 200
+          check "a cross-site save refused" "$(code -X PUT -H 'Host: vinyl.example.com' \
+            -H 'Origin: https://other.example.net' -H 'X-Forwarded-Proto: https' \
+            -H 'Content-Type: application/json' -d '{"bit_depth":"24"}' http://127.0.0.1:8000/api/config)" 403
+          check "settings kept in /data" "$(docker exec vf sh -c 'test -s /data/config/settings.json && echo yes')" yes
+          docker logs vf 2>&1 | tail -20
+          docker rm -f vf > /dev/null
+          exit "$fail"
+      - name: Its Python packages, for the pull request
+        if: matrix.runner == 'ubuntu-24.04'
+        run: docker run --rm --entrypoint cat vinylflow:check /opt/venv/frozen-requirements.txt > "$RUNNER_TEMP/frozen-requirements.txt"
+      - if: matrix.runner == 'ubuntu-24.04'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vinylflow-packages
+          path: ${{ runner.temp }}/frozen-requirements.txt
+          if-no-files-found: error
+
+  merge:
+    needs: [plan, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: vinylflow-digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag both platform images as one
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          FIRST: ${{ needs.plan.outputs.first }}
+        run: |
+          # a published tag never changes: not on a re-run of an old run either; only
+          # GHCR saying it isn't there lets it be made (review)
+          if out=$(docker buildx imagetools inspect "$IMAGE:$TAG" 2>&1); then
+            echo "$IMAGE:$TAG exists already: not replacing it"; exit 1
+          elif ! grep -qi "not found" <<< "$out" &&
+               ! { [[ "$FIRST" == true ]] && grep -qiE "denied|unauthorized|403" <<< "$out"; }; then
+            # (no package at all yet, the first run, may be answered as denied)
+            echo "couldn't tell whether $IMAGE:$TAG exists: $out"; exit 1
+          fi
+          # shellcheck disable=SC2046  # one argument per digest
+          docker buildx imagetools create -t "$IMAGE:$TAG" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --annotation "index:org.opencontainers.image.description=VinylFlow (github.com/$UPSTREAM), built by microcloud-ui for its app template" \
+            --annotation "index:org.opencontainers.image.licenses=MIT" \
+            --annotation "index:org.opencontainers.image.version=$TAG" \
+            --annotation "index:org.opencontainers.image.revision=$SHA" \
+            $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools inspect "$IMAGE:$TAG"
+
+  propose:
+    needs: [plan, merge]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write        # the branch
+      pull-requests: write
+      issues: write          # if workflows may not open pull requests
+      packages: read         # the pinned image's commit, for the comparison
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vinylflow-packages
+          path: ${{ runner.temp }}/new
+      - name: Move the template to the new image, on a branch, and propose it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          RELEASE: ${{ needs.plan.outputs.release }}
+        run: |
+          set -euo pipefail
+          branch="vinylflow/$TAG"
+          title="App templates: VinylFlow on $TAG"
+          old=$(grep -oE "$IMAGE:[^ ]+" backend/mcui/kubernetes/templates/vinylflow.yaml)
+          if [[ "$old" == "$IMAGE:$TAG" ]]; then echo "main is on $TAG already"; exit 0; fi
+          if ! git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
+            out=$(python3 scripts/vinylflow_image.py pin "$TAG")  # a failure fails the job (review)
+            [[ "$out" == pinned ]] || { echo "unexpected: $out"; exit 1; }
+            git switch -c "$branch"
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -qam "$title" -m "Built by the VinylFlow image workflow from $UPSTREAM $RELEASE ($SHA)."
+            git push -q origin "$branch"
+          fi
+          # a re-run after a part-way failure still proposes it, once (review)
+          if [[ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]] ||
+             [[ -n "$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[].number')" ]]; then
+            echo "proposed already"; exit 0
+          fi
+          # what changed upstream, by commit: right even if upstream moves or drops tags
+          was=$(skopeo inspect --creds "$ACTOR:$GH_TOKEN" --override-os linux --override-arch amd64 \
+            "docker://$old" 2>/dev/null | jq -r '.Labels["org.opencontainers.image.revision"] // ""' || true)
+          if [[ "$was" =~ ^[0-9a-f]{40}$ && "$was" != "$SHA" ]]; then
+            changes="[what changed in VinylFlow](https://github.com/$UPSTREAM/compare/$was...$SHA)"
+          elif [[ "$was" == "$SHA" ]]; then
+            changes="nothing in VinylFlow itself (the same commit: a rebuild, with today's Ubuntu and Python packages)"
+          else
+            changes="[VinylFlow's release notes](https://github.com/$UPSTREAM/releases/tag/$RELEASE) (the pinned image's commit isn't known)"
+          fi
+          # its Python packages against the pinned image's: PyPI moves on every build (review)
+          docker login -u "$ACTOR" --password-stdin ghcr.io <<< "$GH_TOKEN" > /dev/null
+          if docker run --rm --entrypoint cat "$old" /opt/venv/frozen-requirements.txt > "$RUNNER_TEMP/old.txt" 2>/dev/null; then
+            pkgs=$(diff "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new/frozen-requirements.txt" | grep '^[<>]' || true)
+            pkgs=${pkgs:-(none changed)}
+          else
+            pkgs="(the pinned image's list couldn't be read)"
+          fi
+          docker logout ghcr.io > /dev/null
+          # clusters pull without signing in: a new package is private until made public
+          public="It can be pulled without signing in."
+          if ! skopeo inspect --no-creds --override-os linux --override-arch amd64 "docker://$IMAGE:$TAG" > /dev/null 2>&1; then
+            public="**Don't merge yet: the package is private, so clusters can't pull it.** Make it public first (the package's settings on GitHub, Change visibility)."
+          fi
+          body="The VinylFlow image workflow built \`$IMAGE:$TAG\` from [$RELEASE](https://github.com/$UPSTREAM/releases/tag/$RELEASE) (commit \`${SHA::12}\`), for amd64 and arm64. VinylFlow's own tests passed in the pushed image, and in CI it ran locked down (user 1000, read-only, no capabilities, no setuid files, no pip) behind a host name.
+
+          This moves the template from \`$old\` to it, bumps the template's version, and updates the guide's list of images. $public
+
+          Changed since: $changes. Python packages (< pinned, > new):
+
+          \`\`\`
+          $pkgs
+          \`\`\`
+
+          Before merging: read those changes, and start CI (a pull request opened by a workflow doesn't start it: close and reopen it, or push to it). The change reaches users in the next release of the app."
+          if ! gh pr create --base main --head "$branch" --title "$title" --body "$body"; then
+            gh issue create --title "$title" --body "$body
+
+          (Workflows may not open pull requests in this repository, so this is an issue: open one from the branch [$branch](https://github.com/$GITHUB_REPOSITORY/compare/main...$branch).)"
+          fi

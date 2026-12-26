@@ -300,6 +300,19 @@ and the real browser on your own install, is yours. **Your OSDs run near full: c
 
 ## Already verified live by the session (for reference)
 
+VinylFlow (2026-12-26, D117, `k3s_templates.py --vinylflow`, a one-node cluster in
+`mcui-test`; OSDs at 61%, everything removed after): passes on the second run (the first
+run's made-up recording had tracks under 30 s, which VinylFlow drops by default). An SMB
+share and an NFS export (root_squash) on the node itself; our image built there (amd64)
+from its Containerfile and imported into k3s; VinylFlow from its template on the SMB
+share, on a MicroCloud address: its page, a recording uploaded and its two tracks found,
+a setting saved; a file written to the albums folder as user 1000 landed on the NAS as the
+SMB account; `/data` owned by 1000. A second stack on the NFS export: a write refused
+while the folder was root's, written as 1000:1000 once it was 1000's. Not checked:
+exporting tracks (needs a Discogs token: the owner's), a host name with HTTPS (covered by
+the image's own check in CI: a save with the ingress's `X-Forwarded-Proto`), the
+workflow's first real run.
+
 App templates, part 3 (2026-12-22, D116, `k3s_templates.py --batch part3`, a one-node
 cluster in `mcui-test`; OSDs at 61%, everything removed after): passes on the second
 run. The first found an app bug: an app mounting a ReadWriteOnce claim with no volume of

@@ -1,0 +1,48 @@
+# VinylFlow (https://github.com/olimic1000/vinylflow, MIT) for the Kubernetes app template:
+# upstream publishes no image, so .github/workflows/vinylflow.yml builds this from a
+# release's exact commit (the build context is upstream's source, checked out there).
+# Unlike upstream's Dockerfile: an Ubuntu base like our own image, a non-root user (1000,
+# the SMB shares' default owner), the code read-only, everything it writes under /data,
+# /output and the import folder, and uvicorn trusting the ingress's X-Forwarded-Proto
+# (otherwise VinylFlow's same-origin check refuses every save made over HTTPS).
+FROM docker.io/library/ubuntu:26.04 AS build
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt /tmp/requirements.txt
+# pywebview is upstream's desktop window only, never used in a container
+RUN python3 -m venv /opt/venv \
+    && grep -viE '^(pywebview|pyside6)' /tmp/requirements.txt > /tmp/req.txt \
+    && /opt/venv/bin/pip install --no-cache-dir -r /tmp/req.txt \
+    && /opt/venv/bin/pip freeze > /opt/venv/frozen-requirements.txt \
+    && /opt/venv/bin/pip uninstall -q -y pip  # not shipped (D76): nothing installs at run time
+
+FROM docker.io/library/ubuntu:26.04 AS runtime
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs --no-install-recommends \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        python3 ffmpeg flac libsndfile1 ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && ffmpeg -version > /dev/null \
+    && (userdel --remove ubuntu 2>/dev/null || true) \
+    && groupadd --gid 1000 vinylflow \
+    && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /data --shell /usr/sbin/nologin vinylflow \
+    && mkdir -p /data /output /incoming \
+    && chown 1000:1000 /data /output \
+    && find / -xdev -perm /6000 -type f -exec chmod a-s {} +  # no setuid or setgid (review)
+COPY --from=build /opt/venv /opt/venv
+COPY --chown=root:root . /app
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    VINYLFLOW_CONFIG_DIR=/data/config \
+    VINYLFLOW_UPLOAD_DIR=/data/uploads \
+    DEFAULT_OUTPUT_DIR=/output \
+    VINYLFLOW_IMPORT_DIR=/incoming \
+    CHECK_UPDATES=false
+WORKDIR /app
+USER 1000:1000
+EXPOSE 8000
+VOLUME ["/data"]
+CMD ["python3", "-m", "uvicorn", "backend.api:app", "--host", "0.0.0.0", "--port", "8000", \
+     "--proxy-headers", "--forwarded-allow-ips", "*"]

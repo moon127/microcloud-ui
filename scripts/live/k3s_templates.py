@@ -26,6 +26,16 @@ uplink (never in the repo). What it does, every step checked:
 
 A real Bedrock client joining is the owner's (LIVE-TESTS). About 25 minutes.
 
+``--vinylflow`` instead (D117): an SMB and an NFS server on the cluster's own node (gone
+with it), our VinylFlow image built there from its Containerfile and the release the
+template pins (imported into k3s: the published image may still be private), then:
+VinylFlow from its template on the SMB share, on the services address: its page, a
+recording uploaded and its two tracks found, a setting saved; a file written to the
+albums folder as the app's user lands on the NAS as the SMB account; the settings
+volume owned by 1000. Then in a second stack on the NFS export (no address): a write
+refused while the export's folder is root's, accepted once it's 1000's, as the guide
+says. Exporting tracks needs a Discogs token: the owner's (LIVE-TESTS).
+
 It won't start while the folder browser's project (``mcui-server``) exists: a scratch app
 with the browser off would clean that up, and it's the owner's app's (review). If the
 scratch app dies, the clean-up goes on in LXD directly: the cluster's VM, the two load
@@ -53,7 +63,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common  # noqa: E402
 from common import PROJECT, req  # noqa: E402
-from lxd_api import wait  # noqa: E402
+from lxd_api import exec_, push, wait  # noqa: E402
 
 from mcui.kubernetes.ops import csi_identity  # noqa: E402
 
@@ -200,6 +210,8 @@ def run(c: httpx.Client, args: argparse.Namespace, data: Path, guard: common.Gua
         raise Fail(f"kubeconfig: HTTP {r.status_code}")
     kube.write_text(r.text)
     kube.chmod(0o600)
+    if args.vinylflow:
+        return done + run_vinylflow(c, args, guard, kube)
 
     # an old server's files, on a claim of the stack
     script = (
@@ -355,6 +367,209 @@ def least_answers(card: dict[str, Any]) -> dict[str, Any]:
         elif k == "size":
             out[q["id"]] = 1
     return out
+
+
+# --vinylflow (D117) ------------------------------------------------------------------
+
+VF_SERVERS = r"""set -e
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q >/dev/null
+apt-get install -y -q samba nfs-kernel-server podman git >/dev/null
+id vinyl >/dev/null 2>&1 || useradd -M -s /usr/sbin/nologin vinyl
+mkdir -p /srv/smb/albums /srv/nfs/albums
+chown vinyl: /srv/smb/albums
+printf '%s\n%s\n' "$SMB_PW" "$SMB_PW" | smbpasswd -a -s vinyl
+grep -q '^\[albums\]' /etc/samba/smb.conf || cat >> /etc/samba/smb.conf <<'EOF'
+[albums]
+ path = /srv/smb/albums
+ read only = no
+ valid users = vinyl
+EOF
+systemctl restart smbd
+echo '/srv/nfs/albums *(rw,sync,no_subtree_check,root_squash)' > /etc/exports
+exportfs -ra
+"""
+
+# built in the background: longer than one LXD exec may wait
+VF_BUILD = r"""cat > /root/build.sh <<'EOF'
+set -eo pipefail
+cd /root && rm -rf vf
+git clone -q --depth 1 --branch "v$TAG" https://github.com/olimic1000/vinylflow vf
+cd vf
+podman build -q --network=host -f /root/Containerfile -t "ghcr.io/moon127/vinylflow:$TAG" .
+podman save "ghcr.io/moon127/vinylflow:$TAG" | k3s ctr -n k8s.io images import -
+podman rmi -a -f >/dev/null
+rm -rf /root/vf
+EOF
+rm -f /root/build.rc
+setsid nohup bash -c 'bash /root/build.sh; echo $? > /root/build.rc' \
+    > /root/build.log 2>&1 < /dev/null &
+"""
+
+
+def node_sh(vm: str, what: str, cmd: str, env: dict[str, str] | None = None) -> str:
+    rc, out, err = exec_(vm, cmd, env=env)
+    if rc:
+        raise Fail(f"{what} on the node: {rc}: {(err or out).strip()[-600:]}")
+    return str(out)
+
+
+def node_address(vm: str) -> str:
+    state = req("GET", f"/1.0/instances/{vm}/state?project={PROJECT}")["metadata"]
+    for name, nic in (state.get("network") or {}).items():
+        for a in nic.get("addresses", []):
+            if name != "lo" and a["family"] == "inet" and a["scope"] == "global":
+                return str(a["address"])
+    raise Fail(f"{vm} has no IPv4 address")
+
+
+def recording() -> bytes:
+    """A made-up record side: 40 s of 440 Hz, 4 s of silence, 45 s of 660 Hz (mono WAV;
+    VinylFlow drops tracks under 30 s)."""
+    import io
+    import math
+    import struct
+    import wave
+
+    rate, frames = 22050, bytearray()
+    for hz, secs in ((440, 40), (0, 4), (660, 45)):
+        for i in range(rate * secs):
+            v = int(12000 * math.sin(2 * math.pi * hz * i / rate)) if hz else 0
+            frames += struct.pack("<h", v)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(frames))
+    return buf.getvalue()
+
+
+def run_vinylflow(
+    c: httpx.Client, args: argparse.Namespace, guard: common.Guard, kube: Path
+) -> list[str]:
+    done: list[str] = []
+    try:
+        return vinylflow(c, args, guard, kube, done)
+    except Fail as e:
+        info = ""
+        with contextlib.suppress(Fail):
+            for ns in (STACK, VF_NFS):
+                info += kubectl(kube, "-n", ns, "get", "pods", "-o", "wide")
+                info += kubectl(kube, "-n", ns, "describe", "pods")[-2000:]
+        raise Fail(f"{e}\n  passed: {done}\n{info}") from e
+
+
+VF_NFS = "vinyl-nfs"
+
+
+def vinylflow(
+    c: httpx.Client, args: argparse.Namespace, guard: common.Guard, kube: Path, done: list[str]
+) -> list[str]:
+    from mcui.kubernetes import templates
+
+    image = templates.catalogue()["vinylflow"].images[0]
+    tag = image.split(":", 1)[1]
+    vm = our_instances()[0]
+    server = node_address(vm)
+    pw = secrets.token_urlsafe(16)
+    node_sh(vm, "the SMB and NFS servers", VF_SERVERS, {"SMB_PW": pw})
+    done.append("an SMB share (account vinyl) and an NFS export (root_squash) on the node")
+    push(vm, str(REPO / "deploy/images/vinylflow/Containerfile"), "/root/Containerfile")
+    node_sh(vm, "the build", VF_BUILD, {"TAG": tag})
+
+    def built() -> str:
+        guard.check()
+        return node_sh(vm, "the build", "cat /root/build.rc 2>/dev/null || true").strip()
+
+    rc = until("the image built and imported", built, 30 * 60, 20)
+    if rc != "0":
+        raise Fail(f"the build: {node_sh(vm, 'log', 'tail -30 /root/build.log')}")
+    done.append(f"{image} built on the node (amd64) and imported into k3s")
+
+    smb = {"name": "vf-smb", "kind": "smb", "server": server, "path": "albums",
+           "read_only": False, "username": "vinyl", "password": pw}  # fmt: skip
+    nfs = {"name": "vf-nfs", "kind": "nfs", "server": server, "path": "/srv/nfs/albums",
+           "read_only": False}  # fmt: skip
+    for share in (smb, nfs):
+        ok(c.post(f"{K}/shares", json=share), f"the {share['kind']} share")
+    answers = {"albums": "vf-smb", "public": True, "size": 1}
+    got = ok(
+        c.post(f"{K}/templates/vinylflow/deploy", json={"stack": STACK, "answers": answers}),
+        "deploy",
+    )
+    if got["failed"] or got["deployed"] != ["vinylflow"]:
+        raise Fail(f"deploy: {got}")
+    until("VinylFlow ready", lambda: watched(guard, c, "vinylflow"), 15 * 60)
+    base = f"http://{args.service_address}:8000"
+    until("its page", lambda: reached(args.service_address, 8000), 5 * 60)
+    page = httpx.get(base + "/", timeout=30)
+    if page.status_code != 200 or "VinylFlow" not in page.text:
+        raise Fail(f"its page: HTTP {page.status_code}")
+    up = ok(
+        httpx.post(
+            base + "/api/upload",
+            files={"files": ("side-a.wav", recording(), "audio/wav")},
+            timeout=120,
+        ),
+        "upload",
+    )
+    fid = up["files"][0]["id"]
+    tracks = ok(httpx.post(base + "/api/analyze", json={"file_id": fid}, timeout=300), "analyze")[
+        "tracks"
+    ]
+    if len(tracks) != 2:
+        raise Fail(f"tracks found: {tracks}")
+    saved = httpx.put(
+        base + "/api/config", json={"bit_depth": "24"}, headers={"Origin": base}, timeout=30
+    )
+    if saved.status_code != 200:
+        raise Fail(f"a setting saved: HTTP {saved.status_code}")
+    done.append(
+        f"VinylFlow on {args.service_address}:8000: page, upload, 2 tracks found, a setting saved"
+    )
+
+    album = "Live Test - Album"
+    who = kubectl(kube, "exec", "deploy/vinylflow", "--", "sh", "-c",
+                  f"id -u; mkdir -p '/output/{album}' && echo x > '/output/{album}/A1-Track.flac';"
+                  " stat -c '%u:%g' /data /data/config/settings.json")  # fmt: skip
+    on_nas = node_sh(
+        vm, "the file on the NAS", f"stat -c '%U' '/srv/smb/albums/{album}/A1-Track.flac'"
+    ).strip()
+    if who.split() != ["1000", "1000:1000", "1000:1000"] or on_nas != "vinyl":
+        raise Fail(f"as the app: {who.split()}, on the NAS: {on_nas}")
+    done.append("written as user 1000, saved on the NAS as the SMB account; /data is 1000's")
+
+    nfs_answers = {"albums": "vf-nfs", "size": 1}
+    got = ok(
+        c.post(f"{K}/templates/vinylflow/deploy", json={"stack": VF_NFS, "answers": nfs_answers}),
+        "deploy on NFS",
+    )
+    if got["failed"]:
+        raise Fail(f"deploy on NFS: {got}")
+
+    def nfs_ready() -> bool:
+        guard.check()
+        r = c.get(f"{K}/apps/{VF_NFS}/vinylflow")
+        return r.status_code == 200 and (r.json().get("ready") or 0) >= 1
+
+    until("VinylFlow on NFS ready", nfs_ready, 10 * 60)
+    write = [
+        "exec",
+        "deploy/vinylflow",
+        "--",
+        "sh",
+        "-c",
+        "echo x > /output/probe && echo wrote || echo refused",
+    ]
+    before = kubectl(kube, "-n", VF_NFS, *write).strip()
+    node_sh(vm, "the export's folder to 1000", "chown 1000:1000 /srv/nfs/albums")
+    after = kubectl(kube, "-n", VF_NFS, *write).strip()
+    owner = node_sh(vm, "the probe on the NAS", "stat -c '%u:%g' /srv/nfs/albums/probe").strip()
+    if (before, after, owner) != ("refused", "wrote", "1000:1000"):
+        raise Fail(f"NFS: {before} while root's, {after} once 1000's, owned {owner}")
+    done.append("NFS: refused while the folder was root's, written as 1000:1000 once it was 1000's")
+    return done
 
 
 def reached(address: str, port: int) -> bool:
@@ -526,6 +741,7 @@ def main() -> None:
     ap.add_argument(
         "--batch", choices=sorted(BATCHES), help="a batch of templates, not Bedrock's seeding"
     )
+    ap.add_argument("--vinylflow", action="store_true", help="VinylFlow on SMB and NFS (D117)")
     args = ap.parse_args()
     if (m := common.osd_max()) >= common.START_BELOW:
         raise SystemExit(f"an OSD is {m:.1f}% full: not starting above {common.START_BELOW}%")

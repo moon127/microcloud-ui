@@ -65,6 +65,7 @@ then Keycloak last, to sign in to them all.
 | Media | Jellyfin | Media server | A network share with your media. Software transcoding only (no GPU yet) | Deployed, not checked end to end |
 | Media | Navidrome | Your music, in a browser or [Subsonic](../GLOSSARY.md#kubernetes) phone apps | A network share with your music ([more](#audiobookshelf-and-navidrome)) | Deployed, not checked end to end |
 | Media | Plex | Media server | A network share with your media; a MicroCloud address; a claim token ([example below](#example-plex-with-your-nass-films)). Software transcoding only (no GPU yet) | **Tested end to end** (on an SMB share) |
+| Media | VinylFlow | Splits a recording of a record side into tagged tracks, with the tracklist and cover from Discogs | A network share it can write the albums to (SMB is easiest); a free Discogs token. No sign-in: your network only. This project's build of its image ([more](#vinylflow)) | Not yet tried |
 | Developer tools | code-server | Visual Studio Code in your browser, with a terminal | A password; a host name with HTTPS ([more](#code-server)) | Deployed, not checked end to end |
 | Developer tools | Container registry | Your own container images | A user name and password; a host name with HTTPS for Docker and Podman ([more](#container-registry)) | Deployed, not checked end to end |
 | Developer tools | Forgejo | Git hosting | A MicroCloud address for Git over SSH (port 22) | Not yet tried |
@@ -96,7 +97,8 @@ then Keycloak last, to sign in to them all.
 
 Most use official images; the community ones are labelled: Minecraft's from itzg, as
 Mojang publishes none; BookStack's, Calibre-Web's and Grocy's from linuxserver.io;
-Unbound's from klutchell; Factorio's from factoriotools.
+Unbound's from klutchell; Factorio's from factoriotools. VinylFlow publishes no image, so
+this project builds one from each VinylFlow release ([more](#vinylflow)).
 
 **How big a cluster:** a rough guide, for one node (each node of a three-node cluster
 needs the same):
@@ -153,6 +155,7 @@ Minecraft images are pinned, but each start downloads Mojang's latest server.
 | Jellyfin | `jellyfin/jellyfin:12` | official |
 | Navidrome | `deluan/navidrome:0.65.0` | official |
 | Plex | `plexinc/pms-docker:public` | official |
+| VinylFlow | `ghcr.io/moon127/vinylflow:0.2.0-beta19` | community (this project's build) |
 | code-server | `codercom/code-server:4.151.0` | official |
 | Container registry | `registry:3` | official |
 | Forgejo | `codeberg.org/forgejo/forgejo:15`, `postgres:17` | official |
@@ -564,6 +567,32 @@ Each reads your files from a network share, read-only. In Audiobookshelf, add a 
 from `/audiobooks`; podcasts it downloads need a share it can write to. Navidrome finds
 your music at `/music`; phone apps that speak [Subsonic](../GLOSSARY.md#kubernetes)
 connect to the same address. Each makes its admin account on its first page.
+
+### VinylFlow
+
+VinylFlow turns a recording of a record side into tagged tracks. You need:
+- **A network share for the albums**, which it can write to. **Not sure? Use SMB:** its
+  files appear to belong to user 1000, the user VinylFlow runs as, and every write
+  reaches your NAS as the share's account. With NFS, the export must let user 1000
+  write, or map every user to one account that can.
+- **A Discogs personal access token**, free: on discogs.com, **Settings → Developers →
+  Generate new token**. Give it in the form, or on VinylFlow's first page.
+- **Optionally, a share of recordings to import**, read-only, so a large WAV doesn't have
+  to go through your browser.
+
+Upload a WAV or AIFF (or pick one from the import share), check the tracks it found,
+choose the Discogs release, and export. The tracks are saved as
+`Artist - Album/A1-Track.flac` (or MP3 or AIFF) with the cover, in the albums share.
+Uploads are kept on the app's own volume and cleared after two hours.
+
+**VinylFlow has no sign-in.** Anyone who reaches it can use it, and can change the folder
+it saves to. Keep it on your own network, never the internet.
+
+**About its image:** VinylFlow publishes none, so this project builds
+`ghcr.io/moon127/vinylflow` from each VinylFlow release: an Ubuntu base, run as an
+ordinary user (1000) rather than root, and checked with VinylFlow's own tests before
+it's published. A new VinylFlow release reaches the template in a later release of this
+app.
 
 ### Calibre-Web
 
