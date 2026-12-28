@@ -1,6 +1,6 @@
 id: vinylflow
 name: VinylFlow
-version: 2
+version: 3
 summary: VinylFlow, splits a recording of a record side into tagged tracks, saved to your NAS.
 category: media
 community: microcloud-ui's build (VinylFlow publishes no image)
@@ -23,7 +23,7 @@ questions:
   - {id: size, kind: size, label: "Its settings and uploaded recordings (GiB)", default: 20}
 apps:
   - name: vinylflow
-    image: ghcr.io/moon127/vinylflow:0.2.0-beta19
+    image: ghcr.io/moon127/vinylflow:0.2.0-beta19-r2
     env:
       # a host name is refused unless listed (an address always works)
       - {name: VINYLFLOW_ALLOWED_HOSTS, value: "{{host}}"}

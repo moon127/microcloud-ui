@@ -155,7 +155,7 @@ Minecraft images are pinned, but each start downloads Mojang's latest server.
 | Jellyfin | `jellyfin/jellyfin:12` | official |
 | Navidrome | `deluan/navidrome:0.65.0` | official |
 | Plex | `plexinc/pms-docker:public` | official |
-| VinylFlow | `ghcr.io/moon127/vinylflow:0.2.0-beta19` | community (built by this project) |
+| VinylFlow | `ghcr.io/moon127/vinylflow:0.2.0-beta19-r2` | community (built by this project) |
 | code-server | `codercom/code-server:4.151.0` | official |
 | Container registry | `registry:3` | official |
 | Forgejo | `codeberg.org/forgejo/forgejo:15`, `postgres:17` | official |
